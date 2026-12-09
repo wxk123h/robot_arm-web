@@ -1,0 +1,17 @@
+{
+  "robot_id": "nero",
+  "commissioned": false,
+  "sdk_version": "1.0.0",
+  "firmware_profile": "v121",
+  "firmware_version": "填写实际固件版本",
+  "model_sha256": "7c562e6836eb70ab31071501123dac8b8b3b64898e4866b0dbd219fe876a2b81",
+  "firmware_speed": 20,
+  "operator": "",
+  "checks": {
+    "zero_alignment": false,
+    "tcp_calibrated": false,
+    "physical_estop_reachable": false,
+    "hold_behavior_verified": false,
+    "workspace_clear": false
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "robot_id": "midi",
+  "name": "MIDI 六轴入门",
+  "level": 1,
+  "description": "从六轴零位进入参考姿态，单独转动第六关节并返回。末端参考为 Link6。",
+  "poses": {},
+  "program": [
+    {
+      "op": "enable"
+    },
+    {
+      "op": "speed",
+      "value": 30
+    },
+    {
+      "op": "home"
+    },
+    {
+      "op": "joint",
+      "joint": 6,
+      "angle": 15
+    },
+    {
+      "op": "wait",
+      "seconds": 0.5
+    },
+    {
+      "op": "joint",
+      "joint": 6,
+      "angle": -15
+    },
+    {
+      "op": "joint",
+      "joint": 6,
+      "angle": 0
+    }
+  ]
+}

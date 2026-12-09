@@ -1,0 +1,779 @@
+[
+  {
+    "ecosystem": "npm",
+    "name": "@asamuzakjp/css-color",
+    "version": "3.2.0",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/@asamuzakjp__css-color/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@csstools/color-helpers",
+    "version": "5.1.0",
+    "license": "MIT-0",
+    "files": [
+      "vendor/licenses/npm/@csstools__color-helpers/LICENSE.md"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@csstools/css-calc",
+    "version": "2.1.4",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/@csstools__css-calc/LICENSE.md"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@csstools/css-color-parser",
+    "version": "3.1.0",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/@csstools__css-color-parser/LICENSE.md"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@csstools/css-parser-algorithms",
+    "version": "3.0.5",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/@csstools__css-parser-algorithms/LICENSE.md"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@csstools/css-tokenizer",
+    "version": "3.0.4",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/@csstools__css-tokenizer/LICENSE.md"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@esbuild/linux-x64",
+    "version": "0.25.12",
+    "license": "MIT",
+    "files": []
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@rollup/rollup-linux-x64-gnu",
+    "version": "4.69.3",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/@rollup__rollup-linux-x64-gnu/LICENSE.md"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@tweenjs/tween.js",
+    "version": "23.1.3",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/@tweenjs__tween.js/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@types/estree",
+    "version": "1.0.11",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/@types__estree/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@types/stats.js",
+    "version": "0.17.4",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/@types__stats.js/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@types/three",
+    "version": "0.175.0",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/@types__three/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@types/webxr",
+    "version": "0.5.24",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/@types__webxr/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@webgpu/types",
+    "version": "0.1.74",
+    "license": "BSD-3-Clause",
+    "files": [
+      "vendor/licenses/npm/@webgpu__types/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "agent-base",
+    "version": "7.1.4",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/agent-base/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "blockly",
+    "version": "12.0.0",
+    "license": "Apache-2.0",
+    "files": []
+  },
+  {
+    "ecosystem": "npm",
+    "name": "cssstyle",
+    "version": "4.6.0",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/cssstyle/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "data-urls",
+    "version": "5.0.0",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/data-urls/LICENSE.txt"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "debug",
+    "version": "4.4.3",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/debug/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "decimal.js",
+    "version": "10.6.0",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/decimal.js/LICENCE.md"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "entities",
+    "version": "6.0.1",
+    "license": "BSD-2-Clause",
+    "files": [
+      "vendor/licenses/npm/entities/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "esbuild",
+    "version": "0.25.12",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/esbuild/LICENSE.md"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "fdir",
+    "version": "6.5.0",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/fdir/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "fflate",
+    "version": "0.8.3",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/fflate/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "html-encoding-sniffer",
+    "version": "4.0.0",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/html-encoding-sniffer/LICENSE.txt"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "http-proxy-agent",
+    "version": "7.0.2",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/http-proxy-agent/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "https-proxy-agent",
+    "version": "7.0.6",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/https-proxy-agent/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "iconv-lite",
+    "version": "0.6.3",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/iconv-lite/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "is-potential-custom-element-name",
+    "version": "1.0.1",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/is-potential-custom-element-name/LICENSE-MIT.txt"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "jsdom",
+    "version": "26.1.0",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/jsdom/LICENSE.txt"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "lru-cache",
+    "version": "10.4.3",
+    "license": "ISC",
+    "files": [
+      "vendor/licenses/npm/lru-cache/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "lucide",
+    "version": "0.468.0",
+    "license": "ISC",
+    "files": [
+      "vendor/licenses/npm/lucide/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "meshoptimizer",
+    "version": "0.18.1",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/meshoptimizer/LICENSE.md"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "ms",
+    "version": "2.1.3",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/ms/license.md"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "nanoid",
+    "version": "3.3.20",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/nanoid/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "nwsapi",
+    "version": "2.2.28",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/nwsapi/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "parse5",
+    "version": "7.3.0",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/parse5/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "picocolors",
+    "version": "1.1.1",
+    "license": "ISC",
+    "files": [
+      "vendor/licenses/npm/picocolors/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "picomatch",
+    "version": "4.0.7",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/picomatch/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "playwright",
+    "version": "1.58.2",
+    "license": "Apache-2.0",
+    "files": [
+      "vendor/licenses/npm/playwright/NOTICE",
+      "vendor/licenses/npm/playwright/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "playwright-core",
+    "version": "1.58.2",
+    "license": "Apache-2.0",
+    "files": [
+      "vendor/licenses/npm/playwright-core/NOTICE",
+      "vendor/licenses/npm/playwright-core/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "postcss",
+    "version": "8.5.34",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/postcss/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "punycode",
+    "version": "2.3.1",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/punycode/LICENSE-MIT.txt"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "rollup",
+    "version": "4.69.3",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/rollup/LICENSE.md"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "rrweb-cssom",
+    "version": "0.8.0",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/rrweb-cssom/LICENSE.txt"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "safer-buffer",
+    "version": "2.1.2",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/safer-buffer/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "saxes",
+    "version": "6.0.0",
+    "license": "ISC",
+    "files": []
+  },
+  {
+    "ecosystem": "npm",
+    "name": "source-map-js",
+    "version": "1.3.0",
+    "license": "BSD-3-Clause",
+    "files": [
+      "vendor/licenses/npm/source-map-js/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "symbol-tree",
+    "version": "3.2.4",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/symbol-tree/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "three",
+    "version": "0.175.0",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/three/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "tinyglobby",
+    "version": "0.2.17",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/tinyglobby/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "tldts",
+    "version": "6.1.86",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/tldts/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "tldts-core",
+    "version": "6.1.86",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/tldts-core/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "tough-cookie",
+    "version": "5.1.2",
+    "license": "BSD-3-Clause",
+    "files": [
+      "vendor/licenses/npm/tough-cookie/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "tr46",
+    "version": "5.1.1",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/tr46/LICENSE.md"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "typescript",
+    "version": "5.8.3",
+    "license": "Apache-2.0",
+    "files": [
+      "vendor/licenses/npm/typescript/LICENSE.txt"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "urdf-loader",
+    "version": "0.12.6",
+    "license": "Apache-2.0",
+    "files": []
+  },
+  {
+    "ecosystem": "npm",
+    "name": "vite",
+    "version": "6.3.5",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/vite/LICENSE.md"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "w3c-xmlserializer",
+    "version": "5.0.0",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/w3c-xmlserializer/LICENSE.md"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "webidl-conversions",
+    "version": "7.0.0",
+    "license": "BSD-2-Clause",
+    "files": [
+      "vendor/licenses/npm/webidl-conversions/LICENSE.md"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "whatwg-encoding",
+    "version": "3.1.1",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/whatwg-encoding/LICENSE.txt"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "whatwg-mimetype",
+    "version": "4.0.0",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/whatwg-mimetype/LICENSE.txt"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "whatwg-url",
+    "version": "14.2.0",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/whatwg-url/LICENSE.txt"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "ws",
+    "version": "8.23.1",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/ws/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "xml-name-validator",
+    "version": "5.0.0",
+    "license": "Apache-2.0",
+    "files": [
+      "vendor/licenses/npm/xml-name-validator/LICENSE.txt"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "xmlchars",
+    "version": "2.2.0",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/npm/xmlchars/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "python",
+    "name": "annotated_types",
+    "version": "0.8.0",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/python/annotated_types/annotated_types-0.8.0.dist-info/licenses/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "python",
+    "name": "anyio",
+    "version": "4.16.0",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/python/anyio/anyio-4.16.0.dist-info/licenses/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "python",
+    "name": "click",
+    "version": "8.5.1",
+    "license": "BSD-3-Clause",
+    "files": [
+      "vendor/licenses/python/click/click-8.5.1.dist-info/licenses/LICENSE.txt"
+    ]
+  },
+  {
+    "ecosystem": "python",
+    "name": "exceptiongroup",
+    "version": "1.3.0",
+    "license": "See wheel METADATA and included license files",
+    "files": [
+      "vendor/licenses/python/exceptiongroup/exceptiongroup-1.3.0.dist-info/licenses/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "python",
+    "name": "fastapi",
+    "version": "0.115.12",
+    "license": "See wheel METADATA and included license files",
+    "files": [
+      "vendor/licenses/python/fastapi/fastapi-0.115.12.dist-info/licenses/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "python",
+    "name": "h11",
+    "version": "0.16.0",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/python/h11/h11-0.16.0.dist-info/licenses/LICENSE.txt"
+    ]
+  },
+  {
+    "ecosystem": "python",
+    "name": "idna",
+    "version": "3.20",
+    "license": "BSD-3-Clause",
+    "files": [
+      "vendor/licenses/python/idna/idna-3.20.dist-info/licenses/LICENSE.md"
+    ]
+  },
+  {
+    "ecosystem": "python",
+    "name": "numpy",
+    "version": "2.2.6",
+    "license": "Copyright (c) 2005-2024, NumPy Developers.",
+    "files": [
+      "vendor/licenses/python/numpy/numpy/ma/LICENSE",
+      "vendor/licenses/python/numpy/numpy/random/LICENSE.md",
+      "vendor/licenses/python/numpy/numpy/_core/include/numpy/random/LICENSE.txt",
+      "vendor/licenses/python/numpy/numpy-2.2.6.dist-info/LICENSE.txt"
+    ]
+  },
+  {
+    "ecosystem": "python",
+    "name": "packaging",
+    "version": "26.4",
+    "license": "Apache-2.0 OR BSD-2-Clause",
+    "files": [
+      "vendor/licenses/python/packaging/packaging-26.4.dist-info/licenses/LICENSE",
+      "vendor/licenses/python/packaging/packaging-26.4.dist-info/licenses/LICENSE.APACHE",
+      "vendor/licenses/python/packaging/packaging-26.4.dist-info/licenses/LICENSE.BSD"
+    ]
+  },
+  {
+    "ecosystem": "python",
+    "name": "piper_sdk",
+    "version": "0.7.0a1",
+    "license": "MIT License",
+    "files": [
+      "vendor/licenses/python/piper_sdk/piper_sdk-0.7.0a1.dist-info/licenses/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "python",
+    "name": "pydantic",
+    "version": "2.14.4",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/python/pydantic/pydantic-2.14.4.dist-info/licenses/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "python",
+    "name": "pydantic_core",
+    "version": "2.50.5",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/python/pydantic_core/pydantic_core-2.50.5.dist-info/licenses/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "python",
+    "name": "python_can",
+    "version": "4.6.1",
+    "license": "LGPL-3.0-only",
+    "files": [
+      "vendor/licenses/python/python_can/python_can-4.6.1.dist-info/licenses/LICENSE.txt"
+    ]
+  },
+  {
+    "ecosystem": "python",
+    "name": "scipy",
+    "version": "1.15.3",
+    "license": "Copyright (c) 2001-2002 Enthought, Inc. 2003-2024, SciPy Developers.",
+    "files": [
+      "vendor/licenses/python/scipy/scipy-1.15.3.dist-info/LICENSE.txt",
+      "vendor/licenses/python/scipy/scipy/_lib/_uarray/LICENSE",
+      "vendor/licenses/python/scipy/scipy/sparse/linalg/_eigen/arpack/COPYING",
+      "vendor/licenses/python/scipy/scipy/fft/_pocketfft/LICENSE.md",
+      "vendor/licenses/python/scipy/scipy/spatial/qhull_src/COPYING.txt"
+    ]
+  },
+  {
+    "ecosystem": "python",
+    "name": "starlette",
+    "version": "0.46.2",
+    "license": "BSD-3-Clause",
+    "files": [
+      "vendor/licenses/python/starlette/starlette-0.46.2.dist-info/licenses/LICENSE.md"
+    ]
+  },
+  {
+    "ecosystem": "python",
+    "name": "typing_extensions",
+    "version": "4.16.0",
+    "license": "PSF-2.0",
+    "files": [
+      "vendor/licenses/python/typing_extensions/typing_extensions-4.16.0.dist-info/licenses/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "python",
+    "name": "typing_inspection",
+    "version": "0.4.5",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/python/typing_inspection/typing_inspection-0.4.5.dist-info/licenses/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "python",
+    "name": "uvicorn",
+    "version": "0.34.3",
+    "license": "BSD-3-Clause",
+    "files": [
+      "vendor/licenses/python/uvicorn/uvicorn-0.34.3.dist-info/licenses/LICENSE.md"
+    ]
+  },
+  {
+    "ecosystem": "python",
+    "name": "websockets",
+    "version": "15.0.1",
+    "license": "BSD-3-Clause",
+    "files": [
+      "vendor/licenses/python/websockets/websockets-15.0.1.dist-info/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "python",
+    "name": "wrapt",
+    "version": "1.17.3",
+    "license": "BSD",
+    "files": [
+      "vendor/licenses/python/wrapt/wrapt-1.17.3.dist-info/licenses/LICENSE"
+    ]
+  }
+]

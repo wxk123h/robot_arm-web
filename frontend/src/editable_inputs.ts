@@ -1,0 +1,144 @@
+import * as B from 'blockly';
+import {conditionChoices} from './conditions';
+
+const prompts = {
+  p_input_number: '输入数值',
+  p_input_value: '输入值',
+  p_input_list: '输入列表',
+} as const;
+
+// An unfinished field must stay unfinished after opening an existing project.
+// A numeric zero here could turn an incomplete motion into an executable one.
+for (const [type, prompt] of Object.entries(prompts)) {
+  B.defineBlocksWithJsonArray([{
+    type, message0: '%1', args0: [{type: 'field_input', name: 'VALUE', text: prompt}],
+    output: type === 'p_input_number' ? 'Number' : type === 'p_input_list' ? 'Array' : null,
+    colour: '#526370', tooltip: '点击输入，或把值积木拖到这里替换。',
+  }]);
+}
+B.defineBlocksWithJsonArray([{
+  type: 'p_input_boolean', message0: '%1', colour: '#52617D', output: 'Boolean',
+  args0: [{type:'field_dropdown', name:'VALUE', options:[['选择或拖入判断','UNSET'],...conditionChoices.map(([label,key])=>[label,key]),['恒为真','TRUE'],['恒为假','FALSE']]}],
+  extensions:['piper_choose_condition'], tooltip:'选择一个机器人判断，或从“条件”拖入积木。',
+}]);
+
+export function readLiteral(block: B.Block) {
+  const raw = String(block.getFieldValue('VALUE'));
+  const value = raw.trim();
+  if (block.type === 'p_input_boolean') {
+    if (value === 'TRUE' || value === 'FALSE') return value === 'TRUE';
+    throw new Error('请选择判断，例如“关节到达角度”，或从“条件”拖入判断积木。');
+  }
+  if (!value || value === prompts[block.type as keyof typeof prompts]) {
+    throw new Error('还有未填写的参数。点击占位文字输入，或拖入相应类型的值积木。');
+  }
+  if (block.type === 'p_input_number') {
+    const number = Number(value);
+    if (!Number.isFinite(number)) throw new Error('数字参数必须是有限数值：' + raw);
+    return number;
+  }
+  if (block.type === 'p_input_list') {
+    let list:unknown;
+    try { list = JSON.parse(value); } catch { /* Show the same example for invalid JSON and non-list JSON. */ }
+    if (!Array.isArray(list)) throw new Error('列表请按 [1,2,3] 格式输入，或拖入列表积木。');
+    return list.map(checkLiteral);
+  }
+  const allowed = block.outputConnection?.targetConnection?.getCheck();
+  if (allowed?.includes('String') && allowed.includes('Array')) {
+    // Text-or-list sockets (e.g. length) accept numeric-looking text as text.
+    if (!value.startsWith('[')) return raw;
+    const list = JSON.parse(value);
+    if (!Array.isArray(list)) throw new Error('列表请按 [1,2,3] 格式输入。');
+    return list.map(checkLiteral);
+  }
+  // An untyped input accepts ordinary text. Quoted JSON strings preserve numeric-looking text.
+  try { return checkLiteral(JSON.parse(value)); } catch { return raw; }
+}
+
+function checkLiteral(value:unknown):unknown {
+  if (Array.isArray(value)) return value.map(checkLiteral);
+  if (typeof value === 'string' || typeof value === 'boolean' ||
+      (typeof value === 'number' && Number.isFinite(value))) return value;
+  throw new Error('仅支持文字、数字、布尔值和列表。');
+}
+
+export function fillValueSockets(block:B.Block) {
+  for (const input of block.inputList) {
+    const socket = input.connection;
+    if (!socket || socket.type !== B.ConnectionType.INPUT_VALUE) continue;
+    const fallback = socket.getShadowState()?.type ?? socket.getShadowDom()?.getAttribute('type');
+    const checks = socket.getCheck();
+    // A mutator can change a socket from String to Array while an old fallback
+    // still exists in its serialized state. Keep only a compatible fallback.
+    if (fallback && socket.targetBlock()) {
+      const output = literalTypes[fallback];
+      if (!output || !checks || checks.includes(output)) continue;
+    }
+    const shadow = shadowFor(checks);
+    if (shadow) socket.setShadowState(shadow);
+  }
+}
+
+const literalTypes:Record<string,string> = {
+  math_number:'Number', p_input_number:'Number', logic_boolean:'Boolean',
+  p_input_boolean:'Boolean', text:'String', p_input_list:'Array', p_pose_value:'Pose',
+};
+
+function shadowFor(check: string[] | null) {
+  const typed:Record<string,string> = {Number:'p_input_number', Boolean:'p_input_boolean', Pose:'p_pose_value', String:'text', Array:'p_input_list'};
+  if (check?.length === 1) return typed[check[0]] ? {type:typed[check[0]]} : null;
+  return {type:'p_input_value'};
+}
+
+// Build flyout examples from the installed block's real input checks. Cache only the
+// socket descriptors, never a user's field values, variable IDs or pose names.
+const templates = new Map<string,Record<string,{shadow:{type:string}}>>();
+export function toolboxSockets(type:string) {
+  const cached = templates.get(type);
+  if (cached) return cached;
+  const inputs:Record<string,{shadow:{type:string}}> = {};
+  B.Events.disable();
+  const workspace = new B.Workspace();
+  try {
+    const prototype = workspace.newBlock(type);
+    for (const input of prototype.inputList) {
+      const connection = input.connection;
+      if (connection?.type !== B.ConnectionType.INPUT_VALUE) continue;
+      const shadow = shadowFor(connection.getCheck());
+      if (shadow) inputs[input.name] = {shadow};
+    }
+  } finally {
+    workspace.dispose();
+    B.Events.enable();
+  }
+  templates.set(type, inputs);
+  return inputs;
+}
+// Previously, imported literal parameters were stored as standalone child blocks.
+// Preserve their value as an editable fallback so replacing one leaves no orphan.
+export function migrateLiteralInputs(state:any) {
+  function visit(block:any) {
+    if (!block) return;
+    for (const [name, entry] of Object.entries(block.inputs ?? {}) as [string,any][]) {
+      const child = entry.block;
+      if (child && !entry.shadow && ['math_number','text','logic_boolean'].includes(child.type)
+          && Object.keys(child).every(k=>['type','fields','id'].includes(k))) {
+        entry.shadow = {type:child.type,fields:child.fields};
+        delete entry.block;
+      } else visit(child);
+      // Older projects saved fixed truth values in control-flow slots. Keep
+      // the chosen truth value and give that same slot the condition picker.
+      const controlSlots:Record<string,RegExp> = {
+        controls_if:/^IF[0-9]+$/, controls_whileUntil:/^BOOL$/, p_wait_until:/^CONDITION$/,
+        logic_operation:/^[AB]$/, logic_negate:/^BOOL$/,
+      };
+      if(controlSlots[block.type]?.test(name) && entry.shadow?.type==='logic_boolean'){
+        entry.shadow={type:'p_input_boolean',fields:{VALUE:entry.shadow.fields?.BOOL ?? 'TRUE'}};
+      }
+    }
+    visit(block.next?.block);
+  }
+  const copy = structuredClone(state);
+  for (const block of copy.blocks?.blocks ?? []) visit(block);
+  return copy;
+}

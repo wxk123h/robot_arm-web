@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "default_robot": "piper",
+  "robots": {
+    "piper": {
+      "interface": "",
+      "bitrate": 1000000,
+      "hardware_profile": "config/hardware/piper.json",
+      "match": {}
+    },
+    "nero": {
+      "interface": "",
+      "bitrate": 1000000,
+      "hardware_profile": "config/hardware/nero.json",
+      "match": {}
+    },
+    "midi": {
+      "interface": "",
+      "bitrate": 1000000,
+      "hardware_profile": "config/hardware/midi.json",
+      "match": {}
+    },
+    "piper_x": {
+      "interface": "",
+      "bitrate": 1000000,
+      "hardware_profile": "config/hardware/piper_x.json",
+      "match": {}
+    }
+  }
+}

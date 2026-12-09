@@ -1,0 +1,56 @@
+import {chromium} from 'playwright';
+import fs from 'node:fs/promises';
+import assert from 'node:assert/strict';
+const base='http://127.0.0.1:8058';
+const browser=await chromium.launch({headless:true,executablePath:'/home/agilex/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome',args:['--no-sandbox','--enable-unsafe-swiftshader']});
+const out=new URL('../../reports/ai-live-ui/',import.meta.url);
+await fs.mkdir(out,{recursive:true});
+const result={real_model:'gpt-6-luna',hardware:false,errors:[]};
+try{
+ const page=await browser.newPage({viewport:{width:1540,height:1000}});
+ const health=await (await page.request.get(base+'/api/health')).json();
+ assert.equal(health.hardware_requested,false,'Requires the local simulation-only test service');
+ page.setDefaultTimeout(18000);
+ page.on('pageerror',e=>result.errors.push(String(e)));
+ const realRuns=[];page.on('websocket',ws=>ws.on('framesent',event=>{const x=JSON.parse(event.payload);if(['run','plan_execute'].includes(x.type))realRuns.push({type:x.type,mode:x.mode});}));
+ await page.addInitScript(()=>localStorage.setItem('piper-onboarded','1'));
+ await page.goto(base+'/?qa=1');
+ result.asset=await page.locator('script[src]').first().getAttribute('src');
+ await page.waitForFunction(()=>window.__piperQA?.getState()?.robot_id==='piper');
+ await page.locator('#model-loading').waitFor({state:'hidden'});
+ const before=await page.evaluate(()=>JSON.parse(localStorage.getItem('piper-blocks-project-v1')));
+ await page.locator('#ai-menu').selectOption('ai');
+ assert.equal(await page.locator('#ai-menu option').count(),2);
+ await page.waitForFunction(()=>document.querySelector('#ai-active-model')?.textContent.includes('推理强度 max'));
+ result.reasoning_effort='max';
+ await page.locator('#ai-reference').uncheck();
+ await page.locator('#ai-prompt').fill('使能并设置速度20%，然后重复两次：J1绝对转到5度，等待0.2秒，使用关节归零积木让整条机械臂归零。保持夹爪开度。');
+ await page.locator('#ai-generate').click();
+ await page.waitForFunction(()=>!!document.querySelector('#ai-apply')||document.querySelector('#ai-status')?.classList.contains('error'),null,{timeout:115000});
+ if(!await page.locator('#ai-apply').count()){
+  result.generation_error=await page.locator('#ai-status').innerText();
+  throw new Error(result.generation_error);
+ }
+ result.original_preserved_before_apply=JSON.stringify(before)===await page.evaluate(()=>JSON.stringify(JSON.parse(localStorage.getItem('piper-blocks-project-v1'))));
+ assert.ok(result.original_preserved_before_apply);
+ await page.locator('#ai-show-python').click();
+ result.python=await page.locator('#ai-code').inputValue();
+ assert.ok(result.python.includes('backend.export_runner') && result.python.includes('PROJECT ='));
+ await page.screenshot({path:new URL('python-preview.png',out).pathname});
+ await page.locator('#ai-show-blocks').click();
+ result.generated=JSON.parse(await page.locator('#ai-code').inputValue());
+ await page.screenshot({path:new URL('generated-preview.png',out).pathname});
+ await page.locator('#ai-apply').click();
+ await page.waitForFunction(()=>window.__piperQA.getState().run.status==='running',null,{timeout:25000});
+ await page.waitForFunction(()=>window.__piperQA.getState().run.status==='completed',null,{timeout:30000});
+ result.mode=await page.evaluate(()=>window.__piperQA.getState().mode);
+ assert.equal(result.mode,'sim');assert.ok(realRuns.length>0&&realRuns.every(x=>x.mode==='sim'));
+ result.motion_messages=realRuns;
+ result.compiled=await page.evaluate(()=>JSON.parse(localStorage.getItem('piper-blocks-project-v1')));
+ const repeat=result.compiled.program.find(op=>op.op==='repeat');assert.equal(repeat?.count,2);assert.ok(repeat.body.some(op=>op.op==='zero'));
+ assert.equal(await page.locator('#ai-menu').inputValue(),'blockly');
+ result.blocks=await page.locator('#block-count').innerText();
+ await page.screenshot({path:new URL('applied-blocks.png',out).pathname});
+ assert.deepEqual(result.errors,[]);result.pass=true;
+}finally{await browser.close();await fs.writeFile(new URL('report.json',out),JSON.stringify(result,null,2));}
+console.log(JSON.stringify({pass:result.pass,mode:result.mode,blocks:result.blocks,motion_messages:result.motion_messages}));

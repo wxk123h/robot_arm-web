@@ -1,0 +1,17 @@
+{
+  "commissioned": false,
+  "protocol": "auto",
+  "sdk_version": "0.7.0a1",
+  "firmware_version": "",
+  "model_sha256": "22c15f95e50003b01713bae158638f7d19cdb71b1bd1095289865b835067002b",
+  "firmware_speed": 30,
+  "operator": "",
+  "checks": {
+    "zero_alignment": false,
+    "tcp_calibrated": false,
+    "physical_estop_reachable": false,
+    "hold_behavior_verified": false,
+    "workspace_clear": false
+  },
+  "robot_id": "piper"
+}

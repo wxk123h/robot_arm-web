@@ -1,0 +1,25 @@
+{
+  "robot_id": "midi",
+  "protocol": "MIDI-V1",
+  "commissioned": false,
+  "sdk_version": "0.7.0a1",
+  "firmware_version": "填写实际读取并现场核对的MIDI固件版本",
+  "joint_directions": [
+    -1,
+    1,
+    1,
+    1,
+    1,
+    1
+  ],
+  "model_sha256": "58b8c00ad5a5747b6a8f584217d2684aa1361d7cc7afd08723d40d40e03f4254",
+  "firmware_speed": 20,
+  "operator": "",
+  "checks": {
+    "zero_alignment": false,
+    "tcp_calibrated": false,
+    "physical_estop_reachable": false,
+    "hold_behavior_verified": false,
+    "workspace_clear": false
+  }
+}

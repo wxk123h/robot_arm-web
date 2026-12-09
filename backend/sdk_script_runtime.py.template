@@ -1,0 +1,472 @@
+"""Source included as readable Python in each SDK export."""
+
+import argparse
+import copy
+import json
+import math
+import random
+import re
+import shlex
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import time
+import warnings
+from collections import deque
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+import numpy as np
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from scipy.spatial.transform import Rotation as R, Slerp
+
+# SDK_EXPORT_RUNTIME
+ROOT = Path(__file__).resolve().parent
+ROBOTS = ('piper', 'piper_x', 'nero')
+NAME = re.compile(r'[A-Za-z][A-Za-z0-9_-]{0,14}\Z')
+_MISSING = object()
+_PERIOD = .02
+
+
+def load_sdk():
+    import pyAgxArm
+    return pyAgxArm
+
+
+class Kinematics(Kinematics):
+    def __init__(self, tcp_mm=None, urdf=None, robot_id=ROBOT_ID):
+        self.robot_id = robot_id
+        self.profile = MODEL
+        self.dof = MODEL['dof']
+        self.origins = np.asarray(JOINT_ORIGINS, dtype=float)
+        self.axes = np.asarray(JOINT_AXES, dtype=float)
+        self.lower = np.asarray(JOINT_LOWER, dtype=float)
+        self.upper = np.asarray(JOINT_UPPER, dtype=float)
+        self.tcp = np.asarray(TCP_TRANSFORM, dtype=float)
+
+
+class Arm:
+    def __init__(self, driver, settings, *, preview):
+        self.driver = driver
+        self.settings = settings
+        self.preview = preview
+        self.kin = Kinematics()
+        self.safety = Safety(self.kin, settings)
+        self.planner = Planner(self.kin, self.safety)
+        self.context = Context({'poses': POSES}, self.kin, driver.read_state, settings)
+        self.variables = self.context.vars
+        self.deadline = time.monotonic() + (15 if preview else settings.max_runtime)
+        self.pure_depth = 0
+        self.trace = []
+
+    def checkpoint(self, *, enabled=False, count=True):
+        self.context.count += int(count)
+        if self.context.count > self.settings.max_iterations * 20:
+            raise RuntimeError('程序执行步数超过上限。')
+        if time.monotonic() > self.deadline or self.context.elapsed > self.settings.max_runtime:
+            raise RuntimeError('程序运行超时。')
+        if not self.preview:
+            with self.driver.lock:
+                self.driver._guard(enabled)
+                self.driver.keepalive()
+
+    def _motion_allowed(self):
+        if self.pure_depth:
+            raise RuntimeError('有返回值的函数只允许计算。')
+        self.checkpoint()
+
+    def enable(self):
+        self._motion_allowed()
+        self.safety.feedback(self.driver.read_state().q)
+        self.driver.enable()
+        deadline = time.monotonic() + 3
+        while not self.driver.read_state().enabled:
+            self.checkpoint()
+            if time.monotonic() > deadline:
+                raise RuntimeError('等待六轴或七轴使能反馈超时。')
+            time.sleep(_PERIOD)
+
+    def disable(self):
+        self._motion_allowed()
+        self.driver.hold()
+        if not self.preview:
+            raise RuntimeError('真机程序内失能需由现场操作员完成。')
+        self.driver.disable()
+
+    def set_speed(self, percent):
+        self._motion_allowed()
+        speed = float(finite([percent], 1)[0])
+        if not 1 <= speed <= 100:
+            raise ValueError('程序速度须为 1% 至 100%。')
+        self.context.speed = speed
+
+    def _move(self, op, **params):
+        self._motion_allowed()
+        if not self.preview:
+            self.driver.hold()
+        start = self.driver.read_state()
+        if not start.enabled:
+            raise RuntimeError('运动前需要使能。')
+        points = motion_target({'op': op, **params}, self.context, start, self.planner)
+        duration = (len(points) - 1) * _PERIOD
+        if self.context.elapsed + duration > self.settings.max_runtime:
+            raise RuntimeError('规划总时长超过设置上限。')
+        if self.preview:
+            self.trace.append((op, points[-1].tolist()))
+            self.driver.q[:] = points[-1]
+            self.driver.target[:] = points[-1]
+            self.context.elapsed += duration
+            self.checkpoint()
+            return
+        for point in points[1:]:
+            self.checkpoint(enabled=True, count=False)
+            self.safety.path_sample(point, points[0])
+            self.safety.feedback(self.driver.read_state().q)
+            self.driver.send_joints(point)
+            time.sleep(_PERIOD)
+        deadline = time.monotonic() + self.settings.arrival_timeout
+        while np.max(np.abs(np.array(self.driver.read_state().q) - points[-1])) > self.settings.tolerance:
+            self.checkpoint(enabled=True, count=False)
+            if time.monotonic() > deadline:
+                raise RuntimeError('关节到位等待超时。')
+            time.sleep(_PERIOD)
+        self.context.elapsed += duration
+
+    def home(self, **options):
+        self._move('home', **options)
+
+    def zero(self, **options):
+        self._move('zero', **options)
+
+    def rest(self, **options):
+        self._move('rest', **options)
+
+    def move_j(self, target, **options):
+        key = 'pose' if isinstance(target, (str, dict)) else 'q'
+        self._move('movej', **{key: target}, **options)
+
+    def move_joint(self, joint, angle, **options):
+        self._move('joint', joint=joint, angle=angle, **options)
+
+    def move_joint_by(self, joint, angle, **options):
+        self._move('relative_joint', joint=joint, angle=angle, **options)
+
+    def move_linear(self, xyz, **options):
+        self._move('movel', xyz=xyz, **options)
+
+    def move_to_pose_linear(self, pose, **options):
+        self._move('linear_pose', pose=pose, **options)
+
+    def shift(self, delta, **options):
+        self._move('shift', delta=delta, **options)
+
+    def rotate(self, axis, angle, **options):
+        self._move('rotate', axis=axis, angle=angle, **options)
+
+    def gripper(self, width, effort=None):
+        self._motion_allowed()
+        self.checkpoint(enabled=True)
+        if not self.driver.read_state().enabled:
+            raise RuntimeError('夹爪运动前需要使能。')
+        width, effort = self.safety.gripper(width, self.settings.gripper_effort if effort is None else effort)
+        self.driver.send_gripper(float(width), float(effort))
+        if self.preview:
+            self.driver.gripper = float(width)
+            self.trace.append(('gripper', [float(width), float(effort)]))
+        self.wait(.8)
+
+    def wait(self, seconds):
+        self._wait(seconds)
+
+    def wait_until(self, condition, timeout):
+        self._wait(timeout, condition)
+
+    def _wait(self, seconds, condition=None):
+        self._motion_allowed()
+        lower, upper = (0, 300) if condition is None else (0, 30)
+        if (type(seconds) not in (int, float) or not lower <= seconds <= upper
+                or (condition is not None and seconds == 0)):
+            raise ValueError('等待时间超出允许范围。')
+        if condition is None and self.preview:
+            self.context.elapsed += seconds
+            self.checkpoint(count=False)
+            return
+        elapsed = 0.0
+        while True:
+            self.checkpoint()
+            if condition is not None and self.condition(condition):
+                return
+            if elapsed >= seconds:
+                break
+            tick = min(seconds - elapsed, _PERIOD)
+            if not self.preview:
+                time.sleep(tick)
+            elapsed = min(seconds, round(elapsed + tick, 12))
+            self.context.elapsed += tick
+        if condition is not None:
+            raise TimeoutError('等待条件超时。')
+
+    def breakpoint(self):
+        self._motion_allowed()
+        if self.preview:
+            return
+        self.driver.hold()
+        if input('已停在断点。输入 CONTINUE 继续：').strip() != 'CONTINUE':
+            raise RuntimeError('程序在断点结束。')
+        self.checkpoint()
+
+    def pose_reference(self, name, offset):
+        return {'pose': name, 'offset': offset}
+
+    def record_pose(self, name):
+        self._motion_allowed()
+        state = self.driver.read_state()
+        self.context.project['poses'][name] = {'q': list(state.q), 'gripper': state.gripper}
+
+    def at_pose(self, name, tolerance):
+        return self.context.value({'get': 'at_pose', 'pose': name, 'tolerance': tolerance})
+
+    def read_joint(self, index):
+        return self.context.value({'get': 'joint', 'index': index})
+
+    def read_tcp(self, index):
+        return self.context.value({'get': 'ee', 'index': index})
+
+    def read_gripper(self):
+        return self.context.value({'get': 'gripper'})
+
+    def read_time(self):
+        return self.context.elapsed
+
+    def boolean(self, value):
+        return self.context.boolean(value)
+
+    def condition(self, evaluate):
+        self.checkpoint()
+        previous = self.context._condition_state
+        if previous is None:
+            self.context._condition_state = self.driver.read_state()
+        try:
+            return self.boolean(evaluate())
+        finally:
+            self.context._condition_state = previous
+
+    def calculate(self, op, *args):
+        return self.context.calculate(op, args)
+
+    def variable(self, name):
+        return self.context.value({'var': name})
+
+    def set_variable(self, name, value):
+        self.checkpoint()
+        self.variables[name] = value
+
+    def change_variable(self, name, amount):
+        self.set_variable(name, self.variables.get(name, 0) + amount)
+
+    def print_value(self, value):
+        self._motion_allowed()
+        print(value)
+
+    def list_set(self, items, where, index, mode, value):
+        self.checkpoint()
+        insert = mode == 'INSERT'
+        i = self.context.list_index(items, where, index, insert)
+        if insert:
+            if len(items) >= 1000:
+                raise ValueError('列表最多 1000 项。')
+            items.insert(i, value)
+        else:
+            items[i] = value
+
+    def list_remove(self, items, where, index):
+        self.checkpoint()
+        items.pop(self.context.list_index(items, where, index))
+
+    def repeat(self, count):
+        self.checkpoint()
+        if type(count) not in (int, float) or count != int(count) or not 0 <= count <= self.settings.max_iterations:
+            raise ValueError('循环次数超出范围。')
+        for index in range(int(count)):
+            self.checkpoint()
+            yield index
+
+    def inclusive_range(self, start, end, step):
+        start, end, step = finite([start, end, step], 3)
+        if not step:
+            raise ValueError('循环步长不能为零。')
+        for i in self.repeat(max(0, math.floor((end - start) / step) + 1)):
+            yield float(start + i * step)
+
+    def while_condition(self, evaluate, *, until=False):
+        until = self.boolean(until)
+        for i in range(self.settings.max_iterations + 1):
+            if self.condition(evaluate) == until:
+                return
+            if i == self.settings.max_iterations:
+                raise RuntimeError('条件循环达到次数上限。')
+            if not self.pure_depth:
+                self._wait(_PERIOD)
+            yield i
+
+    @contextmanager
+    def function_scope(self, name, parameters, args, *, pure):
+        self.checkpoint()
+        if len(args) != len(parameters) or self.context.call_depth >= 12:
+            raise RuntimeError(f'函数 {name!r} 参数数量错误或调用过深。')
+        saved = {key: self.variables.get(key, _MISSING) for key in parameters}
+        self.variables.update(zip(parameters, args))
+        self.context.call_depth += 1
+        self.pure_depth += int(pure)
+        try:
+            yield
+        finally:
+            self.context.call_depth -= 1
+            self.pure_depth -= int(pure)
+            for key, value in saved.items():
+                if value is _MISSING:
+                    self.variables.pop(key, None)
+                else:
+                    self.variables[key] = value
+
+    def function_value(self, function, *args):
+        self.pure_depth += 1
+        try:
+            return function(*args)
+        finally:
+            self.pure_depth -= 1
+
+
+def _profile(args):
+    raw = Path(args.profile).expanduser().read_text(encoding='utf-8') if args.profile else HARDWARE_PROFILE_JSON
+    if not raw:
+        raise RuntimeError('缺少现场硬件验收配置，请传入 --profile。')
+    profile = json.loads(raw)
+    checks = ('zero_alignment', 'tcp_calibrated', 'physical_estop_reachable',
+              'hold_behavior_verified', 'workspace_clear')
+    if (not isinstance(profile, dict) or profile.get('robot_id') != ROBOT_ID or profile.get('commissioned') is not True
+            or not profile.get('operator') or profile.get('sdk_version') != '1.0.0'
+            or profile.get('model_sha256') != MODEL_SHA256
+            or not all(profile.get('checks', {}).get(key) is True for key in checks)):
+        raise RuntimeError('硬件验收配置未通过机型、模型、SDK 版本或现场检查项校验。')
+    speed = profile.get('firmware_speed', 20)
+    if type(speed) is not int or not 1 <= speed <= 30:
+        raise RuntimeError('固件速度须为 1% 至 30%。')
+    sdk = load_sdk()
+    if sdk.__version__ != profile['sdk_version']:
+        raise RuntimeError(f'当前 pyAgxArm 版本为 {sdk.__version__}，验收配置需要 {profile["sdk_version"]}。')
+    if sdk.resolve_firmware_profile(ROBOT_ID, profile.get('firmware_version')) != profile.get('firmware_profile'):
+        raise RuntimeError('固件版本与 SDK 档位不匹配。')
+    if USES_GRIPPER:
+        unit = GRIPPER_EFFORT_UNIT or ('N' if ROBOT_ID != 'piper' else args.gripper_unit)
+        if unit is None:
+            raise RuntimeError('旧 PiPER 工程未声明夹爪力单位。核对数值为 N 后可传入 --gripper-unit N。')
+        if unit != 'N':
+            raise RuntimeError('直调 SDK 力度单位为 N。请先按工位实际参数调整工程中的夹爪力。')
+    return profile
+
+
+def _interface(override):
+    candidates = inventory()
+    if override:
+        name = valid_name(override)
+        selected = next((device for device in candidates if device['interface'] == name), None)
+        if selected is None or not selected['up'] or selected['bitrate'] != CAN_BINDING['bitrate']:
+            raise RuntimeError('指定的 CAN 接口不存在、未启动或比特率不符。')
+        if selected['bus_state'] in ('BUS-OFF', 'ERROR-PASSIVE', 'ERROR-WARNING', 'STOPPED'):
+            raise RuntimeError(f'CAN 状态异常：{selected["bus_state"]}')
+        return name
+    checked = check_binding({'robots': {ROBOT_ID: CAN_BINDING}}, ROBOT_ID, candidates)
+    if not checked['ok']:
+        raise RuntimeError('CAN 检查失败：' + '；'.join(checked['issues']))
+    return checked['device']['interface']
+
+
+def _preview(settings, start=None):
+    driver = MockDriver(MODEL['initial_q'] if start is None else start.q,
+                        35 if start is None else start.gripper)
+    arm = Arm(driver, settings, preview=True)
+    run(arm)
+    print(f'预演完成，{len(arm.trace)} 个运动目标，计划时长 {arm.context.elapsed:.2f} s。')
+    return arm
+
+
+def _ready(driver, profile):
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        state = driver.read_state()
+        if state.firmware and state.firmware != profile['firmware_version']:
+            raise RuntimeError('实际固件与验收配置不一致。')
+        if state.firmware and state.connected and not state.error:
+            return state
+        time.sleep(_PERIOD)
+    raise TimeoutError('未收到可用的固件及完整关节、驱动器和夹爪反馈。')
+
+
+def _execute(interface, profile, settings):
+    factory = NeroDriver if ROBOT_ID == 'nero' else PiperXDriver
+    driver = factory(interface, True, profile)
+    event = threading.Event()
+    end = time.monotonic() + settings.max_runtime + 5
+
+    def heartbeat():
+        while not event.wait(.05) and time.monotonic() < end:
+            driver.renew_lease()
+
+    thread = threading.Thread(target=heartbeat, daemon=True)
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as lease:
+        try:
+            lease.bind('\0piper-blocks-motion-' + interface)
+        except OSError as error:
+            raise RuntimeError(f'无法独占 {interface}，请结束占用它的运动服务。') from error
+        try:
+            driver.connect()
+            _preview(settings, _ready(driver, profile))
+            driver.renew_lease()
+            thread.start()
+            run(Arm(driver, settings, preview=False))
+            print('程序执行完成。')
+        finally:
+            event.set()
+            if thread.ident is not None:
+                thread.join()
+            driver.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=f'{ROBOT_ID} · {PROJECT_NAME}')
+    parser.add_argument('--preview', action='store_true', help='只运行本地运动预演')
+    parser.add_argument('--can', help='显式指定本机 CAN 接口，须同时指定 --profile')
+    parser.add_argument('--profile', help='现场硬件验收配置 JSON')
+    if ROBOT_ID == 'piper' and USES_GRIPPER and GRIPPER_EFFORT_UNIT is None:
+        parser.add_argument('--gripper-unit', choices=['N'], help='确认旧工程未标注的夹爪力数值以 N 为单位')
+    args = parser.parse_args()
+    settings = Settings(**SETTINGS)
+    if args.preview:
+        _preview(settings)
+        return 0
+    if args.can and not args.profile:
+        parser.error('覆盖 CAN 接口时须同时指定对应的 --profile。')
+    if not sys.stdin.isatty():
+        parser.error('真机运行需要交互终端完成现场确认，可用 --preview 离线预演。')
+    print(f'工程 {PROJECT_NAME} | 机型 {ROBOT_ID} | CAN {args.can or CAN_BINDING["interface"] or "未绑定"}')
+    if input('确认现场可执行并已清空工作区，输入 RUN：').strip() != 'RUN':
+        print('已取消。')
+        return 0
+    profile = _profile(args)
+    _execute(_interface(args.can), profile, settings)
+    return 0
+
+
+if __name__ == '__main__':
+    try:
+        raise SystemExit(main())
+    except KeyboardInterrupt:
+        print('程序已中断。', file=sys.stderr)
+        raise SystemExit(130)
+    except (RuntimeError, ValueError, OSError, ImportError, CanError, ProgramError) as error:
+        print(error, file=sys.stderr)
+        raise SystemExit(1)

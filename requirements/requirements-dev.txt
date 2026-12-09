@@ -1,0 +1,9 @@
+-r requirements.txt
+pytest==8.3.5
+pytest-asyncio==0.26.0
+httpx==0.28.1
+reportlab==4.4.1
+trimesh==4.6.10
+fast-simplification==0.1.10
+Pillow==11.2.1
+pypdf==5.6.0

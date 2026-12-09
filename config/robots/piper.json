@@ -1,0 +1,30 @@
+{
+  "max_velocity": 45.0,
+  "acceleration": 90.0,
+  "speed": 100.0,
+  "tolerance": 0.5,
+  "arrival_timeout": 10.0,
+  "margin": 2.0,
+  "workspace_min": [
+    -600.0,
+    -600.0,
+    -100.0
+  ],
+  "workspace_max": [
+    600.0,
+    600.0,
+    700.0
+  ],
+  "table_z": -100.0,
+  "gripper_max": 70.0,
+  "gripper_effort": 0.5,
+  "require_simulation": true,
+  "confirm_every_run": true,
+  "max_runtime": 600.0,
+  "max_iterations": 1000,
+  "tcp_mm": [
+    0.0,
+    0.0,
+    135.8
+  ]
+}

@@ -1,0 +1,396 @@
+{
+  "robot_id": "piper_x",
+  "upstream": "https://github.com/agilexrobotics/agx_arm_urdf",
+  "revision": "f6642ce0d7872c686f29c99e9e10cd23d1d49313",
+  "assembly": "Official standard 100 mm AgxGripper with fixed flange, two symmetric mimic joints",
+  "originals_sha256": {
+    "piper_x_description.urdf": "34126caac7d5b37bc2409f337ac246afbe0bb8cd47fc9f16df5038f19bd21e3a",
+    "piper_x_with_gripper_description.xacro": "0ee3f52f9acf3060a7f3e439c6e5e46b6a53d4fa509dd495045548be6b7f90cd"
+  },
+  "web_urdf_sha256": "cd237f216f99d3b24aae420d7aa97a234f1ece7e5c1d3abcd7e13e808f72fefb",
+  "tcp": {
+    "reference": "midpoint of the closed finger joint origins, orientation of gripper_base",
+    "parent": "link6",
+    "xyz_mm": [
+      0,
+      0,
+      142.5
+    ],
+    "rpy_deg": [
+      0,
+      0,
+      89.99999846
+    ]
+  },
+  "files": [
+    {
+      "name": "base_link",
+      "source_path": "piper_x/meshes/dae/base_link.dae",
+      "source_revision": "f6642ce0d7872c686f29c99e9e10cd23d1d49313",
+      "output_file": "base_link.visual.glb",
+      "source_sha256": "706008b1e425227d42fb490febb6a54a2a294a39911b8cf4e9ca4b8c61eb42bd",
+      "source_components": 6,
+      "source_faces": 12118,
+      "output_faces": 9856,
+      "output_vertices": 17309,
+      "glb_bytes": 218336,
+      "glb_sha256": "92ccaa24280bf6060b6a0deeb3558206a8fe60e5850be0d8dcd8e067ba1d669a",
+      "palette_srgb": [
+        "1e1e1e"
+      ],
+      "bounds_m": [
+        [
+          -0.054999940097332,
+          -0.039999961853027344,
+          0
+        ],
+        [
+          0.039999961853027344,
+          0.039999961853027344,
+          0.08599995821714401
+        ]
+      ],
+      "max_estimated_simplification_error_mm": 0.07477699060664048,
+      "collision_source": "piper_x/meshes/base_link.stl",
+      "collision_file": "collision/base_link.stl",
+      "collision_sha256": "b732cf8a1f8435f51e3ec860f11189c3ec63744d3df008b7d3e9b6505dfc483d"
+    },
+    {
+      "name": "link1",
+      "source_path": "piper_x/meshes/dae/link1.dae",
+      "source_revision": "f6642ce0d7872c686f29c99e9e10cd23d1d49313",
+      "output_file": "link1.visual.glb",
+      "source_sha256": "6448c874d7106738d20cdd044e0e88f86262935f0bc3bdc072c5025bcf47ecfd",
+      "source_components": 11,
+      "source_faces": 26640,
+      "output_faces": 22494,
+      "output_vertices": 34263,
+      "glb_bytes": 513704,
+      "glb_sha256": "ff5c908c3c9887626f3bb94141d997d4a0a61f52d02bc7eb6a26599e180c56af",
+      "palette_srgb": [
+        "1e1e1e"
+      ],
+      "bounds_m": [
+        [
+          -0.035985998809337616,
+          -0.04074990376830101,
+          -0.042999979108572006
+        ],
+        [
+          0.03587697818875313,
+          0.03674989938735962,
+          0.030091339722275734
+        ]
+      ],
+      "max_estimated_simplification_error_mm": 0.07482553509552577,
+      "collision_source": "piper_x/meshes/link1.stl",
+      "collision_file": "collision/link1.stl",
+      "collision_sha256": "60c53c4d5d20c5b663cc4ced2f5e322d2a857baa6e79cef04a33b5f9f7c1e985"
+    },
+    {
+      "name": "link2",
+      "source_path": "piper_x/meshes/dae/link2.dae",
+      "source_revision": "f6642ce0d7872c686f29c99e9e10cd23d1d49313",
+      "output_file": "link2.visual.glb",
+      "source_sha256": "05ad1975346a330129dbce02131405dba6f51d74d0e5f3a70ec154ef219d9163",
+      "source_components": 146,
+      "source_faces": 81797,
+      "output_faces": 60777,
+      "output_vertices": 95872,
+      "glb_bytes": 1250024,
+      "glb_sha256": "80d483d179b28e271f630d17ac77ff7b489536b6c0dd73bdf269826895274d25",
+      "palette_srgb": [
+        "0f0f0f",
+        "1d1d1d",
+        "676767",
+        "bebebe",
+        "da1f1f",
+        "e6e6e6",
+        "fafafa"
+      ],
+      "bounds_m": [
+        [
+          -0.0314631387591362,
+          -0.06481318920850754,
+          -0.048500001430511475
+        ],
+        [
+          0.31650760769844055,
+          0.03171724081039429,
+          0.048500001430511475
+        ]
+      ],
+      "max_estimated_simplification_error_mm": 0.07489433517504467,
+      "collision_source": "piper_x/meshes/link2.stl",
+      "collision_file": "collision/link2.stl",
+      "collision_sha256": "0316b881cd0bae6c9f8f794fabdee7fbf041f83f2f75980d34b67555fe8a3561"
+    },
+    {
+      "name": "link3",
+      "source_path": "piper_x/meshes/dae/link3.dae",
+      "source_revision": "f6642ce0d7872c686f29c99e9e10cd23d1d49313",
+      "output_file": "link3.visual.glb",
+      "source_sha256": "001b0b97dd514a9f8e6b321e12a8005d17198eb8b60ec443b9bd67251a3790ce",
+      "source_components": 38,
+      "source_faces": 51112,
+      "output_faces": 35530,
+      "output_vertices": 56877,
+      "glb_bytes": 811864,
+      "glb_sha256": "eb3758292030ec075b204b944f4cf087e3bd17ed9334512e77075384e1ad52bd",
+      "palette_srgb": [
+        "0f0f0f",
+        "1f1f1f",
+        "666666",
+        "c72b2b",
+        "e6e6e6",
+        "fafafa"
+      ],
+      "bounds_m": [
+        [
+          -0.029970159754157066,
+          -0.03638254851102829,
+          -0.03994994983077049
+        ],
+        [
+          0.3011397123336792,
+          0.029996810480952263,
+          0.04074995964765549
+        ]
+      ],
+      "max_estimated_simplification_error_mm": 0.0747576883555548,
+      "collision_source": "piper_x/meshes/link3.stl",
+      "collision_file": "collision/link3.stl",
+      "collision_sha256": "c51994fa4ca6a0577cfc65fe5a666ad47ad6af8dc98fbe81b71c4a7fe8ad09a5"
+    },
+    {
+      "name": "link4",
+      "source_path": "piper_x/meshes/dae/link4.dae",
+      "source_revision": "f6642ce0d7872c686f29c99e9e10cd23d1d49313",
+      "output_file": "link4.visual.glb",
+      "source_sha256": "cda6aab6dfefb13d5409a691d7486c4253737f114cca9ada67da36a10fb08123",
+      "source_components": 7,
+      "source_faces": 23264,
+      "output_faces": 18268,
+      "output_vertices": 29048,
+      "glb_bytes": 432452,
+      "glb_sha256": "1d118eab29703607cf094c8bbfd27bc0229ea564fb9a56c59f8930709d5838d9",
+      "palette_srgb": [
+        "1e1e1e"
+      ],
+      "bounds_m": [
+        [
+          -0.02348393015563488,
+          -0.08126652240753174,
+          -0.034919969737529755
+        ],
+        [
+          0.10807660222053528,
+          0.029986439272761345,
+          0.030954239889979362
+        ]
+      ],
+      "max_estimated_simplification_error_mm": 0.07481684967487398,
+      "collision_source": "piper_x/meshes/link4.stl",
+      "collision_file": "collision/link4.stl",
+      "collision_sha256": "10b69bde5305c53fbb4a6dc4e910e8604d54d250a969e6cda8128d8244989831"
+    },
+    {
+      "name": "link5",
+      "source_path": "piper_x/meshes/dae/link5.dae",
+      "source_revision": "f6642ce0d7872c686f29c99e9e10cd23d1d49313",
+      "output_file": "link5.visual.glb",
+      "source_sha256": "8c2a2da46dfe9d13fc8841a990694c77106c27be292fac4fc42a86cd78a2dee1",
+      "source_components": 17,
+      "source_faces": 22782,
+      "output_faces": 20080,
+      "output_vertices": 32840,
+      "glb_bytes": 508848,
+      "glb_sha256": "7635e4be24c1a6590223f383f4f46ecd855b07c57b121721058dfc53495b8995",
+      "palette_srgb": [
+        "1e1e1e"
+      ],
+      "bounds_m": [
+        [
+          -0.02849954180419445,
+          -0.034221820533275604,
+          -0.03585391864180565
+        ],
+        [
+          0.028519919142127037,
+          0.02851741947233677,
+          0.02935302071273327
+        ]
+      ],
+      "max_estimated_simplification_error_mm": 0.07485808275838404,
+      "collision_source": "piper_x/meshes/link5.stl",
+      "collision_file": "collision/link5.stl",
+      "collision_sha256": "fb7ab27270e6b5fa0b2e6df9fa37722062f4ff397cd4f89883d23551bedd0801"
+    },
+    {
+      "name": "link6",
+      "source_path": "piper_x/meshes/dae/link6.dae",
+      "source_revision": "f6642ce0d7872c686f29c99e9e10cd23d1d49313",
+      "output_file": "link6.visual.glb",
+      "source_sha256": "7e6076e2574f042f5067dd431e96486249cffbc8ab292fb66cb68848ad5bab9a",
+      "source_components": 4,
+      "source_faces": 3240,
+      "output_faces": 2920,
+      "output_vertices": 5029,
+      "glb_bytes": 80976,
+      "glb_sha256": "306a719df3f5372fce372d2fedac49e546bdcb8c41ad52b873d9efb8f7060a4c",
+      "palette_srgb": [
+        "1e1e1e"
+      ],
+      "bounds_m": [
+        [
+          -0.018988249823451042,
+          -0.01900886930525303,
+          -0.011713500134646893
+        ],
+        [
+          0.018989140167832375,
+          0.018998200073838234,
+          0.00016839400632306933
+        ]
+      ],
+      "max_estimated_simplification_error_mm": 0.07450914315312689,
+      "collision_source": "piper_x/meshes/link6.stl",
+      "collision_file": "collision/link6.stl",
+      "collision_sha256": "8c391520fd963fe4f9b46afcde82ceeab2a93b73c01fc5debe039fe632f597e6"
+    },
+    {
+      "name": "flange_link",
+      "source_path": "piper_x/meshes/dae/flange.dae",
+      "source_revision": "f6642ce0d7872c686f29c99e9e10cd23d1d49313",
+      "output_file": "flange_link.visual.glb",
+      "source_sha256": "421c3e20c6109df3c96c5ce18ff0b2609b6604135ff790e4bfc1d9a281b0701a",
+      "source_components": 1,
+      "source_faces": 4090,
+      "output_faces": 4068,
+      "output_vertices": 9388,
+      "glb_bytes": 121032,
+      "glb_sha256": "c4d4153a50a5a9757b33d6487a68829e46cfac1f4a2e4746e55a7b8cb98515d4",
+      "palette_srgb": [
+        "1d1d1d"
+      ],
+      "bounds_m": [
+        [
+          -0.028499960899353027,
+          -0.028490839526057243,
+          0
+        ],
+        [
+          0.028490839526057243,
+          0.028490839526057243,
+          0.01049994956701994
+        ]
+      ],
+      "max_estimated_simplification_error_mm": 0.004442716038834788,
+      "collision_source": "piper_x/meshes/flange.stl",
+      "collision_file": "collision/flange.stl",
+      "collision_sha256": "f9ce752f93a6598858a779e3d8755a09e466b588efcffc3a1c3953773753a22b"
+    },
+    {
+      "name": "gripper_base",
+      "source_path": "piper_x/meshes/dae/gripper_base.dae",
+      "source_revision": "f6642ce0d7872c686f29c99e9e10cd23d1d49313",
+      "output_file": "gripper_base.visual.glb",
+      "source_sha256": "aaea10ec06709d6a3343dd3378553eee3df40b43ee276df10c5b68ac7f61bae2",
+      "source_components": 4,
+      "source_faces": 36756,
+      "output_faces": 20052,
+      "output_vertices": 29543,
+      "glb_bytes": 436796,
+      "glb_sha256": "8d1abb019bdee7d556d5fabc384572749c484bfb5423057f4ac3a421f563a74f",
+      "palette_srgb": [
+        "1d1d1d",
+        "c8c8c8"
+      ],
+      "bounds_m": [
+        [
+          -0.0419573113322258,
+          -0.08201402425765991,
+          -2.218992221969529e-06
+        ],
+        [
+          0.03296009078621864,
+          0.08206862211227417,
+          0.0649978294968605
+        ]
+      ],
+      "max_estimated_simplification_error_mm": 0.07487085128543569,
+      "collision_source": "piper_x/meshes/gripper_base.stl",
+      "collision_file": "collision/gripper_base.stl",
+      "collision_sha256": "0b839dc0bcb7d94e3422c74f6396b54a0441ba4836448ab5586e7f372d1bdbf3"
+    },
+    {
+      "name": "gripper_link1",
+      "source_path": "piper_x/meshes/dae/gripper_link1.dae",
+      "source_revision": "f6642ce0d7872c686f29c99e9e10cd23d1d49313",
+      "output_file": "gripper_link1.visual.glb",
+      "source_sha256": "b4aaf0e024d09eb0454e70e0c5092638edcf7da7c253d1effdeeaec46f76427b",
+      "source_components": 3,
+      "source_faces": 2086,
+      "output_faces": 1488,
+      "output_vertices": 2183,
+      "glb_bytes": 33508,
+      "glb_sha256": "4acc8d33b3ec8f5a39cb6d91d6acffc15cf15b2f84448a932ee1ac141c41b7d6",
+      "palette_srgb": [
+        "000000",
+        "1e1e1e",
+        "fafafa"
+      ],
+      "bounds_m": [
+        [
+          -0.027999989688396454,
+          -0.07649999111890793,
+          0
+        ],
+        [
+          0.027999989688396454,
+          0,
+          0.026499979197978973
+        ]
+      ],
+      "max_estimated_simplification_error_mm": 0.07336409200940641,
+      "collision_source": "piper_x/meshes/gripper_link1.stl",
+      "collision_file": "collision/gripper_link1.stl",
+      "collision_sha256": "475a7d8db056524d7659fadf5a2c307d62791047b6214d733dfc7846ed1c613d"
+    },
+    {
+      "name": "gripper_link2",
+      "source_path": "piper_x/meshes/dae/gripper_link2.dae",
+      "source_revision": "f6642ce0d7872c686f29c99e9e10cd23d1d49313",
+      "output_file": "gripper_link2.visual.glb",
+      "source_sha256": "0da1350898b2787b76b84698253aeb1efd2ddb6360b2fa2ae03ecff389883af8",
+      "source_components": 3,
+      "source_faces": 2086,
+      "output_faces": 1522,
+      "output_vertices": 2208,
+      "glb_bytes": 33936,
+      "glb_sha256": "bfb4369dc1e7548583c8f82cb91e49d225e9299650675a946b32c0e9e15393a7",
+      "palette_srgb": [
+        "000000",
+        "1e1e1e",
+        "fafafa"
+      ],
+      "bounds_m": [
+        [
+          -0.027999989688396454,
+          -0.07649999111890793,
+          0
+        ],
+        [
+          0.027999989688396454,
+          0,
+          0.026499979197978973
+        ]
+      ],
+      "max_estimated_simplification_error_mm": 0.07187682487131558,
+      "collision_source": "piper_x/meshes/gripper_link2.stl",
+      "collision_file": "collision/gripper_link2.stl",
+      "collision_sha256": "3f88d534a85e28a33ef7d2061adacbd1d25214aa9325f9e464aad0f9e4b74606"
+    }
+  ],
+  "license": "MIT, vendor/piper_x/LICENSE"
+}

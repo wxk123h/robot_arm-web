@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "robot_id": "piper_x",
+  "name": "PiPER X 腕关节练习",
+  "poses": {},
+  "program": [
+    {
+      "op": "enable"
+    },
+    {
+      "op": "speed",
+      "value": 25
+    },
+    {
+      "op": "joint",
+      "joint": 6,
+      "angle": 10
+    },
+    {
+      "op": "wait",
+      "seconds": 0.3
+    },
+    {
+      "op": "joint",
+      "joint": 6,
+      "angle": 0
+    }
+  ]
+}

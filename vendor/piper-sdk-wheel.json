@@ -1,0 +1,11 @@
+{
+  "name": "piper-sdk",
+  "version": "0.7.0a1",
+  "filename": "piper_sdk-0.7.0a1-py3-none-any.whl",
+  "sha256": "599677152cc8bed8e0dd11cec89f46e0e7e95b2b2be002ffe74d1459e17e4d51",
+  "size_bytes": 281345,
+  "license": "MIT",
+  "source": "https://pypi.org/pypi/piper-sdk/0.7.0a1/json",
+  "release_type": "alpha",
+  "upload_time_utc": "2026-10-14T02:40:24.346968Z"
+}

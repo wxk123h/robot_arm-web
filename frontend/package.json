@@ -1,0 +1,6 @@
+{
+  "name": "piper-blocks", "version": "1.0.0", "private": true, "type": "module",
+  "scripts": {"dev":"vite --host 127.0.0.1", "build":"tsc --noEmit && vite build", "test:e2e":"node tests/e2e.mjs"},
+  "dependencies": {"blockly":"12.0.0", "three":"0.175.0", "urdf-loader":"0.12.6", "lucide":"0.468.0", "meshoptimizer":"0.18.1"},
+  "devDependencies": {"jsdom":"26.1.0", "typescript":"5.8.3", "vite":"6.3.5", "@types/three":"0.175.0", "playwright":"1.58.2"}
+}

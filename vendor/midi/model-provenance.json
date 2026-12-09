@@ -1,0 +1,112 @@
+{
+  "source": "/home/agilex/agilex_project/midi_ws/src/midi_description_v3",
+  "mesh_conversion": "Three ColladaLoader preserves metre scale; Z-up scene quaternion reset consistently with URDFLoader. GLTF export, remove unused vertices, weld vertices within each material, per-material QEM <=5000 faces. Original files untouched.",
+  "license_repo": "No model-specific LICENSE found locally",
+  "license_package": "package.xml says TODO: License declaration",
+  "files": [
+    {
+      "name": "Link3.glb",
+      "source_glb_faces": 19204,
+      "web_faces": 19204,
+      "web_bytes": 350684,
+      "sha256": "0bbe4cfd3e104ad7ce79d7ba7e68f70af0aed2807b6a5a7f996478de4a61b6a2"
+    },
+    {
+      "name": "Link2.glb",
+      "source_glb_faces": 45546,
+      "web_faces": 10000,
+      "web_bytes": 178848,
+      "sha256": "1b87d1c0d46617b390d8a8ec9fe93f4c9186c461cb27dc9a1e7c4418d4f54c2e"
+    },
+    {
+      "name": "Link6.glb",
+      "source_glb_faces": 49862,
+      "web_faces": 9998,
+      "web_bytes": 180316,
+      "sha256": "0e494c8f90312c0305342c6027f02653e8d064e3531e559a636969415b496531"
+    },
+    {
+      "name": "base_link.glb",
+      "source_glb_faces": 19136,
+      "web_faces": 7277,
+      "web_bytes": 132232,
+      "sha256": "5b4138bf0d6311bc4e6004752515b3ba454f34e1639d7152be9f08c90563d9ec"
+    },
+    {
+      "name": "Link4.glb",
+      "source_glb_faces": 21832,
+      "web_faces": 10000,
+      "web_bytes": 180500,
+      "sha256": "8ee4614d8bf38c1fe8bbbef27a6b2f9112d5166154ce9bead9ea198a869cf3d5"
+    },
+    {
+      "name": "Link5.glb",
+      "source_glb_faces": 29199,
+      "web_faces": 10000,
+      "web_bytes": 179324,
+      "sha256": "2938fecdbda258496b92cb22534d9ae735abe922de7a591a8705ffb03664864b"
+    },
+    {
+      "name": "dabai.glb",
+      "source_glb_faces": 2988,
+      "web_faces": 2988,
+      "web_bytes": 54648,
+      "sha256": "90e8d0ca72151a4ae0b272316bf6949def884501c672728864e751f85ed07c08"
+    },
+    {
+      "name": "Link1.glb",
+      "source_glb_faces": 31386,
+      "web_faces": 9998,
+      "web_bytes": 178468,
+      "sha256": "f1e8d81e94bfb3ae863f1ca9f50b5859430522bde1960ae21111cf46013027d4"
+    }
+  ],
+  "gripper": "No independent gripper joint in source URDF; Link6 includes fixed gripper geometry",
+  "tcp": "Source has no tool frame. Use unshifted Link6 reference, true gripper TCP requires calibration",
+  "source_files": [
+    {
+      "path": "urdf/midi_description_v3.xacro",
+      "sha256": "356a28bd13a651d218e49e133664554cf3872b13887bcb199d3e654a2d5c293f"
+    },
+    {
+      "path": "urdf/midi_description_v3.urdf",
+      "sha256": "938b5bfc9bdc57757c49677ddf4033dd5fa216b91d3036082775fbe86260fae6"
+    },
+    {
+      "path": "meshes/Link1.dae",
+      "sha256": "0547b6a2cb1eaaf8f8cb0a85876c7d013be1dab54be1fe48ae06eb394ed7a437"
+    },
+    {
+      "path": "meshes/dabai.dae",
+      "sha256": "f14488e95e7eb719fa57906b0819bfc829f615595458ba645b530132a4af3674"
+    },
+    {
+      "path": "meshes/Link2.dae",
+      "sha256": "b0aca257cb470e058548e1de7633211e8b369a213819116fbc73391dce18dc3c"
+    },
+    {
+      "path": "meshes/Link4.dae",
+      "sha256": "5a00f1d5630f165e864ff1b063fc7e11566fe8038f3f82e6ec3b821331a517fa"
+    },
+    {
+      "path": "meshes/Link6.dae",
+      "sha256": "bf66ec679a014bceb07952b25455ad8f2443c9a2592c5f0c7c2cef3a78d42fad"
+    },
+    {
+      "path": "meshes/base_link.dae",
+      "sha256": "0b26b1f9da2f10b94b2dd67ecb2dd33d3c85dd83310d49c4622706349844ad71"
+    },
+    {
+      "path": "meshes/Link3.dae",
+      "sha256": "243ceac34c71b1669cb6cfb6a6d3c30cc2aa7a4197b213f4174cc6ab5fb38324"
+    },
+    {
+      "path": "meshes/Link5.dae",
+      "sha256": "c65438ad8c766020d992a798a031a37564f6701b48e2c6d645de971f0356604f"
+    },
+    {
+      "path": "package.xml",
+      "sha256": "fc67342952ca7ae4f19ab5b14085f956fb1d7f82447512b2e3b8819c72aaed5c"
+    }
+  ]
+}

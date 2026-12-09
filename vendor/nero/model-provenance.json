@@ -1,0 +1,174 @@
+{
+  "source": "/home/agilex/ros2_ws/src/agx_arm_ros/src/agx_arm_description/agx_arm_urdf/nero",
+  "mesh_conversion": "Original DAE parsed by Three ColladaLoader, URDFLoader Z-up identity preserved, GLTF exported; unreferenced vertices removed and same-material vertices welded before per-primitive QEM <=5000 faces, native material colors retained.",
+  "license_repo": "MIT Copyright (c) 2026 aalicecc; preserved LICENSE.agx_arm_ros",
+  "license_package": "package.xml says TODO: License declaration",
+  "files": [
+    {
+      "name": "link4.glb",
+      "source_glb_faces": 41086,
+      "web_faces": 9668,
+      "web_bytes": 172876,
+      "sha256": "a0f3818bf09c65b2d458ed4b936a7faa70a1612e7b4c49254fa2f58641c1ba63"
+    },
+    {
+      "name": "link1.glb",
+      "source_glb_faces": 22600,
+      "web_faces": 5000,
+      "web_bytes": 89196,
+      "sha256": "e312237ace3c57bb4d99c2e257b63bd41ba7774dfabfaac946e7de28f24699b1"
+    },
+    {
+      "name": "gripper_link1.glb",
+      "source_glb_faces": 2086,
+      "web_faces": 2086,
+      "web_bytes": 39880,
+      "sha256": "35942141ced820b999b7717bd7c81f4edee75600b4517c96f4f2f4336d25f706"
+    },
+    {
+      "name": "gripper_link2.glb",
+      "source_glb_faces": 2086,
+      "web_faces": 2086,
+      "web_bytes": 39880,
+      "sha256": "bef02969464c89c9f4cb3f616aff107000b2e0819d655beed62fbc3d584cfd50"
+    },
+    {
+      "name": "link7.glb",
+      "source_glb_faces": 2986,
+      "web_faces": 2986,
+      "web_bytes": 54824,
+      "sha256": "531d5231f38befe9c03cc14fca89aefbb1cfd320daff4bb65cd5772a6bb58201"
+    },
+    {
+      "name": "link3.glb",
+      "source_glb_faces": 38948,
+      "web_faces": 5000,
+      "web_bytes": 89140,
+      "sha256": "e53034af41e87e197d2c168367ecf16810d3dec4152e58684974cf9142aee461"
+    },
+    {
+      "name": "base_link.glb",
+      "source_glb_faces": 16144,
+      "web_faces": 5000,
+      "web_bytes": 89900,
+      "sha256": "3ada0470f135978e899278f54b2e16a98fa33b75368330124603dd01d22dc9c0"
+    },
+    {
+      "name": "link5.glb",
+      "source_glb_faces": 36200,
+      "web_faces": 9237,
+      "web_bytes": 169504,
+      "sha256": "c6d05a5723e6a97a7074c139ec16b905320fd2349d643537dd3490b2d9ad7f75"
+    },
+    {
+      "name": "link2.glb",
+      "source_glb_faces": 83357,
+      "web_faces": 15676,
+      "web_bytes": 310956,
+      "sha256": "dab8db065b9f47d8df1d81de80cf98b13e178bff48afda381468048d716d65fc"
+    },
+    {
+      "name": "gripper_base.glb",
+      "source_glb_faces": 36756,
+      "web_faces": 18322,
+      "web_bytes": 333640,
+      "sha256": "0c9471c04178431d8a1dfd4704eb117943d0884709e61b490930f923833539ef"
+    },
+    {
+      "name": "link6.glb",
+      "source_glb_faces": 15164,
+      "web_faces": 5000,
+      "web_bytes": 89872,
+      "sha256": "5605f4677033731aaad585f56af28769864f0a00bfff09544f5475d02b7815cf"
+    },
+    {
+      "name": "gripper_flange.glb",
+      "source_glb_faces": 13310,
+      "web_faces": 5000,
+      "web_bytes": 90700,
+      "sha256": "5381a974c208bd6deb9a14e5cef48160d443bb41a0c4be90db8f6c0473929adc"
+    }
+  ],
+  "gripper": "gripper total separation m, mimic fingers +.5 and -.5",
+  "tcp": "finger-origin midpoint gripper_base [0,0,.138]m, link7 approximately [.175,0,-.0235]m; actual tip TCP requires calibration",
+  "source_git_commit": "cfd71ecd5bdff65bcd6134185013491e630814bd",
+  "source_git_remote": "https://github.com/agilexrobotics/agx_arm_ros.git",
+  "source_files": [
+    {
+      "path": "urdf/nero_description.urdf",
+      "sha256": "c297c4bd2caeff44c673ae69070fc80f950510c0cb33cfa8b81b5bc774e91278"
+    },
+    {
+      "path": "urdf/nero_with_right_revo2_description.xacro",
+      "sha256": "a7dfcb5e3c3439629595f5682ba4bdfb53151d7a215edf1e69813d5e9b71ef25"
+    },
+    {
+      "path": "urdf/nero_with_revo2_flange_description.xacro",
+      "sha256": "c469fc2695312a4a94b0d7f262601e24bac74ece8624f3c55da5c2c0d238a702"
+    },
+    {
+      "path": "urdf/nero_with_gripper_description.xacro",
+      "sha256": "3d7a7bd643156fbef72fe4a418a27a4804e22b89e1c9827ef5af2db3d9fff066"
+    },
+    {
+      "path": "urdf/nero_with_left_revo2_description.xacro",
+      "sha256": "227440e23cbdf3c0144b67eedfe855327eb6922ce56bd4e74828673178abe0c7"
+    },
+    {
+      "path": "urdf/nero_with_gripper_flange_description.xacro",
+      "sha256": "eba3a5e7b7ac82a9d6fd376a8fc9314e0b65fcf07d2dff43c9a34822dd53f44b"
+    },
+    {
+      "path": "meshes/dae/link4.dae",
+      "sha256": "ea607e157c173ca81d0982a24f2fdd7e98c695d94e0055b58028ce36b09b8708"
+    },
+    {
+      "path": "meshes/dae/gripper_flange.dae",
+      "sha256": "93b4fd381b2edd42a3ec946567027aa3392c65be2f3f00c5711b86f4070980fa"
+    },
+    {
+      "path": "meshes/dae/link7.dae",
+      "sha256": "8c2498c59bcf574386cbd7e01fd5d81ff2483e26ae2f0e919deec62a04bce77d"
+    },
+    {
+      "path": "meshes/dae/link6.dae",
+      "sha256": "260e1808d888da15e7e4e417a3ab0340f2223a5ed4b37e330278862096ed6f85"
+    },
+    {
+      "path": "meshes/dae/revo2_flange.dae",
+      "sha256": "92fca5a013ca0ea454fb70c51a11531051e59356ebbba39f2c9466806666509f"
+    },
+    {
+      "path": "meshes/dae/link3.dae",
+      "sha256": "cd3f0f08ce02aa36bddc0c89efa7d040b927e589e1816da1fd14417511d2b7bc"
+    },
+    {
+      "path": "meshes/dae/gripper_link2.dae",
+      "sha256": "0da1350898b2787b76b84698253aeb1efd2ddb6360b2fa2ae03ecff389883af8"
+    },
+    {
+      "path": "meshes/dae/link1.dae",
+      "sha256": "8aafc23509ce76d9c6fdcf8ef49931a8def1b5bfd1f974cbe677031334da9404"
+    },
+    {
+      "path": "meshes/dae/link2.dae",
+      "sha256": "00b3eb4a91c8efd95f3c161ee5318b66cb3e2fa55dac5c139077cdd67463c2ac"
+    },
+    {
+      "path": "meshes/dae/gripper_link1.dae",
+      "sha256": "b4aaf0e024d09eb0454e70e0c5092638edcf7da7c253d1effdeeaec46f76427b"
+    },
+    {
+      "path": "meshes/dae/gripper_base.dae",
+      "sha256": "92f7c3116b219168c36678a44f56f49c1e63fc080129f8a27fad213727ea8a7d"
+    },
+    {
+      "path": "meshes/dae/link5.dae",
+      "sha256": "7733ac4afd30e38360e7a7e833b0ed6192d6fd20c99062b636a236f06b8bfb97"
+    },
+    {
+      "path": "meshes/dae/base_link.dae",
+      "sha256": "a369d27a339834e4f59cd2b16065d62a37cb8e1bdd503e150787149e998f03f6"
+    }
+  ]
+}

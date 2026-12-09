@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "robot_id": "nero",
+  "name": "NERO 七轴入门",
+  "description": "仿真中单独调整第七关节，观察末端绕腕轴旋转并返回。",
+  "level": 1,
+  "poses": {},
+  "program": [
+    {
+      "op": "enable"
+    },
+    {
+      "op": "speed",
+      "value": 30
+    },
+    {
+      "op": "home"
+    },
+    {
+      "op": "joint",
+      "joint": 7,
+      "angle": 15
+    },
+    {
+      "op": "wait",
+      "seconds": 0.5
+    },
+    {
+      "op": "joint",
+      "joint": 7,
+      "angle": -15
+    },
+    {
+      "op": "joint",
+      "joint": 7,
+      "angle": 0
+    }
+  ]
+}

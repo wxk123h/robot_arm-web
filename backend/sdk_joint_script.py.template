@@ -1,0 +1,308 @@
+# SDK connection and joint feedback
+import argparse
+import json
+import math
+import re
+import socket
+import subprocess
+import sys
+from pathlib import Path
+from time import monotonic, sleep
+
+
+def check_can(channel, explicit):
+    if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,14}', channel):
+        raise ValueError('请指定已配置的 CAN 接口。')
+    link, = json.loads(subprocess.check_output(['ip', '-j', '-d', 'link', 'show', 'dev', channel], text=True, timeout=3))
+    info = link.get('linkinfo', {})
+    data = info.get('info_data', {})
+    if (info.get('info_kind') != 'can' or 'UP' not in link['flags']
+            or data.get('bittiming', {}).get('bitrate') != CAN_BITRATE
+            or data.get('state') != 'ERROR-ACTIVE'):
+        raise RuntimeError('CAN 接口类型、状态或比特率不符合工位配置。')
+    if explicit:
+        return
+    device = Path('/sys/class/net', channel, 'device').resolve(strict=True)
+    if str(device.relative_to('/sys')) != CAN_MATCH.get('device_path', '').lstrip('/'):
+        raise RuntimeError('CAN 设备路径与工位绑定不符。')
+    device_fields = {'dev_id': 'dev_id', 'dev_port': 'dev_port', 'phys_port_name': 'phys_port_name'}
+    usb_fields = {'usb_interface': 'bInterfaceNumber', 'serial': 'serial',
+                  'vendor_id': 'idVendor', 'product_id': 'idProduct'}
+    usb = next((path for path in (device, *device.parents) if (path/'idVendor').is_file()), device)
+    port = next((path for path in (device, *device.parents) if (path/'bInterfaceNumber').is_file()), device)
+    for key, expected in CAN_MATCH.items():
+        if not expected or key == 'device_path':
+            continue
+        if key in device_fields:
+            actual = (Path('/sys/class/net', channel)/device_fields[key]).read_text().strip()
+        elif key in usb_fields:
+            actual = ((port if key == 'usb_interface' else usb)/usb_fields[key]).read_text().strip()
+        else:
+            raise RuntimeError(f'工位配置包含无法识别的 CAN 标识 {key!r}。')
+        if actual != expected:
+            raise RuntimeError(f'CAN 标识 {key} 与工位绑定不符。')
+
+
+def joint_values(values):
+    if (not isinstance(values, (list, tuple)) or len(values) != len(JOINT_LIMITS)
+            or any(type(q) not in (int, float) or not math.isfinite(q) for q in values)):
+        raise ValueError('关节目标须包含正确数量的有限数值（度）。')
+    angles = list(values)
+    for index, (angle, (low, high)) in enumerate(zip(angles, JOINT_LIMITS), 1):
+        if not low - JOINT_LIMIT_EPSILON_DEG <= angle <= high + JOINT_LIMIT_EPSILON_DEG:
+            raise ValueError(f'J{index} 的 {angle:.3f}° 超出软件关节限位。')
+    return angles
+
+
+class JointArm:
+    def __init__(self, sdk=None, *, start=None, speed_cap=20):
+        self.sdk = sdk
+        self.q = list(INITIAL_Q if start is None else start)
+        self.speed_cap = speed_cap
+        self.speed = 30
+        self.enabled = False
+        self.active = False
+        self.received = {}
+        self.deadline = monotonic() + (MAX_RUNTIME if sdk else 15)
+        self.steps = 0
+
+    def checkpoint(self):
+        self.steps += 1
+        if monotonic() >= self.deadline or self.steps > MAX_ITERATIONS * 20:
+            raise TimeoutError('程序执行时间或步数超出限制。')
+
+    def receive(self, frame):
+        if not (frame.is_error_frame or frame.is_remote_frame or frame.is_extended_id) and frame.dlc == 8:
+            self.received[frame.arbitration_id] = monotonic()
+
+    def feedback(self, *, enabled=True):
+        if not self.sdk:
+            return self.q.copy()
+        now = monotonic()
+        if any(now - self.received.get(frame, -math.inf) > .1 for frame in FEEDBACK_IDS):
+            raise RuntimeError('完整关节或驱动反馈缺失或超过 100 ms。')
+        status = self.sdk.get_arm_status()
+        motors = [self.sdk.get_driver_states(i) for i in range(1, len(JOINT_LIMITS) + 1)]
+        if status is None or status.msg.arm_status or status.msg.err_code or any(m is None for m in motors):
+            raise RuntimeError('机械臂状态异常或缺失。')
+        states = [motor.msg.foc_status for motor in motors]
+        if any(getattr(state, flag, False) for state in states for flag in FAULT_FLAGS):
+            raise RuntimeError('关节驱动器报告故障。')
+        if enabled and not all(state.driver_enable_status for state in states):
+            raise RuntimeError('关节使能未就绪。')
+        angles = self.sdk.get_joint_angles()
+        if angles is None:
+            raise RuntimeError('未收到关节角反馈。')
+        return joint_values([math.degrees(value) for value in angles.msg])
+
+    def wait_ready(self):
+        deadline = monotonic() + 3
+        while not all(frame in self.received for frame in FEEDBACK_IDS):
+            if monotonic() >= deadline:
+                raise TimeoutError('等待完整反馈超时。')
+            sleep(.02)
+        return self.feedback(enabled=False)
+
+    def set_speed(self, percent):
+        self.checkpoint()
+        if type(percent) not in (int, float) or not 1 <= percent <= 100:
+            raise ValueError('速度应在 1% 至 100% 内。')
+        self.speed = percent
+        if self.sdk:
+            self.sdk.set_speed_percent(max(1, round(self.speed_cap * percent / 100)))
+
+    def enable(self):
+        self.checkpoint()
+        if not self.sdk:
+            self.enabled = True
+            return
+        q = self.feedback(enabled=False)
+        self.set_speed(self.speed)
+        self.active = True
+        self.sdk.move_j([math.radians(value) for value in q])
+        self.sdk.enable()
+        deadline = monotonic() + 3
+        while not all(self.sdk.get_joints_enable_status_list()):
+            if monotonic() >= deadline:
+                raise TimeoutError('等待使能超时。')
+            self.feedback(enabled=False)
+            sleep(.02)
+        self.feedback()
+        self.enabled = True
+
+    def move_j(self, target, *, speed=None):
+        self.checkpoint()
+        if not self.enabled:
+            raise RuntimeError('运动前需要使能。')
+        if isinstance(target, str):
+            if target not in POSES:
+                raise ValueError(f'姿态 {target!r} 不存在。')
+            target = POSES[target]
+        goal = joint_values(target)
+        if not self.sdk:
+            self.q = goal
+            print('目标角度（°）', [round(value, 4) for value in goal])
+            return
+        self.feedback()
+        if speed is not None:
+            previous_speed = self.speed
+            self.set_speed(speed)
+        self.active = True
+        self.sdk.move_j([math.radians(value) for value in goal])
+        deadline = min(self.deadline, monotonic() + ARRIVAL_TIMEOUT)
+        while monotonic() < deadline:
+            actual = self.feedback()
+            if all(abs(a - b) <= JOINT_TOLERANCE for a, b in zip(actual, goal)):
+                if speed is not None:
+                    self.set_speed(previous_speed)
+                return
+            sleep(.02)
+        raise TimeoutError('关节未在规定时间内到位。')
+
+    def repeat(self, count):
+        if type(count) not in (int, float) or not 0 <= count <= MAX_ITERATIONS or count != int(count):
+            raise ValueError('重复次数超出设置范围。')
+        for index in range(int(count)):
+            self.checkpoint()
+            yield index
+
+    def zero(self, **options):
+        self.move_j(ZERO_Q, **options)
+
+    def home(self, **options):
+        self.move_j(HOME_Q, **options)
+
+    def rest(self, **options):
+        self.move_j(REST_Q, **options)
+
+    def move_joint(self, joint, angle, **options):
+        q = self.feedback()
+        q[self.joint_index(joint)] = angle
+        self.move_j(q, **options)
+
+    def move_joint_by(self, joint, angle, **options):
+        q = self.feedback()
+        q[self.joint_index(joint)] += angle
+        self.move_j(q, **options)
+
+    @staticmethod
+    def joint_index(joint):
+        if type(joint) not in (int, float) or not 1 <= joint <= len(JOINT_LIMITS) or int(joint) != joint:
+            raise ValueError('关节序号超出范围。')
+        return int(joint) - 1
+
+    def wait(self, seconds):
+        self.checkpoint()
+        if type(seconds) not in (int, float) or not 0 <= seconds <= 300:
+            raise ValueError('等待时间超出范围。')
+        if not self.sdk:
+            return
+        deadline = monotonic() + seconds
+        while monotonic() < deadline:
+            if monotonic() >= self.deadline:
+                raise TimeoutError('程序运行超时。')
+            self.feedback(enabled=self.enabled)
+            sleep(min(.02, max(0, deadline - monotonic())))
+
+    def print_value(self, value):
+        self.checkpoint()
+        print(value)
+
+    def close(self):
+        try:
+            if self.active:
+                q = self.feedback()
+                self.sdk.move_j([math.radians(value) for value in q])
+        except (RuntimeError, ValueError, OSError) as error:
+            print(f'无法根据有效反馈保持当前位置，请核对现场状态。{error}', file=sys.stderr)
+        finally:
+            self.sdk.disconnect()
+
+
+def station_profile(path, sdk):
+    profile = json.loads(Path(path).expanduser().read_text()) if path else PROFILE
+    checks = ('zero_alignment', 'tcp_calibrated', 'physical_estop_reachable',
+              'hold_behavior_verified', 'workspace_clear')
+    recorded_checks = profile.get('checks') if isinstance(profile, dict) else None
+    if not (isinstance(profile, dict) and profile.get('robot_id') == ROBOT_ID
+            and profile.get('commissioned') is True and profile.get('operator')
+            and profile.get('sdk_version') == sdk.__version__ == '1.0.0'
+            and profile.get('model_sha256') == MODEL_SHA256
+            and isinstance(recorded_checks, dict)
+            and all(recorded_checks.get(key) is True for key in checks)):
+        raise RuntimeError('缺少匹配的工位验收配置，请核对 --profile、机型和 SDK 版本。')
+    cap = profile.get('firmware_speed', 20)
+    if type(cap) is not int or not 1 <= cap <= 30:
+        raise RuntimeError('固件速度上限需为 1% 至 30%。')
+    version = profile.get('firmware_version')
+    firmware = sdk.resolve_firmware_profile(ROBOT_ID, version)
+    if firmware != profile.get('firmware_profile'):
+        raise RuntimeError('固件版本与验收档位不匹配。')
+    return version, firmware, cap
+
+
+def verify_firmware(sdk, expected):
+    if ROBOT_ID in ('piper', 'piper_x'):
+        # The PiPER SDK clears firmware responses until it measures a positive receive rate.
+        deadline = monotonic() + 1
+        while sdk.get_fps() <= 0:
+            if monotonic() >= deadline:
+                raise TimeoutError('查询固件前未收到可解析的机械臂 CAN 反馈。')
+            sleep(.02)
+    info = sdk.get_firmware(timeout=2)
+    actual = info.get('software_version') if info else None
+    if not actual:
+        raise TimeoutError('2 秒内未收到可解析的软件版本应答。')
+    if actual != expected:
+        raise RuntimeError(f'实机软件版本 {actual!r} 与工位验收版本 {expected!r} 不一致。')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=f'{ROBOT_ID} · {PROJECT_NAME}')
+    parser.add_argument('--preview', action='store_true', help='仅显示目标关节角，不接入硬件')
+    parser.add_argument('--can', help='现场 CAN 接口，须同时提供 --profile')
+    parser.add_argument('--profile', help='现场验收配置 JSON')
+    args = parser.parse_args()
+    if args.preview:
+        run(JointArm())
+        return
+    if args.can and not args.profile:
+        parser.error('覆盖 CAN 接口须同时指定对应的 --profile。')
+    channel = args.can or CAN_INTERFACE
+    if not sys.stdin.isatty():
+        parser.error('需要交互终端，可用 --preview 查看目标角。')
+    print(f'{PROJECT_NAME} | {ROBOT_ID} | CAN {channel or "未绑定"} | SDK 原生关节轨迹')
+    if input('确认现场可执行并已清空工作区，输入 RUN：').strip() != 'RUN':
+        print('已取消。')
+        return
+
+    import pyAgxArm as sdk
+    version, firmware, cap = station_profile(args.profile, sdk)
+    check_can(channel, bool(args.can))
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as lease:
+        lease.bind('\0piper-blocks-motion-' + channel)
+        sdk_limits = {f'joint{i}': [math.radians(low), math.radians(high)]
+                      for i, (low, high) in enumerate(JOINT_LIMITS, 1)}
+        config = sdk.create_agx_arm_config(robot=ROBOT_ID, firmeware_version=firmware,
+                                           channel=channel, interface='socketcan', auto_connect=False,
+                                           joint_limits=sdk_limits)
+        arm = JointArm(sdk.AgxArmFactory.create_arm(config), speed_cap=cap)
+        arm.sdk._ctx.register_parser_packet_fun(arm.receive)
+        try:
+            arm.sdk.connect()
+            verify_firmware(arm.sdk, version)
+            run(JointArm(start=arm.wait_ready(), speed_cap=cap))
+            run(arm)
+            print('程序执行完成。')
+        finally:
+            arm.close()
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except KeyboardInterrupt:
+        raise SystemExit(130)
+    except (RuntimeError, TypeError, ValueError, OSError, ImportError, subprocess.SubprocessError) as error:
+        print(error, file=sys.stderr)
+        raise SystemExit(1)

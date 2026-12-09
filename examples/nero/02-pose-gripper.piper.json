@@ -1,0 +1,68 @@
+{
+  "schema": 1,
+  "robot_id": "nero",
+  "name": "NERO 姿态与夹爪",
+  "description": "依次预演两个七轴姿态，再控制原装平行夹爪。夹爪力单位为 N。",
+  "level": 2,
+  "poses": {
+    "起始位": {
+      "q": [
+        0,
+        -30,
+        0,
+        60,
+        0,
+        10,
+        0
+      ],
+      "gripper": 35
+    },
+    "观察位": {
+      "q": [
+        20,
+        -35,
+        0,
+        65,
+        0,
+        15,
+        10
+      ],
+      "gripper": 60
+    }
+  },
+  "program": [
+    {
+      "op": "enable"
+    },
+    {
+      "op": "speed",
+      "value": 30
+    },
+    {
+      "op": "movej",
+      "pose": "起始位"
+    },
+    {
+      "op": "movej",
+      "pose": "观察位"
+    },
+    {
+      "op": "gripper",
+      "width": 60,
+      "effort": 0.5
+    },
+    {
+      "op": "wait",
+      "seconds": 0.5
+    },
+    {
+      "op": "gripper",
+      "width": 20,
+      "effort": 0.5
+    },
+    {
+      "op": "movej",
+      "pose": "起始位"
+    }
+  ]
+}

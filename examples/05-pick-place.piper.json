@@ -1,0 +1,154 @@
+{
+  "schema": 1,
+  "name": "抓取放置",
+  "description": "组合姿态、直线下降、夹爪与抬升。",
+  "level": 2,
+  "poses": {
+    "准备位": {
+      "q": [
+        0,
+        55,
+        -75,
+        0,
+        35,
+        0
+      ],
+      "gripper": 35
+    },
+    "取料上方": {
+      "q": [
+        -15,
+        55,
+        -75,
+        0,
+        35,
+        0
+      ],
+      "gripper": 35
+    },
+    "放料上方": {
+      "q": [
+        15,
+        55,
+        -75,
+        0,
+        35,
+        0
+      ],
+      "gripper": 35
+    }
+  },
+  "program": [
+    {
+      "op": "enable",
+      "id": "05-pick-place-1"
+    },
+    {
+      "op": "speed",
+      "value": 100,
+      "id": "05-pick-place-2"
+    },
+    {
+      "op": "movej",
+      "pose": "取料上方",
+      "id": "05-pick-place-3"
+    },
+    {
+      "op": "gripper",
+      "width": 70,
+      "effort": 0.3,
+      "id": "05-pick-place-4"
+    },
+    {
+      "op": "shift",
+      "delta": [
+        0,
+        0,
+        -20
+      ],
+      "frame": "base",
+      "id": "05-pick-place-5"
+    },
+    {
+      "op": "gripper",
+      "width": 0,
+      "effort": 0.3,
+      "id": "05-pick-place-6"
+    },
+    {
+      "op": "shift",
+      "delta": [
+        0,
+        0,
+        20
+      ],
+      "frame": "base",
+      "id": "05-pick-place-7"
+    },
+    {
+      "op": "movej",
+      "pose": "放料上方",
+      "id": "05-pick-place-8"
+    },
+    {
+      "op": "shift",
+      "delta": [
+        0,
+        0,
+        -20
+      ],
+      "frame": "base",
+      "id": "05-pick-place-9"
+    },
+    {
+      "op": "gripper",
+      "width": 70,
+      "effort": 0.3,
+      "id": "05-pick-place-10"
+    },
+    {
+      "op": "shift",
+      "delta": [
+        0,
+        0,
+        20
+      ],
+      "frame": "base",
+      "id": "05-pick-place-11"
+    }
+  ],
+  "props": [
+    "20 mm 轻质方块；固定夹具位置；仿真无接触模型"
+  ],
+  "functions": {},
+  "tutorial": [
+    {
+      "title": "了解本章目标",
+      "what": "组合姿态、直线下降、夹爪与抬升。",
+      "why": "先在无硬件的情况下理解动作顺序。",
+      "see": "工作区中有完整程序；姿态库包含示例参考位置。"
+    },
+    {
+      "title": "检查动作参数",
+      "what": "查看关节角、速度和姿态点；确认它们与示例一致。",
+      "why": "姿态是当前模型下的参考值，不能直接当作真机标定点。",
+      "see": "三维视图与右侧数值同步变化。",
+      "require": "enable"
+    },
+    {
+      "title": "运行一次完整仿真",
+      "what": "点击仿真运行。试一次暂停、单步，再继续。",
+      "why": "每一段运动都经过限位与轨迹检查。",
+      "see": "幽灵沿程序运动，当前积木高亮；底部出现时间轴。",
+      "require": "completed"
+    },
+    {
+      "title": "修改并再验证",
+      "what": "修改一个小参数，再次仿真；有实机时先按手册重新示教、校准和验收。",
+      "why": "修改参数会使已有预演记录失效。",
+      "see": "保存工程，刷新后仍可继续编辑。"
+    }
+  ],
+  "duration": 20.84,
+  "preview": "/previews/05-pick-place.gif"
+}

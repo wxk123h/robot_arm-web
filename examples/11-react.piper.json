@@ -1,0 +1,159 @@
+{
+  "schema": 1,
+  "name": "条件反应",
+  "description": "闭合后判断夹爪开度，大于 5 mm 即结束，最多尝试两次。",
+  "level": 3,
+  "poses": {
+    "准备位": {
+      "q": [
+        0,
+        55,
+        -75,
+        0,
+        35,
+        0
+      ],
+      "gripper": 35
+    }
+  },
+  "program": [
+    {
+      "op": "enable",
+      "id": "11-react-1"
+    },
+    {
+      "op": "speed",
+      "value": 100,
+      "id": "11-react-2"
+    },
+    {
+      "op": "movej",
+      "pose": "准备位",
+      "id": "11-react-3"
+    },
+    {
+      "op": "set",
+      "name": "尝试次数",
+      "value": 0,
+      "id": "11-react-4"
+    },
+    {
+      "op": "set",
+      "name": "检测到开度",
+      "value": false,
+      "id": "11-react-5"
+    },
+    {
+      "op": "while",
+      "until": false,
+      "condition": {
+        "calc": "and",
+        "args": [
+          {
+            "calc": "<",
+            "args": [
+              {
+                "var": "尝试次数"
+              },
+              2
+            ]
+          },
+          {
+            "calc": "not",
+            "args": [
+              {
+                "var": "检测到开度"
+              }
+            ]
+          }
+        ]
+      },
+      "body": [
+        {
+          "op": "change",
+          "name": "尝试次数",
+          "value": 1,
+          "id": "11-react-7"
+        },
+        {
+          "op": "gripper",
+          "width": 0,
+          "effort": 0.3,
+          "id": "11-react-8"
+        },
+        {
+          "op": "wait",
+          "seconds": 0.5,
+          "id": "11-react-9"
+        },
+        {
+          "op": "if",
+          "condition": {
+            "calc": ">",
+            "args": [
+              {
+                "get": "gripper"
+              },
+              5
+            ]
+          },
+          "then": [
+            {
+              "op": "set",
+              "name": "检测到开度",
+              "value": true,
+              "id": "11-react-11"
+            },
+            {
+              "op": "print",
+              "value": "闭合后开度大于 5 mm，结束尝试。",
+              "id": "11-react-12"
+            }
+          ],
+          "else": [
+            {
+              "op": "print",
+              "value": "闭合后开度小于或等于 5 mm，张开夹爪。",
+              "id": "11-react-13"
+            },
+            {
+              "op": "gripper",
+              "width": 70,
+              "effort": 0.3,
+              "id": "11-react-14"
+            }
+          ],
+          "id": "11-react-10"
+        }
+      ],
+      "id": "11-react-6"
+    }
+  ],
+  "props": [
+    "测试物体；开度信号不能独立证明抓取成功"
+  ],
+  "functions": {},
+  "tutorial": [
+    {
+      "title": "找出循环结束条件",
+      "what": "查看“当条件成立时重复”后面的两个判断：尝试次数小于 2，并且尚未检测到开度。",
+      "why": "每轮开始时都重新判断，任一条件不成立就退出。",
+      "see": "记录次数的变量从 0 开始。"
+    },
+    {
+      "title": "观察夹爪反馈",
+      "what": "运行仿真，查看闭合之后的开度和日志。",
+      "why": "夹爪开度大于 5 mm 时记录检测结果，否则张开夹爪。",
+      "see": "Mock 没有接触物块时会走空抓分支，最多两次。",
+      "require": "completed"
+    },
+    {
+      "title": "换一个实际判断",
+      "what": "点开“条件”，把“J1 到达 30°”拖进一个新的“如果”判断槽。",
+      "why": "到位要比较反馈与目标角度，并留出允许误差。",
+      "see": "可以直接改关节、角度和误差。"
+    }
+  ],
+  "duration": 10.5,
+  "preview": "/previews/11-react.gif"
+}

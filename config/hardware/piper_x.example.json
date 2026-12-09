@@ -1,0 +1,17 @@
+{
+  "robot_id": "piper_x",
+  "commissioned": false,
+  "sdk_version": "0.7.0a1",
+  "firmware_version": "",
+  "model_sha256": "cd237f216f99d3b24aae420d7aa97a234f1ece7e5c1d3abcd7e13e808f72fefb",
+  "firmware_speed": 20,
+  "operator": "",
+  "checks": {
+    "zero_alignment": false,
+    "tcp_calibrated": false,
+    "physical_estop_reachable": false,
+    "hold_behavior_verified": false,
+    "workspace_clear": false
+  },
+  "protocol": "auto"
+}

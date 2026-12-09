@@ -1,0 +1,18 @@
+{
+  "robot_id": "piper_x",
+  "commissioned": false,
+  "sdk_version": "1.0.0",
+  "firmware_profile": "填写实际档位 default/v183/v188/v189",
+  "firmware_version": "填写实际 S-V 固件号",
+  "model_sha256": "cd237f216f99d3b24aae420d7aa97a234f1ece7e5c1d3abcd7e13e808f72fefb",
+  "firmware_speed": 20,
+  "operator": "",
+  "checks": {
+    "zero_alignment": false,
+    "tcp_calibrated": false,
+    "physical_estop_reachable": false,
+    "hold_behavior_verified": false,
+    "workspace_clear": false
+  },
+  "protocol": "pyAgxArm"
+}
