@@ -164,7 +164,16 @@ const jointTrajectories=new JointTrajectoriesPanel({
 const targetStream=new TargetStream(send);
 targetStream.onSequence=seq=>viewer.noteInputSequence(seq);
 targetStream.canTransmit=()=>canEditTarget()&&socket.bufferedAmount<65536;
-targetStream.onChange=()=>updateTeachingUI();targetStream.onTimeout=()=>{if(teachingTarget){$('#target-status').textContent='求解尚未返回，可继续调整目标或重置。';}};
+let teachingInputFrame:number|undefined;
+targetStream.onChange=()=>{
+ if(!viewer.dragging){updateTeachingUI();return;}
+ if(teachingInputFrame!==undefined)return;
+ teachingInputFrame=requestAnimationFrame(()=>{
+  teachingInputFrame=undefined;
+  updateTeachingUI();
+ });
+};
+targetStream.onTimeout=()=>{if(teachingTarget){$('#target-status').textContent='求解尚未返回，可继续调整目标或重置。';}};
 viewer.onIK=(xyz,quat)=>{if(state?.mode==='real'){if(!realDirectAllowed())return;send({type:'ik',xyz,quat:quat||viewer.target.quaternion.toArray()});return;}if(!canEditTarget())return;if(!teachingTarget)return;playback=false;viewer.setTeachingPreview(null);targetStream.pose(xyz,quat||viewer.target.quaternion.toArray());};
 viewer.onJointTarget=q=>{if(state?.mode==='real'){if(!realDirectAllowed())return;send({type:'set_ghost',q});return;}if(!canEditTarget())return;if(!teachingTarget)return;playback=false;viewer.setTeachingPreview(null);targetStream.joints(q);};
 viewer.onElbow=(angle:number)=>{if(!teachingTarget||!canEditTarget())return;playback=false;viewer.setTeachingPreview(null);targetStream.elbow(angle);};

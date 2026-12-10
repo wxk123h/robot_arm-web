@@ -80,7 +80,7 @@ function analyze(observer,frames,producer,start,final,idleMs){
   statuses[f.status]=(statuses[f.status]||0)+1;tcpError.push(dist(f.marker.xyz,f.ghost.xyz));orientationError.push(qdist(f.marker.quat,f.ghost.quat));
   const moved=dist(last.ghost.xyz,f.ghost.xyz)>.005||qdist(last.ghost.quat,f.ghost.quat)>.00005;
   if(moved){meshTimes.push(f.rendered_at);lastMeshAt=f.rendered_at;
-   const input=inputMap.get(f.target_id+':'+f.solution_seq);if(input){inputMesh.push(f.rendered_at-input.input_at);receivedMesh.push(f.rendered_at-input.received_at);}else missing++;
+   const input=inputMap.get(f.target_id+':'+(f.predicted?f.input_seq:f.solution_seq));if(input){inputMesh.push(f.rendered_at-input.input_at);receivedMesh.push(f.rendered_at-input.received_at);}else missing++;
    if(f.solution_received_at)responseMesh.push(f.rendered_at-f.solution_received_at);
   }
   if(tcpError.at(-1)>.5)maxFreeze=Math.max(maxFreeze,f.rendered_at-lastMeshAt);
@@ -95,6 +95,8 @@ function analyze(observer,frames,producer,start,final,idleMs){
   producer_lateness_ms:stats(producer.dispatch.map(d=>d.lateness_ms)),cdp_ack_ms:stats(producer.dispatch.map(d=>d.ack_ms)),
   held_render_frames:held.length,frame_interval_ms:stats(intervals),frame_intervals_over_50_ms:intervals.filter(x=>x>50).length,frame_intervals_over_100_ms:intervals.filter(x=>x>100).length,frame_intervals_over_200_ms:intervals.filter(x=>x>200).length,
   estimated_missing_frames_vs_idle:intervals.reduce((n,x)=>n+Math.max(0,Math.round(x/idleMs)-1),0),
+  predicted_frames:held.filter(f=>f.predicted).length,
+  tcp_axes_alignment_mm_max:Math.max(0,...held.filter(f=>f.tcpAxes).map(f=>dist(f.tcpAxes.xyz,f.ghost.xyz))),
   actual_mesh_updates:meshTimes.length,mesh_update_interval_ms:stats(meshIntervals),mesh_intervals_over_100_ms:meshIntervals.filter(x=>x>100).length,mesh_intervals_over_200_ms:meshIntervals.filter(x=>x>200).length,max_no_mesh_update_with_error_ms:maxFreeze,
   input_to_mesh_ms:stats(inputMesh),received_pointer_to_mesh_ms:stats(receivedMesh),solution_receipt_to_mesh_ms:stats(responseMesh),latency_samples_without_input_mapping:missing,
   marker_mesh_error_mm:stats(tcpError),marker_mesh_orientation_error_rad:stats(orientationError),joint_step_deg:stats(jointSteps),statuses,
@@ -125,6 +127,8 @@ try{
   const wires=wire.slice(wireStart),sent=wires.filter(e=>e.direction==='sent'&&e.message.type==='target_update');
   const completed=new Map();for(const row of wires){const t=row.message.target;if(row.direction==='received'&&t?.solved_seq===t?.seq&&t?.status!=='solving'&&Number.isFinite(t?.solve_ms))completed.set(t.id+':'+t.seq,t.solve_ms);}
   const release=sent.filter(e=>e.message.phase==='release').at(-1);assert.ok(release,'A final release target was not emitted');
+  assert.notEqual(final.rendered.predicted,true,'A local prediction survived release');
+  assert.ok(metrics.tcp_axes_alignment_mm_max<.001,'TCP axes diverged from the rendered arm');
   assert.ok(dist(final.rendered.marker.xyz,release.message.xyz)<.05,'Final marker does not retain the released input');
   const invalidCompleted=[...new Set(wires.filter(e=>e.direction==='received'&&e.message.target?.status==='invalid'&&e.message.target?.seq===e.message.target?.solved_seq).map(e=>e.message.target.id+':'+e.message.target.seq))];
   const detail={name:spec.name,key:spec.key,scale:spec.scale,start,handle:h,vector,producer:{...producer,dispatch:undefined},metrics,final,invalid_completed_solutions:invalidCompleted,

@@ -9,12 +9,13 @@ import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 
 import URDFLoader,{URDFRobot} from 'urdf-loader';
 import type {Pose,RobotProfile} from './types';
+import {previewJoints} from './pose-preview';
 
 type ElbowGeometry={angle:number;xyz:number[];center:number[];axis:number[];u:number[];v:number[];radius:number};
 const DEFAULT_PROFILE:RobotProfile={id:'piper',name:'PiPER',dof:6,urdf:'/urdf/piper/piper.urdf',joint_names:Array.from({length:6},(_,i)=>'joint'+(i+1)),link_names:Array.from({length:6},(_,i)=>'link'+(i+1)),flange_link:'link6',gripper_joints:[{name:'joint7',multiplier:.0005},{name:'joint8',multiplier:-.0005}],initial_q:[0,0,0,0,0,0],home_q:[0,2,-2,0,0,0],zero_q:[0,0,0,0,0,0],tcp_mm:[0,0,135.8]};
 type TeachingTargetView={id:string;source:string;seq:number;solved_seq:number;solution_seq:number;continuation_step?:number;input_kind?:'pose'|'elbow'|'joints';status:string;q:number[];gripper:number;xyz:number[];quat:number[];reason?:string;elbow?:ElbowGeometry|null};
 type RenderedRobot={q:number[];xyz:number[];quat:number[];gripper:number;visible:boolean;alpha:number;depthWrite:boolean;role:string};
-export type RenderedState={frame:number;rendered_at:number;dragging:boolean;input_kind:string|null;input_serial:number;input_seq:number;input_at:number;solution_seq:number;solution_received_at:number;target_id:string|null;target_seq:number;status:string|null;marker:{xyz:number[];quat:number[]};ghost:RenderedRobot|null;reference:RenderedRobot|null;real:RenderedRobot|null;referencePreview:RenderedRobot|null;camera:{position:number[];quaternion:number[];target:number[]};references_independent:boolean;render_pixel_ratio:number;pointer_moves_seen:number};
+export type RenderedState={frame:number;rendered_at:number;dragging:boolean;input_kind:string|null;input_serial:number;input_seq:number;input_at:number;solution_seq:number;solution_received_at:number;target_id:string|null;target_seq:number;status:string|null;marker:{xyz:number[];quat:number[]};tcpAxes:{xyz:number[];quat:number[]};predicted:boolean;ghost:RenderedRobot|null;reference:RenderedRobot|null;real:RenderedRobot|null;referencePreview:RenderedRobot|null;camera:{position:number[];quaternion:number[];target:number[]};references_independent:boolean;render_pixel_ratio:number;pointer_moves_seen:number};
 
 export class Viewer{
  scene=new T.Scene();camera=new T.PerspectiveCamera(38,1,.01,20);renderer:T.WebGLRenderer;controls:OrbitControls;transform:SixDofMarker;
@@ -40,6 +41,7 @@ export class Viewer{
  private armMaterials=new WeakMap<T.Mesh,{solid:T.MeshStandardMaterial;reference:T.MeshBasicMaterial}>();
  private running=false;private renderFrame=0;private renderedState:RenderedState|null=null;
  private inputSerial=0;private inputSeq=0;private inputAt=0;private inputKind:string|null=null;private solutionReceivedAt=0;private gestureStartSerial=0;
+ private gestureStartedAt=0;private predictedPose=false;
  private captureActive=false;private captureLimit=1800;private captureFrames:RenderedState[]=[];private captureIndex=0;
  private poseReference:Pose|null=null;private requestedInteraction=false;private targetWasVisible=false;
  private referenceVisibility:{markers:boolean;trail:boolean;failure:boolean}|null=null;
@@ -72,7 +74,19 @@ export class Viewer{
    const hit=ray.intersectObjects(this.robotMeshes(this.ghost),false)[0];if(!hit)return null;
    let node:T.Object3D|null=hit.object;while(node){if(node.name===this.profile.flange_link||node.name.startsWith('gripper')||(this.profile.id==='piper'&&['link7','link8'].includes(node.name)))return hit.point;if(this.profile.link_names.includes(node.name))break;node=node.parent;}return null;
   };
-  this.transform.onChange=()=>{this.noteInput();this.ensureMarker();this.localTargetDirty=true;this.localJointQ=null;this.previewQ=null;this.playbackQ=null;this.clearFailure();this.emitIK();};
+  this.transform.onPoseInput=()=>{
+   if(!this.streamPointerPose())return;
+   this.noteInput();
+   this.localTargetDirty=true;
+   this.emitIK(true);
+  };
+  this.transform.onChange=()=>{
+   this.ensureMarker();this.localTargetDirty=true;this.localJointQ=null;this.previewQ=null;this.playbackQ=null;this.clearFailure();
+   if(!this.streamPointerPose()){
+    this.noteInput();
+    this.emitIK();
+   }
+  };
   this.transform.onElbowChange=angle=>{if(this.allowInteraction){this.noteInput();this.onElbow(angle);}};
   this.transform.onJointChange=angle=>{
    if(!this.jointDragBase||!this.allowInteraction)return;
@@ -85,6 +99,7 @@ export class Viewer{
    this.dragging=active;this.controls.enabled=!active;
    if(active){
     this.inputKind=this.transform.activeKind;this.gestureStartSerial=this.inputSerial;
+    this.gestureStartedAt=performance.now();
     // Consume residual orbit inertia without moving the camera after picking.
     // OrbitControls.update() with damping disabled applies all remaining motion.
     if(this.controls.enableDamping){
@@ -94,7 +109,7 @@ export class Viewer{
      this.camera.updateMatrixWorld(true);this.controls.enableDamping=true;
     }
     this.ensureMarker();this.previewQ=null;this.playbackQ=null;
-    if(kind==='joint')this.jointDragBase=this.q.slice();
+    if(kind==='joint')this.jointDragBase=(this.predictedPose?this.targetQ:this.q).slice();
    }else{
     this.lastDragEnd=performance.now();
     if(!cancelled&&this.allowInteraction&&this.inputSerial>this.gestureStartSerial){if(kind==='joint'&&this.localJointQ)this.onJointTarget(this.localJointQ.slice());else if(kind!=='joint'&&kind!=='elbow'){this.emitIK(true);const check=()=>{if(this.teaching?.status==='invalid')this.snapTargetToFlange();};check();setTimeout(check,260);}}
@@ -245,7 +260,7 @@ export class Viewer{
    (this.target.material as T.MeshBasicMaterial).color.setHex(t.status==='invalid'?0xe5484d:t.status==='solving'?0xd4a42d:this.modeColour);
    if(t.status!=='invalid')this.clearFailure();
   }
-  this.updateArmVisibility(first||!wasActive);this.transform.update();
+  this.updateArmVisibility(first||!wasActive);
  }
  clearTeaching(){
   this.hideGizmo();this.teaching=undefined;this.markerInitialized=false;this.localTargetDirty=false;this.cartesianGoal=false;
@@ -259,6 +274,21 @@ export class Viewer{
  clearExternalPose(){this.previewQ=null;}
  /** Main supplies the transport sequence; QA receives no setters. */
  noteInputSequence(seq:number){if(Number.isFinite(seq))this.inputSeq=seq;}
+ private streamPointerPose(){
+  // The simulation stream already coalesces unsent goals; it can work while WebGL draws.
+  return this.mode==='sim'&&!!this.teaching&&this.allowInteraction;
+ }
+ private pointerPreview(now:number){
+  if(!this.dragging||!this.streamPointerPose()||!this.ghost?.visible||
+     this.inputSeq<=this.lastSolutionSeq||this.teaching?.status==='invalid'||
+     this.previewQ||this.playbackQ||this.poseReference||this.running||
+     this.jointLimits.length!==this.profile.dof||
+     !['free','translate','rotate'].includes(this.transform.activeKind??'')||
+     now-Math.max(this.solutionReceivedAt,this.gestureStartedAt)>180)return;
+  const joints=this.profile.joint_names.map(name=>this.ghost!.joints[name]);
+  return previewJoints(joints,this.q,this.targetQ,this.jointLimits,
+   this.tcpAxes.position,this.tcpAxes.quaternion,this.target.position,this.target.quaternion);
+ }
  private noteInput(){this.inputSerial++;this.inputAt=this.transform.lastInputAt||performance.now();this.inputKind=this.transform.activeKind;}
  get hasPoseReference(){return this.poseReference!==null;}
  setPoseReference(pose:Pose|null){
@@ -448,11 +478,13 @@ export class Viewer{
  }
  private afterRender(){
   if(!this.renderedState)this.renderedState={frame:0,rendered_at:0,dragging:false,input_kind:null,input_serial:0,input_seq:0,input_at:0,solution_seq:-1,solution_received_at:0,target_id:null,target_seq:-1,status:null,
-   marker:{xyz:[0,0,0],quat:[0,0,0,1]},ghost:null,reference:null,real:null,referencePreview:null,camera:{position:[0,0,0],quaternion:[0,0,0,1],target:[0,0,0]},references_independent:false,render_pixel_ratio:this.basePixelRatio,pointer_moves_seen:0};
+   marker:{xyz:[0,0,0],quat:[0,0,0,1]},tcpAxes:{xyz:[0,0,0],quat:[0,0,0,1]},predicted:false,ghost:null,reference:null,real:null,referencePreview:null,camera:{position:[0,0,0],quaternion:[0,0,0,1],target:[0,0,0]},references_independent:false,render_pixel_ratio:this.basePixelRatio,pointer_moves_seen:0};
   const snapshot=this.renderedState;
   snapshot.frame=++this.renderFrame;snapshot.rendered_at=performance.now();snapshot.dragging=this.dragging;snapshot.input_kind=this.inputKind;snapshot.input_serial=this.inputSerial;snapshot.input_seq=this.inputSeq;snapshot.input_at=this.inputAt;
   snapshot.solution_seq=this.lastSolutionSeq;snapshot.solution_received_at=this.solutionReceivedAt;snapshot.target_id=this.teaching?.id??null;snapshot.target_seq=this.teaching?.seq??-1;snapshot.status=this.teaching?.status??null;
   this.target.position.toArray(snapshot.marker.xyz);for(let i=0;i<3;i++)snapshot.marker.xyz[i]*=1000;this.target.quaternion.toArray(snapshot.marker.quat);
+  this.tcpAxes.position.toArray(snapshot.tcpAxes.xyz);for(let i=0;i<3;i++)snapshot.tcpAxes.xyz[i]*=1000;
+  this.tcpAxes.quaternion.toArray(snapshot.tcpAxes.quat);snapshot.predicted=this.predictedPose;
   snapshot.ghost=this.readRenderedRobot(this.ghost);snapshot.reference=this.readRenderedRobot(this.reference);snapshot.real=this.readRenderedRobot(this.real);snapshot.referencePreview=this.poseReference?snapshot.ghost:null;
   this.camera.position.toArray(snapshot.camera.position);this.camera.quaternion.toArray(snapshot.camera.quaternion);this.controls.target.toArray(snapshot.camera.target);
   snapshot.references_independent=!!this.ghost&&!!this.reference&&!!this.real&&this.ghost.joints.joint1!==this.reference.joints.joint1&&this.ghost.joints.joint1!==this.real.joints.joint1&&this.ghost.links[this.profile.flange_link]!==this.reference.links[this.profile.flange_link];
@@ -460,7 +492,7 @@ export class Viewer{
   if(this.captureActive){
    // Robot snapshots are immutable and reused only while their actual matrices
    // are unchanged. Allocate frame history only when QA explicitly captures it.
-   const captured:RenderedState={...snapshot,marker:{xyz:snapshot.marker.xyz.slice(),quat:snapshot.marker.quat.slice()},camera:{position:snapshot.camera.position.slice(),quaternion:snapshot.camera.quaternion.slice(),target:snapshot.camera.target.slice()}};
+   const captured:RenderedState={...snapshot,marker:{xyz:snapshot.marker.xyz.slice(),quat:snapshot.marker.quat.slice()},tcpAxes:{xyz:snapshot.tcpAxes.xyz.slice(),quat:snapshot.tcpAxes.quat.slice()},camera:{position:snapshot.camera.position.slice(),quaternion:snapshot.camera.quaternion.slice(),target:snapshot.camera.target.slice()}};
    if(this.captureFrames.length<this.captureLimit)this.captureFrames.push(captured);else{this.captureFrames[this.captureIndex]=captured;this.captureIndex=(this.captureIndex+1)%this.captureLimit;}
   }
  }
@@ -535,12 +567,14 @@ export class Viewer{
  animate=()=>{this.frameHandle=requestAnimationFrame(this.animate);const now=performance.now(),elapsed=now-this.lastFrame,dt=Math.min(.1,Math.max(.001,elapsed/1000));this.lastFrame=now;if(this.classroomDraw){this.classroomDraw();return;}this.transform.flushInput();
   const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
   let alpha=this.playbackQ!==null||this.teachingActive&&!this.running?1:reduce?1:1-Math.exp(-dt/.065);
-  const referenceAlpha=reduce?1:1-Math.exp(-dt/.065),displayQ=this.previewQ||this.playbackQ||this.targetQ;
+  const predicted=this.pointerPreview(now);
+  this.predictedPose=!!predicted;
+  const referenceAlpha=reduce?1:1-Math.exp(-dt/.065),displayQ=this.previewQ||this.playbackQ||predicted||this.targetQ;
   // Several valid IK updates may coalesce before one rendered frame. Follow
   // only the virtual Cartesian goal at a bounded rate, preserving the joint
   // vector's direction. Driver feedback, replay and joint editing keep their
   // own display semantics.
-  if(this.cartesianGoal&&!this.running&&!this.poseReference&&!this.previewQ&&!this.playbackQ&&!this.localJointQ){
+  if((this.cartesianGoal||predicted)&&!this.running&&!this.poseReference&&!this.previewQ&&!this.playbackQ&&!this.localJointQ){
    const span=Math.max(...displayQ.map((v,i)=>Math.abs(v-this.q[i])));
    if(span>0)alpha=Math.min(1,6/span,150*dt/span);
   }
@@ -549,8 +583,11 @@ export class Viewer{
   this.q=this.q.map((q,i)=>blend(q,displayQ[i],alpha));this.realQ=this.targetReal.slice();this.grip=blend(this.grip,displayGrip,alpha);
   this.referenceQ=this.referenceQ.map((q,i)=>blend(q,this.simQ[i],referenceAlpha));this.referenceGrip=blend(this.referenceGrip,this.simGrip,referenceAlpha);
   if(this.ghost){this.apply(this.ghost,this.poseReference?.q||this.q,this.poseReference?.gripper??this.grip);if(this.real?.visible)this.apply(this.real,this.realQ,this.realGrip);if(this.reference?.visible)this.apply(this.reference,this.referenceQ,this.referenceGrip);
-   const arm=this.poseReference?this.ghost:this.running&&this.mode==='real'&&this.real?.visible?this.real:this.running&&this.reference?.visible?this.reference:!this.teachingActive&&this.mode=='observe'&&this.real?.visible?this.real:this.ghost;const link=arm.links[this.profile.flange_link];const p=link.localToWorld(new T.Vector3(...this.tcp as [number,number,number]));this.tcpAxes.position.copy(p);link.getWorldQuaternion(this.tcpAxes.quaternion).multiply(this.tcpRotation);
-   if(!this.poseReference&&!this.teaching&&!this.dragging&&!this.failure){this.target.position.copy(p);this.target.quaternion.copy(this.tcpAxes.quaternion);this.transform.update();}
+   const arm=this.poseReference?this.ghost:this.running&&this.mode==='real'&&this.real?.visible?this.real:this.running&&this.reference?.visible?this.reference:!this.teachingActive&&this.mode=='observe'&&this.real?.visible?this.real:this.ghost;
+   const flange=arm.links[this.profile.flange_link].matrixWorld;
+   const p=this.tcpAxes.position.fromArray(this.tcp).applyMatrix4(flange);
+   this.tcpAxes.quaternion.setFromRotationMatrix(flange).multiply(this.tcpRotation).normalize();
+   if(!this.poseReference&&!this.teaching&&!this.dragging&&!this.failure){this.target.position.copy(p);this.target.quaternion.copy(this.tcpAxes.quaternion);}
    if(this.jointLabels.visible&&this.frames%4==0)for(const obj of this.jointLabels.children){const label=obj as T.Sprite,i=label.userData.index,canvas=label.userData.canvas as HTMLCanvasElement,ctx=canvas.getContext('2d')!;ctx.clearRect(0,0,192,48);ctx.fillStyle='#fffffff0';ctx.fillRect(0,0,192,48);ctx.fillStyle='#3a3d42';ctx.font='24px sans-serif';const q=T.MathUtils.radToDeg(arm.joints[this.profile.joint_names[i]].jointValue[0]);ctx.fillText(`J${i+1} ${(this.angleUnit=='rad'?q*Math.PI/180:q).toFixed(this.angleUnit=='rad'?3:1)}${this.angleUnit=='rad'?' rad':'°'}`,8,33);(label.material as T.SpriteMaterial).map!.needsUpdate=true;arm.links[this.profile.link_names[i]].getWorldPosition(label.position);label.position.z+=.025;}
    this.updateTrail(p,now);
   }

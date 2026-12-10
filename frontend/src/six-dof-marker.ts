@@ -31,6 +31,7 @@ export class SixDofMarker{
  readonly elbowRoot=new T.Group();
  readonly jointRing:T.Mesh;
  mode:GizmoMode='combined';space:GizmoSpace='world';enabled=true;dragging=false;
+ onPoseInput=()=>{};
  onChange=()=>{};
  onJointChange=(_angle:number)=>{};
  onElbowChange=(_angle:number)=>{};
@@ -47,6 +48,7 @@ export class SixDofMarker{
  private hovered?:Handle;
  private ray=new T.Raycaster();
  private pointer=new T.Vector2();
+ private objectScale=new T.Vector3();
  private size=1;
  private jointRequested=false;
  private rect:ViewRect|undefined;
@@ -135,10 +137,11 @@ export class SixDofMarker{
   return Math.max(.00001,this.camera.position.distanceTo(point)*2*Math.tan(T.MathUtils.degToRad(this.camera.fov/2))*pixels/Math.max(1,(this.gesture?.rect||this.rect)?.height||this.canvas.clientHeight));
  }
  update(){
-  this.rect=this.canvas.getBoundingClientRect();
+  this.rect=this.gesture?.rect||this.canvas.getBoundingClientRect();
   if(this.object){
-   this.object.updateWorldMatrix(true,false);this.object.getWorldPosition(this.root.position);
-   if(this.space==='local')this.object.getWorldQuaternion(this.root.quaternion);else this.root.quaternion.identity();
+   this.object.updateWorldMatrix(true,false);
+   if(this.space==='local')this.object.matrixWorld.decompose(this.root.position,this.root.quaternion,this.objectScale);
+   else{this.root.position.setFromMatrixPosition(this.object.matrixWorld);this.root.quaternion.identity();}
    this.root.scale.setScalar(this.pixelsToWorld(this.root.position,82*this.size));
   }
   this.root.visible=!!this.object&&this.enabled;
@@ -372,7 +375,11 @@ export class SixDofMarker{
   }
   g.lastMouse.set(event.clientX,event.clientY);
  };
- private queueChange(){this.pendingChange=true;this.lastInputAt=performance.now();}
+ private queueChange(){
+  this.pendingChange=true;
+  this.lastInputAt=performance.now();
+  this.onPoseInput();
+ }
  /** Commit only the latest intent once per rendered frame. Raw pointer geometry
   * still advances continuously, preserving rotation winding and depth modifiers.
   */
