@@ -182,22 +182,25 @@ async def test_delete_only_selected_file_and_protect_active_replay(tmp_path):
         assert [entry['id'] for entry in listed.json()] == [other['id']]
 
 
-async def test_piper_replay_accepts_negative_j2_inside_expanded_software_limits(tmp_path):
+async def test_piper_replay_accepts_j2_and_j3_inside_expanded_software_limits(tmp_path):
     rt, fake = setup_runtime(tmp_path, 'piper')
     rt.mode = 'real'
-    fake.q[1] = -.3
+    fake.q[1:3] = [-1.3, 1.03]
     driver = PiperXDriver(profile={'robot_id': 'piper'})
-    assert rt.safety.lower == pytest.approx(rt.kin.lower - 1)
-    assert rt.safety.upper == pytest.approx(rt.kin.upper + 1)
+    assert rt.safety.lower == pytest.approx(rt.kin.lower - 2)
+    assert rt.safety.upper == pytest.approx(rt.kin.upper + 2)
     assert driver._lower == pytest.approx(rt.safety.lower)
     assert driver._upper == pytest.approx(rt.safety.upper)
-    assert driver.check_joint_target(fake.q)[1] == -.3
+    assert driver.check_joint_target(fake.q)[1:3] == pytest.approx([-1.3, 1.03])
     outside = fake.q.copy()
-    outside[1] = -1.1
+    outside[1] = -2.1
     with pytest.raises(ProgramError, match='J2'):
         rt.safety.feedback(outside)
     with pytest.raises(ProgramError, match='软件关节范围'):
         driver.check_joint_target(outside)
+    outside[1:3] = [-1.3, 2.1]
+    with pytest.raises(ProgramError, match='J3'):
+        rt.safety.feedback(outside)
 
     file, points = saved_fixture(rt, fake)
     await rt.command('owner', {'type': 'joint_trajectory_play', 'id': file['id'], 'confirmed': True})
@@ -209,7 +212,7 @@ async def test_piper_replay_accepts_negative_j2_inside_expanded_software_limits(
 @pytest.mark.parametrize('robot', ('piper', 'piper_x', 'nero'))
 def test_ik_and_feedback_diagnostics_use_the_same_expanded_limits(tmp_path, robot):
     rt, fake = setup_runtime(tmp_path, robot)
-    angle = rt.kin.lower[1] - .3
+    angle = rt.kin.lower[1] - 1.3
     q = list(rt.kin.profile['rest_q'])
     q[1] = angle
     rt.safety.feedback(q)
@@ -220,5 +223,5 @@ def test_ik_and_feedback_diagnostics_use_the_same_expanded_limits(tmp_path, robo
     comparison = rt.state()['comparison']
     assert comparison['outside_urdf'] == [2]
     assert not comparison['outside_software_limits']
-    fake.q[1] = rt.kin.lower[1] - 1.1
+    fake.q[1] = rt.kin.lower[1] - 2.1
     assert rt.state()['comparison']['outside_software_limits'] == [2]

@@ -148,8 +148,8 @@ def test_future_sdk_motion_and_independent_gripper_via_memory_only():
     np.testing.assert_allclose(calls[1][1][0],np.radians(q))
     d.snapshot.enabled=True
     d.send_joints([0,30,-35,42,60,119])
-    d.send_joints([0,30,-35,42,60,121])
-    with pytest.raises(ProgramError):d.send_joints([0,30,-35,42,60,121.01])
+    d.send_joints([0,30,-35,42,60,122])
+    with pytest.raises(ProgramError):d.send_joints([0,30,-35,42,60,122.01])
     d.disable();calls.clear()
     for i in (0x151,0x155,0x156,0x157,0x159):d.receipts[i]=time.monotonic()
     d.active=d.commanded_joints=True
@@ -171,7 +171,7 @@ def test_api_model_selection_and_x_export(tmp_path,monkeypatch):
         else:pytest.fail('missing model switch acknowledgement')
         config=http.get('/api/config').json()
         assert config['robot']['id']=='piper_x' and config['robot']['dof']==6
-        assert config['limits'][3]==pytest.approx([-90,90],abs=.001)
+        assert config['limits'][3]==pytest.approx([-91,91],abs=.001)
         project=json.loads((ROOT/'examples/piper_x/01-hello-piper-x.piper.json').read_text())
         assert validate_project(project,'piper_x')
         response=http.post('/api/export-python',headers=headers,json=project)

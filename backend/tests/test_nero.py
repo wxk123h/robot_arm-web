@@ -53,7 +53,7 @@ def test_zero_and_nearby_targets_share_the_expanded_joint_limits():
     assert np.all(np.diff(path[:,1])>=-1e-9)
     assert np.all(np.diff(path[:,2])<=1e-9)
     np.testing.assert_allclose(s.path_sample([0,-.3,0,0,0,0],[0]*6),[0,-.3,0,0,0,0])
-    with pytest.raises(ProgramError):planner.joint([0]*6,[0,-1.1,0,0,0,0])
+    with pytest.raises(ProgramError):planner.joint([0]*6,[0,-2.1,0,0,0,0])
     np.testing.assert_allclose(planner.joint([0]*6,[0,1,-1,0,0,0])[-1],[0,1,-1,0,0,0])
     # A reachable teaching pose can be solved directly from the boundary seed.
     desired=k.fk([3,5,-5,0,0,0]);solved=k.ik(desired,[0]*6,robust=True)
