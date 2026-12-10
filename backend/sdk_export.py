@@ -6,8 +6,10 @@ import inspect
 import json
 import keyword
 import re
+import sys
 import unicodedata
 from hashlib import sha256
+from pathlib import Path
 from pprint import pformat
 
 from . import config, connections, interpreter, kinematics, planner, safety
@@ -42,6 +44,23 @@ JOINT_OPERATIONS = {'movej', 'joint', 'relative_joint', 'home', 'zero', 'rest'}
 NATIVE_JOINT_OPERATIONS = JOINT_OPERATIONS | {'enable', 'speed', 'repeat', 'wait', 'print', 'checkpoint'}
 INFIX_OPERATORS = {'+', '-', '*', '/', '%', '<', '>', '<=', '>=', '==', '!='}
 COMPARISONS = {'<', '>', '<=', '>=', '==', '!='}
+SUPPORT_HEADER = '# ==== SDK 运行支持（完整脚本所需） ===='
+
+
+def load_sdk():
+    # The bundled SDK and the installed package can report the same version.
+    for directory in (Path(__file__).resolve().parent, Path.cwd()):
+        sdk_path = directory / 'vendor' / 'nero_sdk'
+        if (sdk_path / 'pyAgxArm' / '__init__.py').is_file():
+            sys.path.insert(0, str(sdk_path))
+            break
+    import pyAgxArm
+    if not callable(getattr(pyAgxArm, 'resolve_firmware_profile', None)):
+        raise RuntimeError(
+            f'当前 SDK 缺少固件档位解析接口（{pyAgxArm.__file__}）。'
+            '请在带有 vendor/nero_sdk 的项目目录运行，或使用兼容的 pyAgxArm。'
+        )
+    return pyAgxArm
 
 
 def python_name(name, used, prefix):
@@ -114,7 +133,7 @@ class Compiler:
         self.loop_id = 0
 
     def condition(self, expression):
-        code = self.expression(expression)
+        code = self.expression(expression, grouping=False)
         if self.contains_feedback(expression):
             return f'arm.condition(lambda: {code})'
         if self.is_boolean(expression):
@@ -139,7 +158,7 @@ class Compiler:
         arguments = ', '.join(['arm', *(self.expression(arg) for arg in args)])
         return f'{self.functions[name]}({arguments})'
 
-    def expression(self, value, depth=0):
+    def expression(self, value, depth=0, *, grouping=True):
         if depth > 24:
             raise safety.ProgramError('EXPRESSION_DEPTH', '表达式嵌套过深。')
         if isinstance(value, list):
@@ -182,7 +201,8 @@ class Compiler:
             arg = args[0] if self.is_boolean(value['args'][0]) else f'arm.boolean({args[0]})'
             return f'(not {arg})'
         if op in INFIX_OPERATORS and len(args) == 2:
-            return f'({args[0]} {op} {args[1]})'
+            code = f'{args[0]} {op} {args[1]}'
+            return f'({code})' if grouping else code
         if op == 'neg' and len(args) == 1:
             return f'(-{args[0]})'
         return 'arm.calculate(' + ', '.join([repr(op), *args]) + ')'
@@ -208,13 +228,16 @@ class Compiler:
                 if node['name'] in self.names:
                     name = self.names[node['name']]
                     lines.append(pad + 'arm.checkpoint()')
-                    expression = value('value', 0)
+                    expression = self.expression(node.get('value', 0), grouping=False)
                     # A Blockly change on an unassigned variable starts at zero.
                     if op == 'change' and name in assigned:
-                        code = f'{name} = {name} + {expression}'
+                        if type(node.get('value', 0)) in (int, float):
+                            code = f'{name} += {expression}'
+                        else:
+                            code = f'{name} = {name} + {value("value", 0)}'
                     else:
                         if op == 'change':
-                            expression = f'locals().get({name!r}, 0) + {expression}'
+                            expression = f'locals().get({name!r}, 0) + {value("value", 0)}'
                         code = f'{name} = {expression}'
                     assigned.add(name)
                 else:
@@ -225,7 +248,7 @@ class Compiler:
                 if type(node['count']) is int and node['count'] >= 0:
                     code = f'for _ in range({count}):'
                 else:
-                    code = f'for _ in range(arm.repeat_count({count})):'
+                    code = f'for _ in arm.repeat({count}):'
             elif op == 'for':
                 args = ', '.join(value(key) for key in ('start', 'end', 'step'))
                 name = self.names.get(node['name'], f'arm.variables[{node["name"]!r}]')
@@ -261,11 +284,10 @@ class Compiler:
             lines.append(pad + code)
             if op in ('repeat', 'for', 'while', 'if'):
                 key = 'then' if op == 'if' else 'body'
-                if op == 'repeat':
+                if op == 'repeat' and type(node['count']) is int and node['count'] >= 0:
                     lines.append(pad + '    arm.check_repeat_step(_)')
                 elif op == 'while':
-                    lines.append(pad + f'    arm.while_step({counter})')
-                    lines.append(pad + f'    {counter} += 1')
+                    lines.append(pad + f'    {counter} = arm.while_step({counter})')
                 body_assigned = assigned | ({self.names[node['name']]} if op == 'for' and node['name'] in self.names else set())
                 lines.extend(self.statements(node.get(key, []), indent+4, body_assigned))
                 if op == 'if' and node.get('else'):
@@ -282,11 +304,16 @@ class Compiler:
             lines += ['', f'    arm.save_variables(locals(), {{{entries}}})']
         for name, function in project.get('functions', {}).items():
             pure = 'return' in function
-            lines += ['', '', f'def {self.functions[name]}(arm, *args):',
-                      f'    with arm.function_scope({name!r}, {function.get("args", [])!r}, args, pure={pure}):']
+            parameters = function.get('args', [])
+            used = {'arm'}
+            arguments = [python_name(parameter, used, '参数') for parameter in parameters]
+            signature = ', '.join(['arm', *arguments])
+            values = '(' + ', '.join(arguments) + (',' if len(arguments) == 1 else '') + ')'
+            lines += ['', '', f'def {self.functions[name]}({signature}):',
+                      f'    with arm.function_scope({name!r}, {parameters!r}, {values}, pure={pure}):']
             lines.extend(self.statements(function.get('body', []), 8))
             if pure:
-                lines.append(f'        return {self.expression(function["return"])}')
+                lines.append(f'        return {self.expression(function["return"], grouping=False)}')
         return '\n'.join(lines)
 
 
@@ -327,8 +354,31 @@ def used_methods(source, class_name, roots):
 
 
 def program_methods(program):
-    return {node.attr for node in ast.walk(ast.parse(program))
-            if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == 'arm'}
+    calls = (node for node in ast.walk(ast.parse(program))
+             if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == 'arm')
+    return tuple(dict.fromkeys(node.attr for node in sorted(calls, key=lambda node: (node.lineno, node.col_offset))))
+
+
+def action_class(source, class_name, actions):
+    """Place the program's methods first, then the helpers they call."""
+    cls = next(node for node in ast.parse(source).body
+               if isinstance(node, ast.ClassDef) and node.name == class_name)
+    lines = source.splitlines(keepends=True)
+    methods = {}
+    for method in cls.body:
+        start = min([method.lineno, *(item.lineno for item in method.decorator_list)])
+        methods[method.name] = ''.join(lines[start - 1:method.end_lineno]).rstrip()
+    direct = [methods.pop(name) for name in actions if name in methods]
+    header = ''.join(lines[cls.lineno - 1:cls.body[0].lineno - 1]).rstrip()
+    helpers = '\n\n'.join(methods.values())
+    if direct:
+        heading = '# run() 通过 arm 调用这些方法，self 代表当前机械臂。'
+        action_code = '\n'.join((heading, header, '\n\n'.join(direct),
+                                 '', '    ' + SUPPORT_HEADER, helpers))
+    else:
+        action_code = '\n'.join((SUPPORT_HEADER, header, helpers))
+    support = ''.join(lines[:cls.lineno - 1] + lines[cls.end_lineno:]).strip()
+    return action_code, support
 
 
 def native_joint_ops(project):
@@ -391,16 +441,22 @@ def implementation(robot, program):
     imports, runtime = template.split('# SDK_EXPORT_RUNTIME\n', 1)
     methods = program_methods(program)
     runtime = used_methods(runtime, 'Arm', {'__init__', *methods})
-    needs_inverse = bool(methods & {'move_linear', 'move_to_pose_linear', 'shift', 'rotate', 'pose_reference'})
+    action_code, runtime = action_class(runtime, 'Arm', methods)
+    if 'function_scope' in methods:
+        action_code = 'from contextlib import contextmanager\n\n' + action_code
+    method_names = set(methods)
+    needs_inverse = bool(method_names & {'move_linear', 'move_to_pose_linear', 'shift', 'rotate', 'pose_reference'})
     # An expression returning a recorded/offset pose may also request inverse kinematics.
-    if 'move_j' in methods and methods & {'variable', 'function_value', 'calculate', 'save_variables'}:
+    if 'move_j' in method_names and method_names & {'variable', 'function_value', 'calculate', 'save_variables'}:
         needs_inverse = True
     kin = class_source(kinematics.Kinematics, ('__init__', 'elbow_geometry', 'elbow_ik', '_virtual_ik'))
     kin_methods = {'fk', 'pose', 'ik'} if needs_inverse else {'fk', 'pose'}
     plan = inspect.getsource(planner.Planner)
     plan_methods = {'__init__', 'joint', 'zero', 'linear'} if needs_inverse else {'__init__', 'joint', 'zero'}
-    return '\n\n'.join((
-        imports, sources(safety, {'JOINT_LIMIT_PADDING_DEG', 'JOINT_LIMIT_EPSILON_DEG',
+    return action_code, '\n\n'.join((
+        imports, inspect.getsource(load_sdk),
+        sources(safety, {'JOINT_LIMIT_PADDING_DEG', 'JOINT_LIMIT_EPSILON_DEG',
+                                  'SDK_SPEED_MAX', 'sdk_speed_percent',
                                   'software_joint_limits', 'sdk_joint_limits'}),
         inspect.getsource(safety.ProgramError), inspect.getsource(safety.finite),
         inspect.getsource(config.Settings), used_methods(kin, 'Kinematics', kin_methods),
@@ -444,13 +500,16 @@ def render_sdk_python(project):
         'JOINT_LOWER': kin.lower.tolist(), 'JOINT_UPPER': kin.upper.tolist(),
         'TCP_TRANSFORM': kin.tcp.tolist(),
     }
-    heading = '#!/usr/bin/env python3\n# 修改下方姿态和动作。关节角为度，末端位置为毫米。\n'
+    heading = ('#!/usr/bin/env python3\n'
+               '# 在 run() 里修改动作。关节角用度，末端位置用毫米。\n'
+               '# set_speed(30) 表示 SDK 的 30% 速度档，真机最高 50%。\n')
     editable = editable_header(constants.pop('ROBOT_ID'), constants.pop('PROJECT_NAME'),
                                constants.pop('POSES'))
     metadata = '\n'.join(f'{key} = {pformat(value, width=100, sort_dicts=False)}'
                          for key, value in constants.items())
-    source = '\n\n'.join((heading + editable + '\n', program, '# ==== SDK 运行支持（完整脚本所需） ====', metadata,
-                          implementation(robot, program)))
+    action_code, support = implementation(robot, program)
+    source = '\n\n'.join((heading + editable + '\n', program, action_code,
+                          '# ==== 工位、硬件和 CAN 配置 ====', metadata, support))
     compile(source, '<sdk-export>', 'exec')
     return source
 
@@ -489,16 +548,20 @@ def render_joint_script(project, program, ops, settings, kin, binding, profile, 
         if action in ops:
             station[action.upper() + '_Q'] = kin.profile[action + '_q']
     template = (config.ROOT/'backend/sdk_joint_script.py.template').read_text(encoding='utf-8')
-    template = used_methods(template, 'JointArm', {
-        '__init__', 'receive', 'wait_ready', 'close', *program_methods(program),
-    })
+    methods = program_methods(program)
+    template = used_methods(template, 'JointArm', {'__init__', 'receive', 'wait_ready', 'close', *methods})
+    action_code, support = action_class(template, 'JointArm', methods)
     source = '\n\n'.join((
-        '#!/usr/bin/env python3\n# 编辑 POSES 和 run()。关节角度为度，运动轨迹由 SDK 和机械臂控制器执行。',
+        '#!/usr/bin/env python3\n# 在 run() 里修改动作。关节角用度，真机 SDK 速度最高 50%。',
         editable_header(editable['ROBOT_ID'], editable['PROJECT_NAME'], editable['POSES']) + '\n',
         program,
-        '# ==== SDK 运行支持（完整脚本所需） ====\n# 机型与工位参数\n' + '\n'.join(f'{key} = {pformat(value, width=100, sort_dicts=False)}'
-                                         for key, value in station.items()),
-        template,
+        action_code,
+        '# ==== 工位、硬件和 CAN 配置 ====\n' + '\n'.join(f'{key} = {pformat(value, width=100, sort_dicts=False)}'
+                                                        for key, value in station.items()),
+        sources(safety, {'SDK_SPEED_MAX', 'sdk_speed_percent'}),
+        inspect.getsource(safety.ProgramError),
+        inspect.getsource(load_sdk),
+        support,
     ))
     compile(source, '<sdk-joint-export>', 'exec')
     return source

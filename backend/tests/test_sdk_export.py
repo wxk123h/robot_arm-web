@@ -2,6 +2,8 @@ import runpy
 import subprocess
 import sys
 from math import radians
+from pathlib import Path
+from threading import RLock
 from types import SimpleNamespace
 
 import httpx
@@ -20,27 +22,66 @@ def script(tmp_path, project):
     return path
 
 
+@pytest.mark.parametrize('native', [True, False])
+def test_sdk_export_prefers_project_sdk_over_older_install(tmp_path, native):
+    project = {'robot_id': 'piper', 'program': [
+        {'op': 'enable'}, {'op': 'joint', 'joint': 1, 'angle': 5},
+    ] if native else []}
+    output = tmp_path / 'downloads'
+    output.mkdir()
+    path = script(output, project)
+    legacy = tmp_path / 'installed' / 'pyAgxArm'
+    legacy.mkdir(parents=True)
+    (legacy / '__init__.py').write_text("__version__ = '1.0.0'\n", encoding='utf-8')
+
+    runner = (
+        'import runpy, sys; '
+        'sys.path.insert(0, sys.argv[2]); '
+        'sdk = runpy.run_path(sys.argv[1])["load_sdk"](); '
+        'print(sdk.resolve_firmware_profile("piper", "S-V1.9-1"))'
+    )
+    command = [sys.executable, '-I', '-c', runner, str(path), str(legacy.parent)]
+    project_root = Path(__file__).resolve().parents[2]
+    result = subprocess.run(command, cwd=project_root, capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == 'v189'
+
+    result = subprocess.run(command, cwd=output, capture_output=True, text=True, timeout=10)
+    assert result.returncode != 0
+    assert '当前 SDK 缺少固件档位解析接口' in result.stderr
+
+
 @pytest.mark.parametrize('robot,dof', [('piper', 6), ('piper_x', 6), ('nero', 7)])
 def test_literal_joint_program_only_emits_used_native_sdk_methods(tmp_path, robot, dof):
     project = {
         'robot_id': robot, 'poses': {'A': {'q': [0]*dof}, 'UNUSED': {'q': [0]*dof}},
         'program': [{'op': 'enable'}, {'op': 'zero'}, {'op': 'speed', 'value': 50},
                     {'op': 'movej', 'pose': 'A'}, {'op': 'repeat', 'count': 2, 'body': [
+                        {'op': 'relative_joint', 'joint': 1, 'angle': 10},
                         {'op': 'joint', 'joint': 1, 'angle': 10}]}],
     }
     path = script(tmp_path, project)
     code = path.read_text(encoding='utf-8')
-    assert len(code.splitlines()) < 360
+    assert len(code.splitlines()) < 400
     assert f"ROBOT_ID = '{robot}'" in code
     assert 'create_agx_arm_config(robot=ROBOT_ID' in code
     assert 'for _ in range(2):' in code
-    for unused in ('UNUSED', 'class Planner', 'class Kinematics', 'def gripper(', 'def move_joint_by(',
+    preview_code, support = code.split('# ==== SDK 运行支持（完整脚本所需） ====', 1)
+    assert len(preview_code.splitlines()) < 110
+    sections = ['def run(arm):', 'class JointArm:', 'def enable(', 'def zero(', 'def set_speed(',
+                'def move_j(', 'def check_repeat_step(', 'def move_joint_by(', 'def move_joint(']
+    offsets = [preview_code.index(section) for section in sections]
+    assert offsets == sorted(offsets)
+    assert '在当前角度上再转 angle 度' in preview_code
+    assert 'CAN_INTERFACE =' not in preview_code
+    assert support.index('def __init__(') < support.index('CAN_INTERFACE =')
+    for unused in ('UNUSED', 'class Planner', 'class Kinematics', 'def gripper(',
                    'def home(', 'def move_linear(', 'from backend', 'import scipy'):
         assert unused not in code
     preview = subprocess.run([sys.executable, '-I', str(path), '--preview'], cwd=tmp_path,
                              capture_output=True, text=True, timeout=10)
     assert preview.returncode == 0, preview.stderr
-    assert preview.stdout.count('目标角度') == 4
+    assert preview.stdout.count('目标角度') == 6
 
     module = runpy.run_path(str(path))
     goals = []
@@ -76,7 +117,8 @@ def test_literal_joint_program_only_emits_used_native_sdk_methods(tmp_path, robo
     arm.received.update(dict.fromkeys(module['FEEDBACK_IDS'], module['monotonic']()))
     module['run'](arm)
     assert goals[-1] == pytest.approx([radians(10)] + [0] * (dof - 1))
-    assert speeds[-1] == 10
+    assert speeds[0] == 20
+    assert speeds[-1] == 50
     arm.received.clear()
     count = len(goals)
     with pytest.raises(RuntimeError, match='反馈'):
@@ -104,10 +146,11 @@ def test_independent_sdk_script_plans_for_each_robot(tmp_path, robot, dof):
     settings = module['Settings'](**module['SETTINGS'])
     original = Runtime(robot_id=robot, settings=settings)
     computed = module['_preview'](settings)
-    old = preflight(project, original.planner, original.settings, original.start_snapshot('sim'))
+    expected = preflight(project, original.planner, original.settings, original.start_snapshot('sim'),
+                         sdk_speed=original.sdk_speed)
     assert len(computed.driver.q) == dof
-    assert computed.driver.q.tolist() == pytest.approx(old['end']['q'])
-    assert computed.context.elapsed == pytest.approx(old['duration'])
+    assert computed.driver.q.tolist() == pytest.approx(expected['end']['q'])
+    assert computed.context.elapsed == pytest.approx(expected['duration'])
 
 
 @pytest.mark.parametrize('robot,pose', [
@@ -175,15 +218,53 @@ def test_beginner_code_uses_python_names_and_control_flow(tmp_path):
     editable, support = code.split('# ==== SDK 运行支持（完整脚本所需） ====', 1)
     assert '次数 = 2' in editable
     assert '目标_角度 = 3' in editable
-    assert 'if (目标_角度 == 5):' in editable
-    assert 'while (次数 < 3):' in editable
-    assert 'for _ in range(arm.repeat_count(次数)):' in editable
+    assert 'if 目标_角度 == 5:' in editable
+    assert 'while 次数 < 3:' in editable
+    assert 'for _ in arm.repeat(次数):' in editable
+    assert '目标_角度 += 1' in editable
+    assert 'arm.check_repeat_step' not in editable
     assert 'arm.set_variable' not in editable
-    assert 'class Arm:' in support
+    assert editable.index('def run(arm):') < editable.index('class Arm:') < editable.index('def move_joint(')
+    assert 'CAN_BINDING =' not in editable
+    assert support.index('def __init__(') < support.index('CAN_BINDING =')
     module = runpy.run_path(str(path))
     result = module['_preview'](module['Settings'](**module['SETTINGS']))
     assert result.variables == {'次数': 3, '目标 角度': 5, 'class': True}
     assert result.driver.q[0] == pytest.approx(4)
+
+
+@pytest.mark.parametrize('robot,dof', [('piper', 6), ('piper_x', 6), ('nero', 7)])
+def test_full_sdk_script_sends_direct_speed_and_model_joint_count(tmp_path, robot, dof):
+    project = {'robot_id': robot, 'program': [
+        {'op': 'enable'},
+        {'op': 'if', 'condition': True, 'then': [
+            {'op': 'speed', 'value': 35}, {'op': 'joint', 'joint': dof, 'angle': 5},
+            {'op': 'joint', 'joint': dof, 'angle': 8, 'speed': 100},
+            {'op': 'joint', 'joint': dof, 'angle': 10},
+        ]},
+    ]}
+    module = runpy.run_path(str(script(tmp_path, project)))
+    commands = []
+
+    class Driver(module['MockDriver']):
+        lock = RLock()
+        joint_speed = 20
+
+        def _guard(self, enabled):
+            assert not enabled or self.enabled
+
+        def keepalive(self):
+            pass
+
+        def send_joints(self, q):
+            commands.append((self.joint_speed, q.tolist()))
+            self.q[:] = self.target[:] = q
+
+    driver = Driver(module['MODEL']['initial_q'])
+    arm = module['Arm'](driver, module['Settings'](**module['SETTINGS']), preview=False)
+    module['run'](arm)
+    assert [(speed, q[-1]) for speed, q in commands] == [(35, 5), (50, 8), (35, 10)]
+    assert all(len(q) == dof for _, q in commands)
 
 
 def test_export_pose_table_has_explicit_brackets_and_indentation(tmp_path):
@@ -196,6 +277,17 @@ def test_export_pose_table_has_explicit_brackets_and_indentation(tmp_path):
     assert "POSES = {\n    '姿态 1': [\n        " in source
     assert '\n    ],\n}\n\n\ndef run(arm):\n' in source
     assert runpy.run_path(str(path))['POSES']['姿态 1'] == angles
+
+
+def test_short_script_accepts_integral_float_repeat_count(tmp_path, capsys):
+    path = script(tmp_path, {'robot_id': 'piper', 'program': [
+        {'op': 'enable'}, {'op': 'repeat', 'count': 2.0, 'body': [
+            {'op': 'joint', 'joint': 1, 'angle': 5},
+        ]},
+    ]})
+    module = runpy.run_path(str(path))
+    module['run'](module['JointArm']())
+    assert capsys.readouterr().out.count('目标角度') == 2
 
 
 def test_default_confirmation_precedes_profile_and_can(tmp_path, monkeypatch):

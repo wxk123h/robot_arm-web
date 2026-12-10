@@ -9,8 +9,9 @@ import numpy as np
 import pytest
 from scipy.spatial.transform import Rotation
 
-from backend.config import Settings
+from backend.config import Settings, load_settings
 from backend.drivers.mock import MockDriver
+from backend.models import robot_profile
 from backend.classroom import MOTION_UNLOCK_CODE
 from backend.runtime import Runtime
 from backend.safety import ProgramError
@@ -24,8 +25,8 @@ class FakeArm(MockDriver):
     age_ms = 0
     guard_error = None
 
-    def __init__(self):
-        super().__init__()
+    def __init__(self, q=None):
+        super().__init__(q)
         self.sent = []
         self.enables = 0
 
@@ -58,9 +59,12 @@ class FakeArm(MockDriver):
 
 
 @pytest.fixture
-async def rt():
-    runtime = Runtime(hardware=FakeArm(), settings=Settings(), time_scale=50)
-    runtime.sim=MockDriver([0,30,-30,0,0,0])  # This suite exercises the established singular reference pose.
+async def rt(request):
+    robot = getattr(request, 'param', 'piper')
+    q = None if robot == 'piper' else robot_profile(robot)['initial_q']
+    settings = Settings() if robot == 'piper' else load_settings(robot)
+    runtime = Runtime(hardware=FakeArm(q), settings=settings, time_scale=50, robot_id=robot)
+    runtime.sim=MockDriver(q)  # PiPER tests exercise the established singular reference pose.
     runtime.owner = 'a'
     runtime.events = []
     async def capture(event):
@@ -253,6 +257,7 @@ async def test_tcp_drag_advances_from_last_command_with_bounded_feedback_lead(rt
     assert np.all(np.diff([q[axis] for q in driver.sent]) * direction >= -1e-8)
 
 
+@pytest.mark.parametrize('rt', ['piper', 'piper_x', 'nero'], indirect=True)
 async def test_real_blockly_uses_slider_and_sdk_speed_blocks(rt, monkeypatch):
     rt.mode = 'real'
     driver = rt.hardware
@@ -265,7 +270,7 @@ async def test_real_blockly_uses_slider_and_sdk_speed_blocks(rt, monkeypatch):
     await rt.command('a', {'type': 'sdk_speed', 'value': 35})
     assert rt.state()['active_sdk_speed'] == 35 and not commands
 
-    program = {'schema': 1, 'poses': {}, 'program': [
+    program = {'schema': 1, 'robot_id': rt.robot_id, 'poses': {}, 'program': [
         {'op': 'enable'}, {'op': 'joint', 'joint': 1, 'angle': 5},
         {'op': 'speed', 'value': 100}, {'op': 'joint', 'joint': 1, 'angle': 10},
         {'op': 'speed', 'value': 25}, {'op': 'joint', 'joint': 1, 'angle': 0},
@@ -275,6 +280,7 @@ async def test_real_blockly_uses_slider_and_sdk_speed_blocks(rt, monkeypatch):
 
     assert rt.run['status'] == 'completed'
     assert [(speed, q[0]) for speed, q in commands] == [(35, 5), (50, 10), (25, 0)]
+    assert all(len(q) == rt.profile['dof'] for _,q in commands)
     assert rt.state()['active_sdk_speed'] == 35
 
 

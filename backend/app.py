@@ -39,7 +39,10 @@ def create_hardware():
     if robot_id in ('piper','piper_x'):
         path=Path(profile_path)
         profile=json.loads(path.read_text()) if path.is_file() else {'robot_id':robot_id,'sdk_version':'1.0.0'}
-        from .drivers.piper_x import PiperXDriver
+        from .drivers.piper_x import PiperXDriver,validate_profile
+        if profile.get('robot_id')!=robot_id:
+            raise RuntimeError('CAN 工位配置中的机械臂型号与启动选项不一致。')
+        if allow:validate_profile(profile)
         return PiperXDriver(can_name,allow,profile)
     if robot_id=='midi':
         from .drivers.midi import MidiDriver
@@ -61,6 +64,8 @@ def create_hardware():
             if profile.get('robot_id')!='nero' or profile.get('commissioned') is not True or not profile.get('operator') or not all(profile.get('checks',{}).get(k) is True for k in required):
                 raise RuntimeError('NERO 硬件验收配置不完整')
             if profile.get('sdk_version')!='1.0.0':raise RuntimeError('NERO SDK版本未验证')
+            speed=profile.get('firmware_speed',20)
+            if type(speed) is not int or not 1<=speed<=SDK_SPEED_MAX:raise RuntimeError('NERO 工位初始速度须为 1% 至 50%。')
             versions={'default':{'1.10'},'v111':{'1.11'},'v112':{'1.12'},'v120':{'1.20'},'v121':{'1.21'}}
             if profile.get('firmware_version') not in versions.get(profile.get('firmware_profile'),set()):raise RuntimeError('NERO 固件配置未验证')
             expected=hashlib.sha256((ROOT/'frontend/public/urdf/nero/nero.urdf').read_bytes()).hexdigest()

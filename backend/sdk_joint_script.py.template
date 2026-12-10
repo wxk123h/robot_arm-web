@@ -16,10 +16,16 @@ def check_can(channel, explicit):
     link, = json.loads(subprocess.check_output(['ip', '-j', '-d', 'link', 'show', 'dev', channel], text=True, timeout=3))
     info = link.get('linkinfo', {})
     data = info.get('info_data', {})
-    if (info.get('info_kind') != 'can' or 'UP' not in link['flags']
-            or data.get('bittiming', {}).get('bitrate') != CAN_BITRATE
-            or data.get('state') != 'ERROR-ACTIVE'):
-        raise RuntimeError('CAN 接口类型、状态或比特率不符合工位配置。')
+    if info.get('info_kind') != 'can':
+        raise RuntimeError(f'{channel} 的接口类型为 {info.get("info_kind") or "未知"}，需要物理 CAN 接口。')
+    if 'UP' not in link.get('flags', ()):
+        raise RuntimeError(f'{channel} 未启用。')
+    bitrate = data.get('bittiming', {}).get('bitrate')
+    if bitrate != CAN_BITRATE:
+        raise RuntimeError(f'{channel} 的比特率为 {bitrate} bit/s，工位配置要求 {CAN_BITRATE} bit/s。')
+    state = data.get('state') or '未知'
+    if state != 'ERROR-ACTIVE':
+        raise RuntimeError(f'{channel} 总线状态为 {state}，需要 ERROR-ACTIVE。请检查机械臂供电、CAN 接线和终端电阻。')
     if explicit:
         return
     device = Path('/sys/class/net', channel, 'device').resolve(strict=True)
@@ -55,11 +61,10 @@ def joint_values(values):
 
 
 class JointArm:
-    def __init__(self, sdk=None, *, start=None, speed_cap=20):
+    def __init__(self, sdk=None, *, start=None, initial_speed=20):
         self.sdk = sdk
         self.q = list(INITIAL_Q if start is None else start)
-        self.speed_cap = speed_cap
-        self.speed = 30
+        self.speed = sdk_speed_percent(initial_speed)
         self.enabled = False
         self.active = False
         self.received = {}
@@ -104,20 +109,18 @@ class JointArm:
         return self.feedback(enabled=False)
 
     def set_speed(self, percent):
+        """设置后续动作的 SDK 速度档，最高 50%。"""
         self.checkpoint()
-        if type(percent) not in (int, float) or not 1 <= percent <= 100:
-            raise ValueError('速度应在 1% 至 100% 内。')
-        self.speed = percent
-        if self.sdk:
-            self.sdk.set_speed_percent(max(1, round(self.speed_cap * percent / 100)))
+        self.speed = sdk_speed_percent(percent)
 
     def enable(self):
+        """使能关节，准备执行动作。"""
         self.checkpoint()
         if not self.sdk:
             self.enabled = True
             return
         q = self.feedback(enabled=False)
-        self.set_speed(self.speed)
+        self.sdk.set_speed_percent(self.speed)
         self.active = True
         self.sdk.move_j([math.radians(value) for value in q])
         self.sdk.enable()
@@ -131,6 +134,7 @@ class JointArm:
         self.enabled = True
 
     def move_j(self, target, *, speed=None):
+        """移动到姿态名或一组关节角。角度单位是度。"""
         self.checkpoint()
         if not self.enabled:
             raise RuntimeError('运动前需要使能。')
@@ -139,22 +143,19 @@ class JointArm:
                 raise ValueError(f'姿态 {target!r} 不存在。')
             target = POSES[target]
         goal = joint_values(target)
+        requested_speed = self.speed if speed is None else sdk_speed_percent(speed)
         if not self.sdk:
             self.q = goal
             print('目标角度（°）', [round(value, 4) for value in goal])
             return
         self.feedback()
-        if speed is not None:
-            previous_speed = self.speed
-            self.set_speed(speed)
+        self.sdk.set_speed_percent(requested_speed)
         self.active = True
         self.sdk.move_j([math.radians(value) for value in goal])
         deadline = min(self.deadline, monotonic() + ARRIVAL_TIMEOUT)
         while monotonic() < deadline:
             actual = self.feedback()
             if all(abs(a - b) <= JOINT_TOLERANCE for a, b in zip(actual, goal)):
-                if speed is not None:
-                    self.set_speed(previous_speed)
                 return
             sleep(.02)
         raise TimeoutError('关节未在规定时间内到位。')
@@ -165,11 +166,19 @@ class JointArm:
         return int(count)
 
     def check_repeat_step(self, index):
+        """每次循环开始时检查次数和运行时限。index 从 0 开始。"""
         self.checkpoint()
         if index >= MAX_ITERATIONS:
             raise RuntimeError('重复次数超出设置范围。')
 
+    def repeat(self, count):
+        """检查重复次数，并生成从 0 到 count - 1 的序号。"""
+        for index in range(self.repeat_count(count)):
+            self.check_repeat_step(index)
+            yield index
+
     def zero(self, **options):
+        """按所选机型的零位移动各关节。"""
         self.move_j(ZERO_Q, **options)
 
     def home(self, **options):
@@ -179,11 +188,13 @@ class JointArm:
         self.move_j(REST_Q, **options)
 
     def move_joint(self, joint, angle, **options):
+        """将指定关节转到 angle 度。关节编号从 1 开始。"""
         q = self.feedback()
         q[self.joint_index(joint)] = angle
         self.move_j(q, **options)
 
     def move_joint_by(self, joint, angle, **options):
+        """让指定关节在当前角度上再转 angle 度。"""
         q = self.feedback()
         q[self.joint_index(joint)] += angle
         self.move_j(q, **options)
@@ -234,14 +245,14 @@ def station_profile(path, sdk):
             and isinstance(recorded_checks, dict)
             and all(recorded_checks.get(key) is True for key in checks)):
         raise RuntimeError('缺少匹配的工位验收配置，请核对 --profile、机型和 SDK 版本。')
-    cap = profile.get('firmware_speed', 20)
-    if type(cap) is not int or not 1 <= cap <= 30:
-        raise RuntimeError('固件速度上限需为 1% 至 30%。')
+    speed = profile.get('firmware_speed', 20)
+    if type(speed) is not int or not 1 <= speed <= SDK_SPEED_MAX:
+        raise RuntimeError('工位初始速度需为 1% 至 50%。')
     version = profile.get('firmware_version')
     firmware = sdk.resolve_firmware_profile(ROBOT_ID, version)
     if firmware != profile.get('firmware_profile'):
         raise RuntimeError('固件版本与验收档位不匹配。')
-    return version, firmware, cap
+    return version, firmware, speed
 
 
 def verify_firmware(sdk, expected):
@@ -279,8 +290,8 @@ def main():
         print('已取消。')
         return
 
-    import pyAgxArm as sdk
-    version, firmware, cap = station_profile(args.profile, sdk)
+    sdk = load_sdk()
+    version, firmware, speed = station_profile(args.profile, sdk)
     check_can(channel, bool(args.can))
     with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as lease:
         lease.bind('\0piper-blocks-motion-' + channel)
@@ -289,12 +300,12 @@ def main():
         config = sdk.create_agx_arm_config(robot=ROBOT_ID, firmeware_version=firmware,
                                            channel=channel, interface='socketcan', auto_connect=False,
                                            joint_limits=sdk_limits)
-        arm = JointArm(sdk.AgxArmFactory.create_arm(config), speed_cap=cap)
+        arm = JointArm(sdk.AgxArmFactory.create_arm(config), initial_speed=speed)
         arm.sdk._ctx.register_parser_packet_fun(arm.receive)
         try:
             arm.sdk.connect()
             verify_firmware(arm.sdk, version)
-            run(JointArm(start=arm.wait_ready(), speed_cap=cap))
+            run(JointArm(start=arm.wait_ready(), initial_speed=speed))
             run(arm)
             print('程序执行完成。')
         finally:
@@ -306,6 +317,6 @@ if __name__ == '__main__':
         main()
     except KeyboardInterrupt:
         raise SystemExit(130)
-    except (RuntimeError, TypeError, ValueError, OSError, ImportError, subprocess.SubprocessError) as error:
+    except (RuntimeError, TypeError, ValueError, OSError, ImportError, ProgramError, subprocess.SubprocessError) as error:
         print(error, file=sys.stderr)
         raise SystemExit(1)
