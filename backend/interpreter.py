@@ -2,7 +2,7 @@
 import copy,hashlib,json,math,random,time
 import numpy as np
 from scipy.spatial.transform import Rotation as R
-from .safety import ProgramError,finite
+from .safety import ProgramError,finite,sdk_speed_percent
 from .models import robot_profile
 
 OPS={'enable','disable','home','zero','rest','speed','wait','wait_until','print','movej','joint','relative_joint','movel','linear_pose','shift','rotate','gripper','grasp_check','record','set','change','repeat','while','for','if','call','checkpoint','list_set','list_remove'}
@@ -250,10 +250,12 @@ class Context:
                 e.block=e.block or node.get('id');raise
             except (KeyError,TypeError,ValueError,IndexError) as e:raise ProgramError('BAD_INSTRUCTION',f'积木参数错误：{e}',node.get('id'))
 
-def motion_target(action,context,state,planner):
+def motion_target(action,context,state,planner,*,geometry=False,sdk_speed=None):
     op=action['op'];q=np.array(state.q);cfg=context.settings
-    speed=float(action.get('speed',context.speed))*cfg.speed/100
-    if op=='zero':return planner.zero(q,speed)
+    requested=action.get('speed',context.speed)
+    speed=sdk_speed_percent(requested) if sdk_speed is not None else float(requested)*cfg.speed/100
+    path_options={'geometry':True} if geometry else {}
+    if op=='zero':return planner.zero(q,speed,**path_options)
     if op=='home':target=planner.kin.profile['home_q']
     elif op=='rest':target=planner.kin.profile['rest_q']
     elif op=='movej':
@@ -267,7 +269,7 @@ def motion_target(action,context,state,planner):
         else:target=action['q']
     elif op in ('joint','relative_joint'):
         idx=context.index(action['joint'],planner.kin.dof);target=q.copy();target[idx]=(q[idx] if op=='relative_joint' else 0)+action['angle']
-        return planner.joint(q,target,speed,held_axes=[i for i in range(planner.kin.dof) if i!=idx])
+        return planner.joint(q,target,speed,held_axes=[i for i in range(planner.kin.dof) if i!=idx],**path_options)
     elif op in ('movel','linear_pose','shift','rotate'):
         t=planner.kin.fk(q)
         if op=='linear_pose':
@@ -288,17 +290,20 @@ def motion_target(action,context,state,planner):
             if axis not in ('x','y','z'):raise ProgramError('AXIS','旋转轴无效。')
             rot=R.from_euler(axis,action['angle'],degrees=True).as_matrix()
             t[:3,:3]=t[:3,:3]@rot if action.get('frame')=='tool' else rot@t[:3,:3]
-        return planner.linear(q,t,speed)
+        return planner.linear(q,t,speed,**path_options)
     else:return None
-    return planner.joint(q,target,speed)
+    return planner.joint(q,target,speed,**path_options)
 
 MOTION_OPS={'home','zero','rest','movej','joint','relative_joint','movel','linear_pose','shift','rotate'}
 
-def preflight(project,planner,settings,start,cancelled=None,elapsed_start=0,*,grasp_class=False):
+def preflight(project,planner,settings,start,cancelled=None,elapsed_start=0,*,grasp_class=False,sdk_speed=None):
     validate_project(project,planner.kin.robot_id,allow_grasp=grasp_class);state=copy.deepcopy(start);ctx=Context(project,planner.kin,lambda:state,settings)
     ctx.elapsed=elapsed_start
     trace=[];steps=[];enabled=False;total=0;bounds=np.array([state.q,state.q]);last_block=None;deadline=time.perf_counter()+15
     conditions=[];warnings=[]
+    if sdk_speed is not None:
+        ctx.speed=sdk_speed
+        warnings.append('真机由 SDK 速度档执行，预演时长为仿真估算。')
     def check_budget():
         if (cancelled and cancelled()) or time.perf_counter()>deadline:raise ProgramError('PREVIEW_CANCELLED','预检查已取消或超过 15 秒计算预算。请拆分程序。')
     for action in ctx.walk(project['program']):
@@ -313,7 +318,7 @@ def preflight(project,planner,settings,start,cancelled=None,elapsed_start=0,*,gr
                 if not 1<=ctx.speed<=100:raise ProgramError('SPEED_LIMIT','速度需为 1%～100%。')
             elif op in MOTION_OPS:
                 if not enabled:raise ProgramError('MISSING_ENABLE','运动前需要“使能机械臂”积木。')
-                qs=motion_target(action,ctx,state,planner);duration=(len(qs)-1)*.02
+                qs=motion_target(action,ctx,state,planner,sdk_speed=sdk_speed);duration=(len(qs)-1)*.02
                 if op=='zero' and not np.allclose(qs[-1],planner.kin.profile['zero_q']):
                     angles=' / '.join(f'{v:.2f}' for v in qs[-1])
                     warnings.append(f'按软件余量归零，本段目标为 [{angles}] °。')

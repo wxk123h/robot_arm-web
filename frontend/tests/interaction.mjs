@@ -219,9 +219,13 @@ try {
     await page.locator('#gizmo-space').selectOption('local'); sameMarker(before, await target(), 'world to local changed goal');
     await page.locator('#gizmo-space').selectOption('world');
     await page.locator('#gizmo-all').focus(); await page.keyboard.press('w');
-    assert.equal(await page.locator('#gizmo').getAttribute('aria-pressed'), 'true'); sameMarker(before, await target(), 'W changed goal');
+    assert.ok(Object.keys(await handles()).some(key => /^t[xyz]$/.test(key)));
+    assert.ok(!Object.keys(await handles()).some(key => /^r[xyz]/.test(key)));
+    sameMarker(before, await target(), 'W changed goal');
     await page.keyboard.press('e');
-    assert.equal(await page.locator('#gizmo-rotate').getAttribute('aria-pressed'), 'true'); sameMarker(before, await target(), 'E changed goal');
+    assert.ok(Object.keys(await handles()).some(key => /^r[xyz]/.test(key)));
+    assert.ok(!Object.keys(await handles()).some(key => /^t[xyz]$/.test(key)));
+    sameMarker(before, await target(), 'E changed goal');
     await page.locator('#gizmo-all').click(); await sleep(300);
     const after = await target(); sameMarker(before, after); assert.equal(after.seq, before.seq, 'View/filter actions emitted a target update');
     return {seq: after.seq};

@@ -79,7 +79,7 @@ async function gesture(robot,posture,key,reverse=false){
   let point=null,view='';
   const cameras=[['iso','all',0],['side','all',0],['iso','single',420],['side','single',420],['front','single',420],['top','single',360]];
   for(const [camera,gizmo,zoom] of cameras){
-    if(gizmo==='single')await page.locator(key[0]==='t'?'#gizmo':'#gizmo-rotate').click();
+    if(gizmo==='single')await page.keyboard.press(key[0]==='t'?'w':'e');
     await page.locator('[data-view="'+camera+'"]').click();
     if(zoom){await page.locator('#stage canvas').hover();await page.mouse.wheel(0,zoom);}
     await pause(zoom?260:45);

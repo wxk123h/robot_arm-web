@@ -2,7 +2,7 @@
 import copy,json,threading,time,re
 from pathlib import Path
 from .base import ArmState, FAULT_FLAGS
-from ..safety import ProgramError
+from ..safety import ProgramError, sdk_speed_percent
 
 JOINT_IDS=(0x2A5,0x2A6,0x2A7)
 SAFETY_IDS=(0x2A1,0x2A8,*range(0x261,0x267))
@@ -12,6 +12,7 @@ class PiperDriver:
     robot_id="piper"
     def __init__(self,can_name='can0',allow_motion=False,profile=None):
         self.can_name=can_name;self.allow_motion=allow_motion;self.profile=profile or {}
+        self.joint_speed=sdk_speed_percent(self.profile.get('firmware_speed',30))
         self.sdk=None;self.receipts={};self.lock=threading.RLock();self.stop_event=threading.Event()
         self.role_ack_at=None
         self.snapshot=ArmState(source='piper',error='尚未收到真实反馈')
@@ -107,14 +108,14 @@ class PiperDriver:
             self._guard(False)
             # Seed the target from fresh feedback before enable to avoid a retained old target.
             self.sdk.JointCtrl(*self._joint_units(self.snapshot.q))
-            self.sdk.MotionCtrl_2(0x01,0x01,min(30,int(self.profile.get('firmware_speed',30))),0x00)
+            self.sdk.MotionCtrl_2(0x01,0x01,self.joint_speed,0x00)
             self.commanded_joints=True;self.active=True;self.last_command=time.monotonic();self.sdk.EnableArm(7)
     def disable(self):
         with self.lock:
             self._guard(False);self.sdk.DisableArm(7);self.active=False
     def send_joints(self,q):
         with self.lock:
-            self._guard();self.sdk.MotionCtrl_2(0x01,0x01,min(30,int(self.profile.get('firmware_speed',30))),0x00)
+            self._guard();self.sdk.MotionCtrl_2(0x01,0x01,self.joint_speed,0x00)
             self.sdk.JointCtrl(*self._joint_units(q));self.last_command=time.monotonic();self.active=True;self.commanded_joints=True
     def send_gripper(self,width,effort):
         with self.lock:

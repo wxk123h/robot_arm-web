@@ -21,6 +21,7 @@ class Interaction:
         self.target = None
         self.plan = None
         self.qs = None
+        self.sdk_path = None
         self.epoch = 0
         self.pending = None
         self.worker = None
@@ -45,6 +46,7 @@ class Interaction:
             self.plan['status'] = 'invalid'
         self.receipt_time = None
         self.qs = None
+        self.sdk_path = None
 
     def invalidate(self, reason, clear=False):
         # Do not cancel to_thread's awaiter: its bounded worker must finish before
@@ -305,22 +307,29 @@ class Interaction:
         planner = self.rt.planner
         self.invalidate_plan()
         def build():
-            scaled_speed = float(speed) * planner.safety.settings.speed / 100
+            sdk = target['source']=='real'
+            scaled_speed = sdk_speed if sdk else float(speed) * planner.safety.settings.speed / 100
             if returning_zero and target['source']=='sim':
-                return planner.simulation_zero(target['start']['q'],scaled_speed)
+                return planner.simulation_zero(target['start']['q'],scaled_speed),None
             if kind == 'linear':
                 pose = np.eye(4)
                 pose[:3, 3] = np.array(target['xyz']) / 1000
                 pose[:3, :3] = Rotation.from_quat(target['quat']).as_matrix()
-                return planner.linear(target['start']['q'], pose, scaled_speed)
+                if sdk:
+                    path=planner.linear(target['start']['q'],pose,geometry=True)
+                    return planner.time_linear_path(path,scaled_speed),path
+                return planner.linear(target['start']['q'],pose,scaled_speed),None
             held=np.flatnonzero(np.abs(np.asarray(target['q'])-target['start']['q'])<1e-7).tolist()
-            return planner.joint(target['start']['q'], target['q'], scaled_speed,held_axes=held)
-        qs = await asyncio.to_thread(build)
+            samples=planner.joint(target['start']['q'],target['q'],scaled_speed,held_axes=held)
+            return samples,samples[[0,-1]] if sdk else None
+        sdk_speed=self.rt.sdk_speed
+        qs, sdk_path = await asyncio.to_thread(build)
         if (not self.matches(client, target['id'], epoch, config)
                 or self.target['seq'] != seq or self.rt.busy):
             raise ProgramError('PLAN_CANCELLED', '规划期间目标或控制状态已改变。')
         qs = np.array(qs, dtype=float, copy=True)
         qs.setflags(write=False)
+        if sdk_path is not None:sdk_path.setflags(write=False)
         duration = (len(qs) - 1) * DT
         if duration > self.rt.settings.max_runtime:
             raise ProgramError('RUNTIME_LIMIT', '计划超过允许运行时长。')
@@ -337,6 +346,7 @@ class Interaction:
                      'status': 'ready'}
         if returning_zero:self.plan['purpose']='return_zero'
         self.qs, self.plan_config, self.plan_owner = qs, config, client
+        self.sdk_path=sdk_path
         self.receipt_time = None
         await self.emit_plan()
 

@@ -12,7 +12,7 @@ from pathlib import Path
 from .base import ArmState, FAULT_FLAGS
 from ..config import ROOT
 from ..kinematics import Kinematics
-from ..safety import JOINT_LIMIT_EPSILON_DEG, ProgramError, finite, sdk_joint_limits, software_joint_limits
+from ..safety import JOINT_LIMIT_EPSILON_DEG, ProgramError, finite, sdk_joint_limits, sdk_speed_percent, software_joint_limits
 
 JOINT_IDS=(0x2A5,0x2A6,0x2A7,0x2A9)
 SAFETY_IDS=(0x2A1,0x2A8,*range(0x261,0x268))
@@ -23,6 +23,8 @@ class NeroDriver:
         self.can_name=can_name
         self.allow_motion=allow_motion
         self.profile=profile or {}
+        self.joint_speed=sdk_speed_percent(self.profile.get('firmware_speed',20))
+        self._applied_joint_speed=None
         kin=Kinematics(robot_id=self.robot_id)
         self._lower,self._upper=software_joint_limits(kin.lower,kin.upper)
         self.sdk=None
@@ -55,6 +57,7 @@ class NeroDriver:
             joint_limits=sdk_joint_limits(self._lower,self._upper))
         sdk=AgxArmFactory.create_arm(config)
         self.sdk=sdk
+        self._applied_joint_speed=None
         self.gripper_sdk=sdk.init_effector(sdk.OPTIONS.EFFECTOR.AGX_GRIPPER)
         # Timestamp each bank independently. SDK aggregate timestamps can mask a
         # missing joint pair or a missing seventh joint.
@@ -150,12 +153,18 @@ class NeroDriver:
             raise ProgramError('FEEDBACK_STALE',self.snapshot.error or 'NERO 反馈不完整。')
         if enabled and not self.snapshot.enabled:raise ProgramError('NOT_ENABLED','七轴尚未全部使能。')
 
+    def _write_joint_target(self,q):
+        if self._applied_joint_speed != self.joint_speed:
+            self.sdk.set_speed_percent(self.joint_speed)
+            self._applied_joint_speed=self.joint_speed
+        self.sdk.move_j([math.radians(x) for x in q])
+
     def enable(self):
         with self.lock:
             self._guard(False)
             q=self.check_joint_target(self.snapshot.q)
-            self.sdk.set_speed_percent(min(30,int(self.profile.get('firmware_speed',20))))
-            self.sdk.move_j([math.radians(x) for x in q])
+            self._applied_joint_speed=None
+            self._write_joint_target(q)
             # The SDK's v112+ enable() waits for feedback while this adapter
             # holds its snapshot lock. Send the same bounded enable frame and
             # let Runtime's asynchronous enable wait observe fresh feedback.
@@ -178,7 +187,7 @@ class NeroDriver:
         q=self.check_joint_target(q)
         with self.lock:
             self._guard()
-            self.sdk.move_j([math.radians(x) for x in q])
+            self._write_joint_target(q)
             self.last_command=time.monotonic()
             self.active=True
             self.commanded_joints=True
@@ -223,7 +232,10 @@ class NeroDriver:
         if self.active:
             self.hold();self.halted=True;self.halt_reason='通信重连，旧程序已锁止'
         self.sdk.disconnect()
-        with self.lock:self.receipts.clear();self.firmware=None
+        with self.lock:
+            self.receipts.clear()
+            self.firmware=None
+            self._applied_joint_speed=None
         if not self.stop_event.is_set():self.sdk.connect()
     def close(self):
         self.hold()

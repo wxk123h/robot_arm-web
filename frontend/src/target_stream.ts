@@ -46,6 +46,11 @@ export class TargetStream {
   pose(xyz:number[],quat:number[]){this.offer('target_update',{xyz:[...xyz],quat:[...quat]});}
   joints(q:number[]){this.offer('target_joints',{q:[...q]});}
   elbow(angle:number){this.offer('target_elbow',{angle});}
+  commitDragJoints(q:number[]){
+    if(!this.id)return;
+    this.restore(q);
+    this.releasedGesture={id:this.id,seq:this.seq};
+  }
   restore(q:number[]){
     // A recovery click may retry a previously unacknowledged joint target.
     // Send a fresh sequence even when the last transmitted angles match.

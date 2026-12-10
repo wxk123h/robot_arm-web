@@ -4,8 +4,8 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 from .config import load_settings,load_student_settings,Settings,save_student_settings
 from .models import robot_profile
-from .kinematics import Kinematics
-from .safety import Safety,ProgramError
+from .kinematics import Kinematics,cartesian_drag_step
+from .safety import Safety,ProgramError,finite,sdk_speed_percent
 from .planner import Planner
 from .interpreter import Context,MOTION_OPS,motion_target,preflight,digest,validate_project,CONDITION_POLL_SECONDS
 from .drivers.mock import MockDriver
@@ -16,6 +16,8 @@ from .joint_trajectories import JointTrajectories
 from .feedback_view import compare_state
 
 _NO_CONDITION=object()
+TCP_DRAG_STEP_INTERVAL=.01
+TCP_DRAG_INPUT_TIMEOUT=.3
 
 class Runtime:
     def __init__(self,hardware=None,settings=None,time_scale=1,robot_id='piper'):
@@ -23,6 +25,7 @@ class Runtime:
         self.motion_lock=MotionLock()
         self.settings=settings or (load_settings(robot_id) if motion_requested(hardware) else load_student_settings(robot_id))
         self.hardware=hardware
+        self.sdk_speed=getattr(hardware,'joint_speed',20)
         self.reconfigure()
         self.sim=MockDriver(self.profile['initial_q'])
         self.hardware_registry={getattr(hardware,'robot_id',robot_id):hardware} if hardware is not None else {}
@@ -38,6 +41,8 @@ class Runtime:
         self.grip_control=GripperControl(self)
         self.joint_trajectories=JointTrajectories(self)
         self.command_q=None;self.gripper_setpoint=None
+        self.tcp_drag=None
+        self._tcp_drag_started=asyncio.Event()
     def reconfigure(self):
         self.config_revision=getattr(self,'config_revision',0)+1
         self.kin=Kinematics(self.settings.tcp_mm,robot_id=self.robot_id);self.safety=Safety(self.kin,self.settings);self.planner=Planner(self.kin,self.safety,model_zero=not motion_requested(self.hardware))
@@ -60,6 +65,7 @@ class Runtime:
         self.model_sessions[self.robot_id]={'settings':self.settings,'sim':self.sim}
         self.robot_id=robot_id;self.profile=profile;self.settings=settings;self.kin=kin;self.safety=safety;self.planner=Planner(kin,safety,model_zero=not motion_requested(device))
         self.sim=sim;self.hardware=self.hardware_registry.get(robot_id);self.mode='sim';self.config_revision+=1
+        self.sdk_speed=getattr(self.hardware,'joint_speed',20)
         self.grip_control.reset();self.command_q=None;self.gripper_setpoint=None
         self.preview=None;self.ghost_target=None;self.receipts.clear();self.stop_requested=False
         self.run={'status':'idle','block':None,'elapsed':0,'cycle':0}
@@ -99,7 +105,9 @@ class Runtime:
         display=real if self.mode in ('real','observe') and real else sim
         return {'type':'state','t':time.time(),'robot_id':self.robot_id,'mode':self.mode,'q':display.q,'gripper':display.gripper,'ee':self.kin.pose(display.q),
             'enabled':display.enabled,'err':display.error,'sim':sim.dict(),'real':real.dict() if real else None,'owner':self.owner,'run':self.run,
-            'estop':self.estop,'speed':self.settings.speed*self.speed_override,'motion_allowed':bool(self.hardware and self.hardware.allow_motion),'ghost_target':self.ghost_target,
+            'estop':self.estop,'speed':self.settings.speed*self.speed_override,'sdk_speed':self.sdk_speed,
+            'active_sdk_speed':getattr(self.hardware,'joint_speed',self.sdk_speed),
+            'motion_allowed':bool(self.hardware and self.hardware.allow_motion),'ghost_target':self.ghost_target,
             'protocol_info':self.protocol_info(),'gripper_command_unit':station_effort_unit(self),'comparison':compare_state(self,sim,real),'gripper_setpoint':self.gripper_setpoint,'gripper_action':self.grip_control.last,
             'motion_unlocked':self.motion_lock.unlocked(self.owner,self.robot_id),'joint_trajectory':self.joint_trajectories.state(),**self.interaction.state()}
     async def start_services(self):
@@ -110,8 +118,29 @@ class Runtime:
                 await asyncio.sleep(max(0,deadline-asyncio.get_running_loop().time()))
                 if asyncio.get_running_loop().time()-deadline>.1:deadline=asyncio.get_running_loop().time()
         async def watchdog():
+            next_check=time.monotonic()
             while True:
-                await asyncio.sleep(.025)
+                delay=max(0.,next_check-time.monotonic())
+                if self.tcp_drag is None:
+                    try:
+                        await asyncio.wait_for(self._tcp_drag_started.wait(),delay)
+                    except asyncio.TimeoutError:
+                        pass
+                    self._tcp_drag_started.clear()
+                else:
+                    await asyncio.sleep(delay)
+                now=time.monotonic()
+                next_check=now+.025
+                drag=self.tcp_drag
+                if drag:
+                    await self.follow_tcp_drag(now)
+                    # A browser update can advance between ticks. Schedule from
+                    # the latest step and avoid catch-up writes after a stall.
+                    if self.tcp_drag is drag:
+                        last_step=drag['last_step']
+                        next_check=now+TCP_DRAG_STEP_INTERVAL
+                        if last_step is not None and now-last_step<TCP_DRAG_STEP_INTERVAL:
+                            next_check=last_step+TCP_DRAG_STEP_INTERVAL
                 heartbeat_age=time.monotonic()-self.heartbeats.get(self.owner,0)
                 missing_heartbeat=heartbeat_age>.3
                 # GPU/software rendering can briefly stall the controlling tab. A strictly
@@ -153,6 +182,7 @@ class Runtime:
     async def detach(self,client):
         self.clients.pop(client,None);self.sessions.pop(client,None);self.heartbeats.pop(client,None)
         if client==self.owner:
+            self.end_tcp_drag()
             self.motion_lock.clear()
             if self.busy and self.mode=='real':
                 await self.hard_stop('控制窗口已断开，真机执行已终止。')
@@ -170,6 +200,7 @@ class Runtime:
     async def hard_stop(self,reason='已停止',error=False):
         self.motion_lock.clear()
         self.generation+=1;self.stop_requested=True;self.receipts.clear();self.grip_control.ticket=None
+        self.tcp_drag=None
         self.interaction.invalidate(reason)
         try:self.driver.hold()
         except Exception as e:await self.log(f'保持位置命令失败：{e}。请使用实体急停。','error')
@@ -233,6 +264,100 @@ class Runtime:
             hardware.clear_halt()
         hardware._guard(False)
 
+    def end_tcp_drag(self):
+        drag=self.tcp_drag
+        self.tcp_drag=None
+        if drag and drag['driver'] is self.hardware and self.mode=='real':
+            self.hardware.hold()
+
+    def tcp_drag_current(self,drag,now):
+        return (drag['driver'] is self.hardware and drag['owner']==self.owner
+                and drag['generation']==self.generation and drag['revision']==self.config_revision
+                and now-drag['last']<=TCP_DRAG_INPUT_TIMEOUT
+                and now-drag['started']<=self.settings.max_runtime)
+
+    async def follow_tcp_drag(self,now):
+        drag=self.tcp_drag
+        if not drag:return
+        try:
+            if (not self.tcp_drag_current(drag,now) or self.mode!='real'
+                    or self.estop or self.busy or self.run['status']=='paused' or self.interaction.rehearsing):
+                raise ProgramError('CANCELLED','真机拖动会话已结束，请重新拖动。')
+            if self.command_lock.locked():return
+            self._check_contact(drag['owner'],drag['driver'])
+            drag['driver']._guard(False)
+            self.advance_tcp_drag(drag,now)
+        except Exception as error:
+            try:self.end_tcp_drag()
+            except Exception as hold_error:await self.log(f'拖动停止时保持位置失败：{hold_error}。','error')
+            message=error.msg if isinstance(error,ProgramError) else f'拖动失败：{error}'
+            await self.emit({'type':'tcp_drag_result','drag_id':drag['id'],'error':message})
+
+    async def step_tcp_drag(self,client,msg):
+        driver=self.hardware
+        if self.mode!='real' or driver is None or not driver.allow_motion:
+            raise ProgramError('MOTION_LOCKED','当前服务未开放真机拖动。')
+        if self.estop or self.busy or self.run['status']=='paused' or self.interaction.rehearsing:
+            raise ProgramError('RUN_BUSY','请在真机空闲且急停已解除时拖动。')
+        now=time.monotonic()
+        ident=msg.get('drag_id')
+        constraint=msg.get('constraint')
+        if not isinstance(ident,str) or not 1<=len(ident)<=80 or constraint not in ('position','rotate','locked'):
+            raise ProgramError('INVALID_POSE','真机拖动目标无效。')
+        xyz=finite(msg.get('xyz'),3)/1000
+        orientation=None
+        if constraint=='rotate':
+            quat=finite(msg.get('quat'),4)
+            if np.linalg.norm(quat)<1e-6:
+                raise ProgramError('INVALID_POSE','末端朝向无效。')
+            orientation=Rotation.from_quat(quat).as_matrix()
+        self._check_contact(client,driver)
+        driver._guard(False)
+        drag=self.tcp_drag
+        if msg.get('begin') is True:
+            q=self.safety.feedback(driver.read_state().q)
+            self.end_tcp_drag()
+            drag={'id':ident,'constraint':constraint,'driver':driver,'owner':client,'last':now,'started':now,
+                  'command':q,'xyz':xyz,'orientation':orientation,'last_step':None,'reached':False,
+                  'generation':self.generation,'revision':self.config_revision,'anchor':self.kin.fk(q)}
+            self.tcp_drag=drag
+            self._tcp_drag_started.set()
+            self.receipts.clear()
+            self.grip_control.ticket=None
+            self.interaction.invalidate_plan()
+        elif (not drag or drag['id']!=ident or drag['constraint']!=constraint
+              or not self.tcp_drag_current(drag,now)):
+            raise ProgramError('CANCELLED','拖动会话已结束，请重新拖动。')
+        else:
+            drag['last']=now
+            if not np.array_equal(xyz,drag['xyz']) or not np.array_equal(orientation,drag['orientation']):
+                drag.update(xyz=xyz,orientation=orientation,reached=False)
+        self.advance_tcp_drag(drag,now)
+        await self.emit({'type':'tcp_drag_result','drag_id':ident,'reached':drag['reached']})
+
+    def advance_tcp_drag(self,drag,now):
+        elapsed=TCP_DRAG_STEP_INTERVAL if drag['last_step'] is None else now-drag['last_step']
+        if elapsed<TCP_DRAG_STEP_INTERVAL:return
+        drag['last_step']=now
+        driver=drag['driver']
+        state=driver.read_state()
+        q=self.safety.feedback(state.q)
+        command=drag['command']
+        candidate,reached=cartesian_drag_step(
+            self.kin,self.safety,command,drag['xyz'],drag['orientation'],drag['anchor'],drag['constraint'],
+            measured=q,lead_limit=3.)
+        if np.max(np.abs(candidate-command))>1e-5:
+            if not state.enabled:
+                if 'enable_at' not in drag:
+                    driver.enable()
+                    drag['enable_at']=now
+                elif now-drag['enable_at']>.8:
+                    raise ProgramError('NOT_ENABLED','拖动使能未在 0.8 秒内确认。')
+            else:
+                driver.send_joints(candidate)
+                drag['command']=candidate
+        drag['reached']=reached
+
     async def _ensure_enabled(self):
         hardware=self.hardware
         if hardware.read_state().enabled:return
@@ -257,6 +382,7 @@ class Runtime:
         if mode=='real':verify_effort_contract(self,project)
         validate_project(project,self.robot_id,allow_grasp=False)
         start=self.start_snapshot(mode);planner=self.planner;settings=self.settings
+        sdk_speed=self.sdk_speed if mode=='real' else None
         generation=self.generation
         if type(cycles) is not int or not 1<=cycles<=1000:raise ProgramError('CYCLE_LIMIT','循环次数需为 1～1000。')
         def prepare_cycles():
@@ -264,7 +390,7 @@ class Runtime:
             for cycle in range(cycles):
                 if time.perf_counter()>deadline:raise ProgramError('PREVIEW_CANCELLED','循环预演超过计算预算，请减少次数。')
                 part=preflight(project,planner,settings,current,lambda:generation!=self.generation,
-                               elapsed_start=result['duration'] if result is not None else 0)
+                               elapsed_start=result['duration'] if result is not None else 0,sdk_speed=sdk_speed)
                 if result is None:result=part
                 else:
                     offset=result['duration'];result['trace'].extend({**f,'t':f['t']+offset} for f in part['trace'])
@@ -340,6 +466,7 @@ class Runtime:
             return
         if source=='real':
             goal=self.safety.joints(np.asarray(target['q'],dtype=float))
+            self.planner.check_joint_path(np.asarray(target['start']['q']),goal)
             self._prepare_direct()
             await self._ensure_enabled()
             self.hardware.send_joints(goal)
@@ -394,7 +521,8 @@ class Runtime:
         self.ghost_target=list(plan['goal']['q'])
         self.run={'status':'running','block':'target','elapsed':0,'cycle':1,'total_duration':plan['duration'],'steps':1,'completed':[]}
         self.command_q=None
-        self.task=asyncio.create_task(self.execute_plan(qs,stamp,plan.get('purpose')=='return_zero',plan['source']))
+        path=self.interaction.sdk_path if mode=='real' else qs
+        self.task=asyncio.create_task(self.execute_plan(path,stamp,plan.get('purpose')=='return_zero',plan['source']))
         await self.emit({'type':'run',**self.run})
     async def execute_plan(self,qs,stamp,returning_zero=False,source=None):
         # Same execution loop, guards, feedback checks and arrival checks as AST
@@ -411,7 +539,10 @@ class Runtime:
                 if time.monotonic()>deadline:raise ProgramError('ENABLE_TIMEOUT','使能超时：未收到全部关节使能反馈。')
                 await asyncio.sleep(.02)
             sim_zero=returning_zero and source=='sim' and driver is self.sim
-            await self.move(qs,ctx,sim_zero=sim_zero)
+            if self.mode=='real':
+                await self.move_at_sdk_speed(qs,ctx)
+            else:
+                await self.move(qs,ctx,sim_zero=sim_zero)
             self.run['status']='completed';self.run['completed']=['target'];driver.hold()
             if returning_zero:
                 self.interaction.invalidate('归零完成',clear=True)
@@ -502,11 +633,56 @@ class Runtime:
         if sim_zero and driver is self.sim:
             self.sim.q[:]=qs[-1]
 
+    async def move_at_sdk_speed(self,qs,ctx):
+        driver=self.hardware
+        self.in_motion=True
+        try:
+            for target in qs[1:]:
+                sent_speed=None
+                deadline=None
+                while True:
+                    if self.soft_stop:
+                        await self.hard_stop('程序已停止')
+                        raise asyncio.CancelledError()
+                    if self.soft_pause:
+                        driver.hold()
+                        self.pause_requested=True
+                        self.soft_pause=False
+                        sent_speed=None
+                        deadline=None
+                    await self.checkpoint()
+                    if self.soft_stop or self.soft_pause:continue
+                    state=driver.read_state()
+                    if not state.enabled:
+                        raise ProgramError('NOT_ENABLED','机械臂未使能或使能反馈已丢失。')
+                    measured=self.safety.feedback(state.q)
+                    error=np.max(np.abs(measured-target))
+                    if error<=1e-7 or (sent_speed is not None and error<=self.settings.tolerance):
+                        break
+                    if sent_speed!=driver.joint_speed:
+                        self.planner.check_joint_path(measured,target)
+                        driver.send_joints(target)
+                        self.command_q=target.tolist()
+                        sent_speed=driver.joint_speed
+                        if deadline is None:
+                            deadline=time.monotonic()+self.settings.arrival_timeout/self.time_scale
+                    if time.monotonic()>deadline:
+                        raise ProgramError('ARRIVAL_TIMEOUT','未在规定时间内到位。可能受阻或跟随不足，请检查机械臂。')
+                    await asyncio.sleep(.02/self.time_scale)
+                    if self.time_scale!=1 and isinstance(driver,MockDriver):driver.advance(.02)
+                    ctx.elapsed=round(ctx.elapsed+.02,12);self.run['elapsed']=ctx.elapsed
+        finally:
+            self.in_motion=False
+
     async def execute(self,project,preview,cycles,stamp):
         start_time=time.monotonic();ctx=None
+        sdk_driver=self.hardware if self.mode=='real' else None
         try:
             for cycle in range(cycles):
                 ctx=Context(project,self.kin,self.driver.read_state,self.settings);ctx.elapsed=self.run['elapsed'];self.run['cycle']=cycle+1
+                if sdk_driver:
+                    ctx.speed=self.sdk_speed
+                    sdk_driver.joint_speed=self.sdk_speed
                 for action in ctx.walk(project['program']):
                     await self.checkpoint();bid=action.get('id');op=action['op'];self.run['block']=bid
                     if action.get('breakpoint'):
@@ -514,11 +690,19 @@ class Runtime:
                     await self.emit({'type':'run',**self.run})
                     if time.monotonic()-start_time>self.settings.max_runtime or ctx.elapsed>self.settings.max_runtime:raise ProgramError('RUNTIME_LIMIT','实际运行时间已达到上限。')
                     if op in MOTION_OPS:
-                        qs=await asyncio.to_thread(motion_target,action,ctx,self.driver.read_state(),self.planner)
+                        options={'geometry':True,'sdk_speed':self.sdk_speed} if sdk_driver else {}
+                        qs=await asyncio.to_thread(motion_target,action,ctx,self.driver.read_state(),self.planner,**options)
                         self.ghost_target=qs[-1].tolist()
                         if self.generation!=stamp:raise asyncio.CancelledError()
                         exact_zero=op=='zero' and self.mode=='sim' and self.planner.model_zero
-                        await self.move(qs,ctx,sim_zero=exact_zero)
+                        if sdk_driver:
+                            previous_speed,slider_speed=sdk_driver.joint_speed,self.sdk_speed
+                            if 'speed' in action:sdk_driver.joint_speed=sdk_speed_percent(action['speed'])
+                            await self.move_at_sdk_speed(qs,ctx)
+                            if 'speed' in action and slider_speed==self.sdk_speed:
+                                sdk_driver.joint_speed=previous_speed
+                        else:
+                            await self.move(qs,ctx,sim_zero=exact_zero)
                     elif op=='enable':
                         self.safety.feedback(self.driver.read_state().q)
                         self.driver.enable();deadline=time.monotonic()+3
@@ -529,7 +713,9 @@ class Runtime:
                     elif op=='disable':
                         if self.mode=='real':raise ProgramError('DISABLE_CONFIRM','程序内失能不允许自动执行。请停止程序、扶住机械臂，再使用设备面板失能。')
                         self.driver.disable()
-                    elif op=='speed':ctx.speed=float(action['value'])
+                    elif op=='speed':
+                        ctx.speed=float(action['value'])
+                        if sdk_driver:sdk_driver.joint_speed=sdk_speed_percent(action['value'])
                     elif op=='gripper':
                         width,effort=self.safety.gripper(action['width'],action.get('effort',self.settings.gripper_effort))
                         self.driver.send_gripper(float(width),float(effort));self.gripper_setpoint=float(width);await self.delay(.8,ctx)
@@ -556,7 +742,10 @@ class Runtime:
             self.driver.hold();self.run['status']='error';self.receipts.clear();e.block=e.block or self.run.get('block');await self.emit(e.payload());await self.log(e.msg,'error')
         except Exception as e:
             self.driver.hold();self.run['status']='error';self.receipts.clear();await self.emit(ProgramError('INTERNAL',f'执行失败，已停止：{type(e).__name__}: {e}',self.run.get('block')).payload())
-        finally:self.in_motion=False;await self.emit({'type':'run',**self.run})
+        finally:
+            if sdk_driver:sdk_driver.joint_speed=self.sdk_speed
+            self.in_motion=False
+            await self.emit({'type':'run',**self.run})
     async def command(self,client,msg,*,intake_revision=None):
         typ=msg.get('type')
         if typ=='heartbeat':
@@ -590,6 +779,29 @@ class Runtime:
             if msg.get('confirmed') is not True:raise ProgramError('CONFIRM_REQUIRED','接管会停止当前程序，请确认。')
             await self.take_over(client);return
         self.require_owner(client)
+        if typ=='sdk_speed':
+            if self.mode!='real' or not self.hardware or not self.hardware.allow_motion:
+                raise ProgramError('MODE','请切换到真机模式后调整 SDK 速度。')
+            self.sdk_speed=sdk_speed_percent(msg.get('value'))
+            self.hardware.joint_speed=self.sdk_speed
+            await self.emit(self.state())
+            return
+        if typ=='tcp_drag_end':
+            if self.tcp_drag and self.tcp_drag['id']==msg.get('drag_id'):
+                self.end_tcp_drag()
+            return
+        if typ=='tcp_drag':
+            if self.command_lock.locked():
+                raise ProgramError('RUN_BUSY','当前有设备命令正在处理。')
+            async with self.command_lock:
+                try:await self.step_tcp_drag(client,msg)
+                except Exception:
+                    drag=self.tcp_drag
+                    if drag and drag['owner']==client and drag['id']==msg.get('drag_id'):
+                        try:self.end_tcp_drag()
+                        except Exception as error:await self.log(f'保持位置命令失败：{error}。','error')
+                    raise
+            return
         if typ in ('run','plan_execute','return_zero','sync_real','gripper_preview','robot_select','settings'):
             self.grip_control.ticket=None
         if typ in ('target_begin','target_update','target_joints','target_clear','target_elbow'):
@@ -604,6 +816,7 @@ class Runtime:
                 if self.in_motion and not self.pause_requested:self.soft_stop=True
                 else:await self.hard_stop()
             elif typ=='pause':
+                self.end_tcp_drag()
                 if self.busy and self.run.get('operation') in ('gripper','joint-trajectory'):
                     reason='已停止单次夹爪操作，再次动作需重新预演。' if self.run['operation']=='gripper' else '已停止关节轨迹回放。'
                     await self.hard_stop(reason)
@@ -630,6 +843,8 @@ class Runtime:
             self.speed_override=v;return
         async with self.command_lock:
             self.require_owner(client)
+            if self.tcp_drag:
+                self.end_tcp_drag()
             if intake_revision is not None and self.motion_lock.revision!=intake_revision:
                 raise ProgramError('CANCELLED','等待处理期间，真机授权已锁定。')
             if typ=='robot_select':await self.select_robot(client,msg.get('robot_id'))

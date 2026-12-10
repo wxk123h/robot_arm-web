@@ -11,7 +11,7 @@ from pathlib import Path
 
 from ..config import ROOT
 from ..kinematics import Kinematics
-from ..safety import JOINT_LIMIT_EPSILON_DEG, ProgramError, finite, sdk_joint_limits, software_joint_limits
+from ..safety import JOINT_LIMIT_EPSILON_DEG, SDK_SPEED_MAX, ProgramError, finite, sdk_joint_limits, sdk_speed_percent, software_joint_limits
 from .base import ArmState, FAULT_FLAGS
 
 JOINT_IDS = (0x2A5, 0x2A6, 0x2A7)
@@ -56,8 +56,8 @@ def validate_profile(profile):
     if profile.get('firmware_profile') != fw:
         raise RuntimeError('PiPER 固件版本与 SDK 选择档位不一致。')
     speed = profile.get('firmware_speed', 20)
-    if type(speed) is not int or not 1 <= speed <= 30:
-        raise RuntimeError('PiPER 验收速度应在 1～30% 之间。')
+    if type(speed) is not int or not 1 <= speed <= SDK_SPEED_MAX:
+        raise RuntimeError('PiPER 验收速度应在 1～50% 之间。')
 
 
 class ReceiveOnlyCAN:
@@ -119,6 +119,8 @@ class PiperXDriver:
         self.frame_times = deque(maxlen=80)
         self.ack_at = None
         self.sdk = self.gripper_sdk = self.reader = self.thread = None
+        self.joint_speed = sdk_speed_percent(self.profile.get('firmware_speed',20))
+        self._applied_joint_speed = None
         self.firmware = self.halt_reason = None
         self.lease_deadline = self.last_command = self.last_query = 0.
         self.active = self.halted = self.commanded_joints = self.commanded_gripper = False
@@ -131,6 +133,7 @@ class PiperXDriver:
                                         channel=self.can_name, interface='socketcan', auto_connect=False,
                                         joint_limits=sdk_joint_limits(self._lower,self._upper))
         self.sdk = lib.AgxArmFactory.create_arm(cfg)
+        self._applied_joint_speed = None
         self.gripper_sdk = self.sdk.init_effector(self.sdk.OPTIONS.EFFECTOR.AGX_GRIPPER)
         self.sdk._ctx.register_parser_packet_fun(self._received)
 
@@ -321,6 +324,9 @@ class PiperXDriver:
         return bool(version) and version==self.profile.get('firmware_version')
 
     def _write_joint_target(self,q):
+        if self._applied_joint_speed != self.joint_speed:
+            self.sdk.set_speed_percent(self.joint_speed)
+            self._applied_joint_speed = self.joint_speed
         self.sdk.move_j([math.radians(v) for v in q])
 
     def _write_gripper_target(self,width,effort):
@@ -328,7 +334,7 @@ class PiperXDriver:
 
     def _enable_at_feedback(self):
         q=self.check_joint_target(self.snapshot.q)
-        self.sdk.set_speed_percent(self.profile.get('firmware_speed',20))
+        self._applied_joint_speed = None
         self._write_joint_target(q)
         self.sdk.enable()
 

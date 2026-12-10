@@ -2,6 +2,7 @@ import numpy as np
 
 JOINT_LIMIT_PADDING_DEG = 2.0
 JOINT_LIMIT_EPSILON_DEG = 1e-5
+SDK_SPEED_MAX = 50
 
 
 def software_joint_limits(lower, upper):
@@ -27,6 +28,13 @@ def finite(values, length=None):
         return a
     except (ValueError,TypeError,OverflowError):
         raise ProgramError('INVALID_NUMBER','请输入数量正确的有限数值。')
+
+
+def sdk_speed_percent(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not np.isfinite(value) or not 1<=value<=100:
+        raise ProgramError('SPEED_LIMIT','速度需要填写 1%～100% 的数值，真机最高使用 50%。')
+    return min(SDK_SPEED_MAX, round(value))
+
 
 class Safety:
     def __init__(self, kin, settings):

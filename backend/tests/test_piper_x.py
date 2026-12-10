@@ -156,6 +156,24 @@ def test_future_sdk_motion_and_independent_gripper_via_memory_only():
     d.hold()
 
 
+def test_joint_writes_use_configured_sdk_speed_when_arm_is_already_enabled(monkeypatch):
+    driver = PiperXDriver('memory', True, {'robot_id': 'piper', 'firmware_speed': 20})
+    calls = []
+    driver.sdk = SimpleNamespace(
+        set_speed_percent=lambda speed: calls.append(('speed', speed)),
+        move_j=lambda joints: calls.append(('move_j', joints)),
+    )
+    monkeypatch.setattr(driver, '_guard', lambda: None)
+
+    driver.send_joints([0, 30, -30, 0, 0, 0])
+    driver.send_joints([0, 31, -29, 0, 0, 0])
+    driver.joint_speed = 50
+    driver.send_joints([0, 32, -28, 0, 0, 0])
+
+    assert [call for call in calls if call[0]=='speed'] == [('speed', 20), ('speed', 50)]
+    assert [name for name, _ in calls] == ['speed', 'move_j', 'move_j', 'speed', 'move_j']
+
+
 def test_api_model_selection_and_x_export(tmp_path,monkeypatch):
     from backend import app as module
     from backend.runtime import Runtime

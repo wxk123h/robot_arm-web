@@ -151,3 +151,7 @@ html{--piper-alu:#a7adb5;--piper-gun:#383b41;--graphite:#1f2125;--graphite-2:var
 .piper-selection-toolbar span{padding-inline:4px;white-space:nowrap;color:var(--muted);font-size:12px}
 .piper-selection-toolbar button{white-space:nowrap}
 #python-code{white-space:pre;overflow-wrap:normal;word-break:normal;overflow-x:auto;tab-size:4}
+@media(max-width:1023px){
+ body[data-mode=real] .speed-control{display:flex}
+ body[data-mode=real] .speed-control input{width:48px}
+}

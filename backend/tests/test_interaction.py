@@ -1,6 +1,7 @@
 """Interaction regression tests use only in-process Mock/Fake drivers."""
 import asyncio
 import copy
+import json
 import threading
 import time
 
@@ -102,6 +103,205 @@ async def pose_update(rt, seq=1):
     t = rt.interaction.target
     await rt.command('a', {'type': 'target_update', 'target_id': t['id'], 'seq': seq,
                            'xyz': t['xyz'], 'quat': t['quat']})
+
+
+async def test_tcp_drag_at_stationary_goal_returns_serializable_ack(rt):
+    rt.mode = 'real'
+    rt.hardware.enable()
+    pose = rt.kin.fk(rt.hardware.read_state().q)
+    rt.heartbeats['a'] = time.monotonic()
+
+    await rt.command('a', {'type': 'tcp_drag', 'drag_id': 'stationary', 'constraint': 'position',
+                           'begin': True, 'xyz': (pose[:3, 3] * 1000).tolist()})
+
+    assert json.loads(json.dumps(rt.events[-1])) == {
+        'type': 'tcp_drag_result', 'drag_id': 'stationary', 'reached': True,
+    }
+    assert not rt.hardware.sent
+
+
+@pytest.mark.parametrize('constraint', ['position', 'locked', 'rotate'])
+async def test_tcp_drag_follows_with_bounded_steps_from_measured_joints(rt, constraint):
+    rt.mode = 'real'
+    driver = rt.hardware
+    driver.q[:] = [0, 52, -60, 8, 30, 12]
+    driver.target[:] = driver.q
+    driver.enable()
+    anchor = rt.kin.fk(driver.q)
+    goal = anchor.copy()
+    goal[0, 3] += .012
+    goal[:3, :3] = Rotation.from_euler('x', 6, degrees=True).as_matrix() @ anchor[:3, :3]
+    msg = {'type': 'tcp_drag', 'drag_id': 'test', 'constraint': constraint, 'begin': True,
+           'xyz': (goal[:3, 3] * 1000).tolist(),
+           'quat': Rotation.from_matrix(goal[:3, :3]).as_quat().tolist()}
+    step_limit = 3.0
+    for _ in range(12):
+        rt.heartbeats['a'] = time.monotonic()
+        previous = driver.q.copy()
+        await rt.command('a', msg)
+        msg['begin'] = False
+        if driver.sent:
+            np.testing.assert_array_less(np.abs(driver.sent[-1] - previous), step_limit + 1e-8)
+            driver.q[:] = driver.sent[-1]
+        await asyncio.sleep(.034)
+    assert driver.sent
+    actual = rt.kin.fk(driver.q)
+    orientation = Rotation.from_matrix(actual[:3, :3] @ anchor[:3, :3].T).magnitude()
+    if constraint == 'locked':
+        assert orientation <= np.deg2rad(.1001)
+    elif constraint == 'position':
+        assert orientation > np.deg2rad(.1)
+    else:
+        assert np.linalg.norm(actual[:3, 3] - anchor[:3, 3]) <= .00101
+        assert orientation > np.deg2rad(.1)
+    await rt.command('a', {'type': 'tcp_drag_end', 'drag_id': 'test'})
+    sent = len(driver.sent)
+    with pytest.raises(ProgramError, match='会话已结束'):
+        await rt.command('a', msg)
+    assert len(driver.sent) == sent
+
+
+async def test_tcp_drag_stops_when_feedback_is_stale(rt):
+    rt.mode = 'real'
+    rt.hardware.enable()
+    rt.heartbeats['a'] = time.monotonic()
+    msg = {'type': 'tcp_drag', 'drag_id': 'stale', 'constraint': 'position', 'begin': True,
+           'xyz': rt.kin.pose(rt.hardware.q)[:3]}
+    await rt.command('a', msg)
+    rt.hardware.age_ms = 101
+    with pytest.raises(ProgramError, match='超过 100 ms'):
+        await rt.command('a', {**msg, 'begin': False})
+    assert rt.tcp_drag is None
+    assert not rt.hardware.sent
+
+
+async def test_tcp_drag_advances_between_browser_updates_at_100_hz(rt):
+    rt.mode = 'real'
+    rt.settings.speed = 10
+    driver = rt.hardware
+    driver.q[:] = [0, 52, -60, 8, 30, 12]
+    driver.target[:] = driver.q
+    driver.enable()
+    initial = driver.q.copy()
+    goal = rt.kin.fk(initial)[:3, 3] * 1000
+    goal[0] += 60
+    rt.heartbeats['a'] = time.monotonic()
+
+    await rt.command('a', {'type': 'tcp_drag', 'drag_id': 'slow-browser', 'constraint': 'position',
+                           'begin': True, 'xyz': goal.tolist()})
+    started = rt.tcp_drag['started']
+    first_step=np.max(np.abs(driver.sent[0] - initial))
+    assert rt.settings.max_velocity * .01 < first_step <= 3.0
+
+    await rt.follow_tcp_drag(started + .005)
+    assert len(driver.sent) == 1
+
+    # Seven control ticks fit in one 80 ms wait for a browser update.
+    for tick in range(1, 8):
+        driver.q[:] = driver.sent[-1]
+        tick_at=started + tick * .0101
+        await rt.follow_tcp_drag(tick_at)
+        assert rt.tcp_drag['last_step'] == tick_at
+    assert len(driver.sent) > 1
+    increments = np.diff(driver.sent, axis=0)
+    np.testing.assert_array_less(np.max(np.abs(increments), axis=1), 3.0 + 1e-7)
+
+    sent = len(driver.sent)
+    await rt.follow_tcp_drag(started + .301)
+    assert rt.tcp_drag is None
+    assert len(driver.sent) == sent
+    assert rt.events[-1]['drag_id'] == 'slow-browser'
+    assert 'error' in rt.events[-1]
+
+
+async def test_tcp_drag_advances_from_last_command_with_bounded_feedback_lead(rt, monkeypatch):
+    rt.mode = 'real'
+    rt.settings.speed = 100
+    driver = rt.hardware
+    driver.q[:] = [0, 52, -60, 8, 30, 12]
+    driver.target[:] = driver.q
+    driver.enable()
+    initial = driver.q.copy()
+    feedback = initial.copy()
+    fixed = driver.read_state()
+
+    def read_feedback():
+        state = copy.copy(fixed)
+        state.q = feedback.tolist()
+        return state
+
+    monkeypatch.setattr(driver, 'read_state', read_feedback)
+    xyz = rt.kin.fk(initial)[:3, 3] * 1000
+    xyz[0] += 60
+    msg = {'type': 'tcp_drag', 'drag_id': 'lagged', 'constraint': 'position', 'begin': True,
+           'xyz': xyz.tolist()}
+    rt.heartbeats['a'] = time.monotonic()
+    await rt.command('a', msg)
+    msg['begin'] = False
+    first = driver.sent[-1].copy()
+    rt.tcp_drag['last_step'] = time.monotonic() - .045
+    await rt.command('a', msg)
+    second = driver.sent[-1].copy()
+    assert 0 < np.max(np.abs(second - first)) and np.max(np.abs(second - feedback)) <= 3.0 + 1e-8
+    for sign in (1, -1, 1, -1):
+        feedback[0] = initial[0] + sign * .08
+        rt.tcp_drag['last_step'] = time.monotonic() - .045
+        await rt.command('a', msg)
+        assert np.max(np.abs(driver.sent[-1] - feedback)) <= 3.0 + 1e-8
+    axis = int(np.argmax(np.abs(second - initial)))
+    direction = np.sign(second[axis] - initial[axis])
+    assert np.all(np.diff([q[axis] for q in driver.sent]) * direction >= -1e-8)
+
+
+async def test_real_blockly_uses_slider_and_sdk_speed_blocks(rt, monkeypatch):
+    rt.mode = 'real'
+    driver = rt.hardware
+    commands = []
+    def send(q):
+        commands.append((driver.joint_speed, q.tolist()))
+        driver.q[:] = driver.target[:] = q
+    monkeypatch.setattr(driver, 'send_joints', send)
+    await rt.command('a', {'type': 'heartbeat'})
+    await rt.command('a', {'type': 'sdk_speed', 'value': 35})
+    assert rt.state()['active_sdk_speed'] == 35 and not commands
+
+    program = {'schema': 1, 'poses': {}, 'program': [
+        {'op': 'enable'}, {'op': 'joint', 'joint': 1, 'angle': 5},
+        {'op': 'speed', 'value': 100}, {'op': 'joint', 'joint': 1, 'angle': 10},
+        {'op': 'speed', 'value': 25}, {'op': 'joint', 'joint': 1, 'angle': 0},
+    ]}
+    await rt.launch('a', program, 'real', confirmed=True)
+    await rt.task
+
+    assert rt.run['status'] == 'completed'
+    assert [(speed, q[0]) for speed, q in commands] == [(35, 5), (50, 10), (25, 0)]
+    assert rt.state()['active_sdk_speed'] == 35
+
+
+async def test_real_blockly_slider_changes_the_current_sdk_move(rt, monkeypatch):
+    rt.mode = 'real'
+    driver = rt.hardware
+    first_write = asyncio.Event()
+    speeds = []
+
+    def send(q):
+        speeds.append(driver.joint_speed)
+        if driver.joint_speed == 50:
+            driver.q[:] = driver.target[:] = q
+        first_write.set()
+
+    monkeypatch.setattr(driver, 'send_joints', send)
+    await rt.command('a', {'type': 'heartbeat'})
+    program = {'schema': 1, 'poses': {}, 'program': [
+        {'op': 'enable'}, {'op': 'joint', 'joint': 1, 'angle': 5},
+    ]}
+    await rt.launch('a', program, 'real', confirmed=True)
+    await asyncio.wait_for(first_write.wait(), .25)
+    await rt.command('a', {'type': 'sdk_speed', 'value': 50})
+    await rt.task
+
+    assert rt.run['status'] == 'completed'
+    assert speeds == [20, 50]
 
 
 @pytest.mark.parametrize('mode', ['sim', 'observe', 'real'])

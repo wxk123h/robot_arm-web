@@ -13,7 +13,7 @@ from .classroom import motion_requested
 from .gripper_control import station_effort_unit
 from .classroom import motion_service,allow_unlock_transport
 from .grasp_class import register_grasp_class
-from .safety import ProgramError
+from .safety import ProgramError,SDK_SPEED_MAX
 from .interpreter import validate_project,without_pose_images
 from .ai import AIService
 from .export_runner import render_python
@@ -148,7 +148,7 @@ def create_app(runtime=None):
                 'hardware_commands_sent':('see driver state' if writes else 'firmware probe attempted' if queries else False),
                 'hardware_motion_commands_sent':'see driver state' if writes else False,'firmware_query_attempts':queries}
     @app.get('/api/config')
-    async def config():return {'settings':rt.settings.model_dump(),'limits':list(zip(rt.safety.lower.tolist(),rt.safety.upper.tolist())),'hardware_requested':bool(rt.hardware),'motion_allowed':bool(rt.hardware and rt.hardware.allow_motion),'station_settings_locked':motion_requested(rt.hardware),'gripper_command_unit':station_effort_unit(rt),'protocol_info':rt.protocol_info(),'robot':robot_profile(rt.robot_id),'robots':robot_profiles(),'model':robot_profile(rt.robot_id)['name'],'connection':connection_metadata(rt.robot_id,rt.mode,startup_hardware,startup_robot_id,ROOT),'warnings':['普通运动预演使用运动学与一阶跟随模型。桌面抓放实验另行计算指垫、方块和桌面接触。','软件急停不能代替硬件急停。']}
+    async def config():return {'settings':rt.settings.model_dump(),'sdk_speed':rt.sdk_speed,'sdk_speed_max':SDK_SPEED_MAX,'limits':list(zip(rt.safety.lower.tolist(),rt.safety.upper.tolist())),'hardware_requested':bool(rt.hardware),'motion_allowed':bool(rt.hardware and rt.hardware.allow_motion),'station_settings_locked':motion_requested(rt.hardware),'gripper_command_unit':station_effort_unit(rt),'protocol_info':rt.protocol_info(),'robot':robot_profile(rt.robot_id),'robots':robot_profiles(),'model':robot_profile(rt.robot_id)['name'],'connection':connection_metadata(rt.robot_id,rt.mode,startup_hardware,startup_robot_id,ROOT),'warnings':['普通运动预演使用运动学与一阶跟随模型。桌面抓放实验另行计算指垫、方块和桌面接触。','软件急停不能代替硬件急停。']}
     def file_folder(folder):
         if folder not in ('examples','projects'):raise HTTPException(404)
         return ROOT/folder if rt.robot_id=='piper' else ROOT/folder/rt.robot_id
@@ -330,11 +330,16 @@ def create_app(runtime=None):
                 await rt.command(client,msg,intake_revision=intake_revision)
             except ProgramError as e:
                 if client in rt.clients:
-                    if str(msg.get('type','')).startswith(('target_','plan_')):
+                    if msg.get('type')=='tcp_drag':
+                        rt.enqueue(rt.clients[client],{'type':'tcp_drag_result','drag_id':msg.get('drag_id'),'error':e.msg})
+                    elif str(msg.get('type','')).startswith(('target_','plan_')):
                         rt.enqueue(rt.clients[client],{'type':'target_error','code':e.code,'msg':e.msg,'target_id':msg.get('target_id'),'seq':msg.get('seq')})
                     else:rt.enqueue(rt.clients[client],e.payload())
             except Exception as e:
-                if client in rt.clients:rt.enqueue(rt.clients[client],ProgramError('BAD_MESSAGE',f'操作失败：{type(e).__name__}: {e}').payload())
+                if client in rt.clients:
+                    if msg.get('type')=='tcp_drag':
+                        rt.enqueue(rt.clients[client],{'type':'tcp_drag_result','drag_id':msg.get('drag_id'),'error':f'拖动失败：{e}'})
+                    else:rt.enqueue(rt.clients[client],ProgramError('BAD_MESSAGE',f'操作失败：{type(e).__name__}: {e}').payload())
         send_task=asyncio.create_task(sender())
         try:
             while True:
@@ -343,7 +348,7 @@ def create_app(runtime=None):
                 try:msg=json.loads(raw,parse_constant=lambda x:(_ for _ in ()).throw(ValueError()))
                 except ValueError:await ws.close(code=1008);break
                 if not isinstance(msg,dict):await ws.close(code=1008);break
-                if msg.get('type') in ('heartbeat','estop','stop','motion_lock','motion_unlock','pause','resume','step','estop_clear','takeover','robot_select','target_begin','target_update','target_joints','target_elbow','target_clear'):await handle(msg)
+                if msg.get('type') in ('heartbeat','estop','stop','motion_lock','motion_unlock','pause','resume','step','estop_clear','takeover','robot_select','target_begin','target_update','target_joints','target_elbow','target_clear','tcp_drag','tcp_drag_end','sdk_speed'):await handle(msg)
                 elif len(jobs)<4:
                     gated=(msg.get('mode')=='real' and msg.get('type') in ('run','plan_execute','gripper_execute')) or msg.get('type') in ('disable','return_zero','joint_trajectory_play')
                     revision=rt.motion_lock.revision if gated else None

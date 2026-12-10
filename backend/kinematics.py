@@ -22,6 +22,68 @@ def pose_delta(start, goal):
     rotation = R.from_matrix(goal[:3, :3] @ start[:3, :3].T).as_rotvec()
     return translation, rotation
 
+
+def cartesian_drag_step(kin, safety, q, xyz, orientation, anchor, constraint, *, measured, lead_limit):
+    """Advance the command while bounding its distance from fresh feedback."""
+    current, origins, axes, _ = kin.chain(q)
+    goal = current.copy()
+    goal[:3, 3] = anchor[:3, 3] if constraint == 'rotate' else xyz
+    if constraint != 'position':
+        goal[:3, :3] = orientation if constraint == 'rotate' else anchor[:3, :3]
+    options = safety.settings
+    low = np.array(options.workspace_min, dtype=float) / 1000
+    high = np.asarray(options.workspace_max) / 1000
+    low[2] = max(low[2], options.table_z / 1000)
+    goal[:3, 3] = np.clip(goal[:3, 3], low, high)
+    weight = .18 if constraint == 'rotate' else .5
+
+    def error(pose):
+        translation, rotation = pose_delta(pose, goal)
+        return translation if constraint == 'position' else np.r_[translation, weight * rotation]
+
+    residual = error(current)
+    position_error = float(np.linalg.norm(residual[:3]))
+    rotation_error = float(np.rad2deg(np.linalg.norm(residual[3:]) / weight))
+    reached = position_error <= .0005 and rotation_error <= .1
+    if reached:
+        feedback_error = error(kin.fk(measured))
+        feedback_reached = (np.linalg.norm(feedback_error[:3]) <= .0005
+                            and np.linalg.norm(feedback_error[3:]) <= weight * np.deg2rad(.1))
+        return q, bool(feedback_reached)
+    jacobian = np.cross(axes, current[:3, 3] - origins).T
+    if constraint != 'position':
+        jacobian = np.vstack((jacobian, weight * axes.T))
+    gram = jacobian @ jacobian.T
+    mean = max(np.trace(gram) / len(gram), 1e-12)
+    rank = np.sqrt(max(0., np.linalg.det(gram / mean)))
+    singular = float(np.clip(1 - rank / (.08 if constraint == 'position' else .004), 0, 1))
+    damping = (.018 + .057 * singular**2 if constraint == 'position' else .0015 + .018 * singular**2)
+    correction = residual.copy()
+    correction[:3] *= min(1., .012 / max(position_error, 1e-12))
+    if constraint != 'position':
+        correction[3:] *= min(1., .07 / max(np.deg2rad(rotation_error), 1e-12))
+    delta = np.rad2deg(jacobian.T @ np.linalg.solve(gram + damping**2 * np.eye(len(gram)), correction))
+    delta *= min(1., lead_limit / max(1e-12, np.max(np.abs(delta))))
+    for fraction in (1., .5, .25, .125, .0625):
+        candidate = np.clip(q + delta * fraction, safety.lower, safety.upper)
+        if np.max(np.abs(candidate - measured)) > lead_limit:
+            continue
+        pose = kin.fk(candidate)
+        next_error = error(pose)
+        if np.dot(next_error, next_error) >= np.dot(residual, residual):
+            continue
+        if constraint == 'rotate' and np.linalg.norm(next_error[:3]) > max(.001, position_error) + 1e-8:
+            continue
+        if constraint == 'locked' and np.rad2deg(np.linalg.norm(next_error[3:]) / weight) > max(.1, rotation_error) + 1e-6:
+            continue
+        try:
+            for t in (.25, .5, .75, 1.):
+                safety.joints(measured + t * (candidate - measured))
+        except ProgramError:
+            continue
+        return candidate, False
+    return q, False
+
 def teaching_joint_window(start_pose, target):
     translation, rotation = pose_delta(start_pose, target)
     # A millimetre of mouse motion or half a degree of TCP rotation must not

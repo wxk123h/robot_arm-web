@@ -20,7 +20,6 @@ export class TeachingPanel {
         <div class="target-plan-actions"><select id="target-path-kind" aria-label="目标轨迹类型"><option value="joint">关节路径</option><option value="linear">笛卡尔直线</option></select><button id="target-plan" class="primary"><i data-lucide="route"></i>规划并预演</button><button id="target-rehearse" title="重新播放并核验当前缓存轨迹"><i data-lucide="rotate-ccw"></i>重播</button><button id="target-execute"><i data-lucide="play"></i><span>执行仿真</span></button><button id="target-add-block" title="将当前有效目标加入积木程序"><i data-lucide="list-plus"></i>加入程序</button></div>
         <p id="target-plan-info" class="target-plan-info">拖动箭头或圆环设置目标，再规划轨迹。目标编辑不会驱动真机。</p>
       </section>`);
-    document.querySelector('.gizmo-switch')!.insertAdjacentHTML('afterbegin','<button id="gizmo-all" aria-pressed="false" title="同时显示位置箭头与旋转环"><i data-lucide="move-3d"></i>六轴手柄</button>');
     document.querySelector('.gizmo-switch')!.insertAdjacentHTML('afterend','<select id="gizmo-space" aria-label="拖动坐标系"><option value="world">基座坐标</option><option value="local">工具坐标</option></select>');
     $('#teach-toggle').onclick=()=>this.onToggle();$('#target-reset').onclick=()=>this.onReset();$('#target-recover').onclick=()=>this.onRecover();$('#target-plan').onclick=()=>this.onPlan();$('#target-rehearse').onclick=()=>this.onRehearse();$('#target-execute').onclick=()=>this.onExecute();$('#target-add-block').onclick=()=>this.onAdd();
     this.poseInputs=Array.from(document.querySelectorAll<HTMLInputElement>('[data-target-axis]'));this.poseUnits=Array.from(document.querySelectorAll<HTMLElement>('[data-target-unit]'));
@@ -41,7 +40,8 @@ export class TeachingPanel {
     $('#teaching-panel').classList.toggle('hidden',!t);$('#teach-toggle').setAttribute('aria-pressed',String(!!t));$('#teach-toggle').classList.toggle('active',!!t);
     disable('#teach-toggle',!permitted);
     const available=permitted&&!state?.estop&&!['running','paused'].includes(state?.run.status||'');
-    for(const selector of ['#gizmo','#gizmo-rotate','#gizmo-all','#target-reset'])disable(selector,!available);
+    for(const selector of ['#gizmo-all','#target-reset'])disable(selector,!available);
+    disable('#gizmo-translate',!available||dragging);
     const recover=$<HTMLButtonElement>('#target-recover');
     recover.classList.toggle('hidden',!t || (t.status==='valid' && !pending));
     if(recover.disabled!==(!available||dragging))recover.disabled=!available||dragging;

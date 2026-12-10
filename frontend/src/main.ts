@@ -55,11 +55,11 @@ function compactProjectJSON(source:Project):string{
 
 $('#app').innerHTML=`
  <header class="topbar"><a class="brand" href="/" aria-label="Piper Blocks 首页"><img src="/icon.svg" alt=""><span class="brand-text"><span class="brand-name">${esc(robot.name)} <b>Blocks</b></span><span class="brand-maker">AGILE·X ROBOTICS</span></span></a><span class="header-divider"></span><label class="robot-picker"><span>机械臂</span><span class="robot-select-wrap"><select id="robot-select" aria-label="选择机械臂">${config.robots.map((model:RobotProfile)=>`<option value="${esc(model.id)}" ${model.id===robot.id?'selected':''}>${esc(model.name)} · ${model.dof} 轴</option>`).join('')}</select></span></label><button id="project-title" class="project-title" title="重命名工程">Hello Piper ${icon('chevron-down')}</button><span id="save-indicator" class="saved">已保存到本机</span><div class="top-spacer"></div><button id="examples" class="quiet">${icon('library-big')} 示例库</button><button id="files" class="icon-button" title="工程文件">${icon('folder-open')}</button><button id="theme" class="icon-button" title="切换主题">${icon('sun-moon')}</button><button id="settings" class="icon-button" title="设置">${icon('settings-2')}</button><button id="estop" class="estop" title="软件急停 · 空格 / Esc">${icon('octagon-pause')} <span>急停</span><kbd>Esc</kbd></button></header>
- <section class="controlbar"><div class="mode-switch" role="group" aria-label="运行模式"><button data-mode="sim" class="active">${icon('box')} 仿真</button><button data-mode="real" title="完成实机验收后可用">${icon('bot')} 真机</button></div><span class="control-divider"></span><button id="run" class="primary">${icon('play')} <span>仿真运行</span><kbd>F5</kbd></button><button id="pause" class="quiet" title="暂停 / 继续 · F6">${icon('pause')} <span>暂停</span></button><button id="step" class="quiet" title="执行下一块积木 · F10">${icon('step-forward')} 单步</button><button id="stop" class="quiet" title="停止 · Shift+F5">${icon('square')} 停止</button><label class="speed-control">速度 <input id="speed" type="range" min="10" max="30" step="1" value="30"><output id="speed-value">30%</output></label><label class="loop-control" title="有限次循环；受总时长限制"><input id="loop" type="checkbox">${icon('repeat')} <input id="cycles" type="number" value="3" min="1" max="1000" aria-label="循环次数">次</label><div class="top-spacer"></div><button id="connection" class="connection"><span class="status-dot"></span><span id="connection-text">正在连接服务</span>${icon('chevron-down')}</button></section>
+ <section class="controlbar"><div class="mode-switch" role="group" aria-label="运行模式"><button data-mode="sim" class="active">${icon('box')} 仿真</button><button data-mode="real" title="完成实机验收后可用">${icon('bot')} 真机</button></div><span class="control-divider"></span><button id="run" class="primary">${icon('play')} <span>仿真运行</span><kbd>F5</kbd></button><button id="pause" class="quiet" title="暂停 / 继续 · F6">${icon('pause')} <span>暂停</span></button><button id="step" class="quiet" title="执行下一块积木 · F10">${icon('step-forward')} 单步</button><button id="stop" class="quiet" title="停止 · Shift+F5">${icon('square')} 停止</button><label class="speed-control"><span id="speed-label">速度</span> <input id="speed" type="range" min="10" max="50" step="1" value="30"><output id="speed-value">30%</output></label><label class="loop-control" title="有限次循环；受总时长限制"><input id="loop" type="checkbox">${icon('repeat')} <input id="cycles" type="number" value="3" min="1" max="1000" aria-label="循环次数">次</label><div class="top-spacer"></div><button id="connection" class="connection"><span class="status-dot"></span><span id="connection-text">正在连接服务</span>${icon('chevron-down')}</button></section>
  <div id="banner" class="banner hidden" role="alert"></div><div id="readonly" class="readonly hidden">${icon('eye')} 另一窗口拥有控制权，本窗口只读。<button id="takeover">接管并停止旧程序</button></div>
  <main class="workbench">
   <section class="pane editor-pane" aria-label="积木编辑器"><div class="pane-header"><h2>${icon('blocks')} 编排程序</h2><span class="ai-menu-wrap"><select id="ai-menu" aria-label="编程方式"><option value="blockly" selected>Blockly</option><option value="ai">AI 编程</option></select></span><select id="level" aria-label="积木难度"><option value="beginner">入门</option><option value="standard">标准</option><option value="advanced">高级</option></select><div class="top-spacer"></div><button id="search" class="icon-button" title="搜索积木 · Ctrl+K">${icon('search')}</button><button id="json-editor" class="icon-button" title="键盘编辑工程 JSON">${icon('file-code-2')}</button><button id="arrange" class="icon-button" title="整理积木">${icon('list-tree')}</button><button id="editor-max" class="icon-button" title="最大化积木区">${icon('maximize-2')}</button></div><div id="blockly"></div><section id="ai-workspace" class="hidden" aria-label="AI 编程面板"><nav class="ai-workspace-nav" aria-label="AI 编程功能"><button type="button" id="ai-compose">编写需求</button><button type="button" id="ai-open-settings">API 设置</button><button type="button" id="ai-open-restore">恢复上次程序</button></nav><div id="ai-screen"></div></section><div class="editor-footer"><span id="block-count">0 个积木</span><span id="project-unit-context" class="hidden" title="此工程保留原力度单位，若要使用当前工位单位，可在工程文件中新建并重新填写夹爪动作。"></span><span>点参数填写 · 拖入值积木替换</span><button id="undo" title="撤销 · Ctrl+Z">${icon('undo-2')}</button><button id="redo" title="重做 · Ctrl+Y">${icon('redo-2')}</button></div><div class="resize-handle" data-resize="editor"></div></section>
-  <section class="pane viewer-pane" aria-label="机械臂三维视图"><div class="pane-header"><h2>${icon('scan')} 运动预演</h2><span id="mode-pill" class="mode-pill">仿真 · 不连接硬件</span><div class="top-spacer"></div><button id="view-options" class="icon-button" title="辅助显示">${icon('sliders-horizontal')}</button><button id="viewer-max" class="icon-button" title="最大化三维视图">${icon('maximize-2')}</button></div><div class="stage-wrap"><div id="stage"></div><div class="model-label"><span>${esc(robot.name)}</span><small>${robot.dof} 轴${robot.id==='midi'?'机械臂 · Modelv3':'协作机械臂 · 平行夹爪'}</small></div><div class="view-cube" aria-label="相机视角"><button data-view="front">前</button><button data-view="top">顶</button><button data-view="side">侧</button><button data-view="iso" class="isometric">等轴</button></div><div class="view-legend"><span class="legend-ghost"></span>幽灵 · 预演<span class="legend-real"></span>实体 · 真实反馈</div><div id="model-loading" class="model-loading">${icon('loader-circle')} 加载本地模型</div><div class="viewer-actions"><button id="view-model-zero" type="button" title="仿真执行关节归零；真机先规划并预演">归零</button><div class="gizmo-switch" role="group" aria-label="末端拖动"><button id="gizmo" aria-pressed="false" title="拖动箭头平移末端 · W">${icon('move-3d')} 移动末端 <kbd>W</kbd></button><button id="gizmo-rotate" aria-pressed="false" title="拖动圆环改变末端朝向 · E">${icon('rotate-3d')} 旋转朝向 <kbd>E</kbd></button></div><button id="sync-real">${icon('refresh-cw')} 同步真机</button><button id="record-ghost">${icon('bookmark-plus')} 记录姿态</button></div><div class="stage-footer"><span id="tcp-coordinate">TCP —</span><span id="fps">— fps</span></div></div><div class="viewer-note">${icon('info')} 拖动旋转视角 · 右键平移 · W 移动末端 · E 旋转朝向 · 抓住末端自由拖动 · 点选连杆拖关节环</div><div class="resize-handle" data-resize="viewer"></div></section>
+  <section class="pane viewer-pane" aria-label="机械臂三维视图"><div class="pane-header"><h2>${icon('scan')} 运动预演</h2><span id="mode-pill" class="mode-pill">仿真 · 不连接硬件</span><div class="top-spacer"></div><button id="view-options" class="icon-button" title="辅助显示">${icon('sliders-horizontal')}</button><button id="viewer-max" class="icon-button" title="最大化三维视图">${icon('maximize-2')}</button></div><div class="stage-wrap"><div id="stage"></div><div class="model-label"><span>${esc(robot.name)}</span><small>${robot.dof} 轴${robot.id==='midi'?'机械臂 · Modelv3':'协作机械臂 · 平行夹爪'}</small></div><div class="view-cube" aria-label="相机视角"><button data-view="front">前</button><button data-view="top">顶</button><button data-view="side">侧</button><button data-view="iso" class="isometric">等轴</button></div><div class="view-legend"><span class="legend-ghost"></span>幽灵 · 预演<span class="legend-real"></span>实体 · 真实反馈</div><div id="model-loading" class="model-loading">${icon('loader-circle')} 加载本地模型</div><div class="viewer-actions"><button id="view-model-zero" type="button" title="仿真执行关节归零；真机先规划并预演">归零</button><div class="gizmo-switch" role="group" aria-label="末端拖动"><button id="gizmo-all" aria-pressed="false" title="拖动箭头平移 TCP，拖动圆环调整朝向">${icon('move-3d')} 六轴手柄</button><button id="gizmo-translate" aria-pressed="false" title="锁定拖动起点的 TCP 朝向，只沿 XYZ 平移">${icon('move')} 三轴平移</button></div><button id="sync-real">${icon('refresh-cw')} 同步真机</button><button id="record-ghost">${icon('bookmark-plus')} 记录姿态</button></div><div class="stage-footer"><span id="tcp-coordinate">TCP —</span><span id="fps">— fps</span></div></div><div class="viewer-note">${icon('info')} 拖动旋转视角 · 右键平移 · 抓住末端自由拖动 · 点选连杆拖关节环</div><div class="resize-handle" data-resize="viewer"></div></section>
   <aside class="pane inspector"><nav class="tabs" aria-label="信息面板"><button data-tab="state" class="active">状态</button><button data-tab="poses">姿态</button><button data-tab="logs">日志</button>${robot.id!=='midi'?'<button data-tab="grasp">抓放实验</button>':''}<button data-tab="python" id="python-tab">Python</button></nav><div id="panel" class="panel-content"></div><div class="inspector-footer"><span id="source-label">模拟反馈</span><span id="delay">本地服务</span></div></aside>
  </main>
  <footer class="timeline"><button id="replay" class="icon-button" title="回放仿真轨迹">${icon('rotate-ccw')}</button><div class="timeline-label"><strong id="run-status">准备就绪</strong><small id="time-label">0.0 / 0.0 s</small></div><div class="timeline-track"><div id="timeline-segments"></div><input id="scrub" type="range" min="0" max="1000" value="0" aria-label="回放时间轴"><div id="playhead"></div></div><span id="timeline-tip">先在屏幕上看见，再让真机动</span><span id="cycle-label"></span></footer>
@@ -175,11 +175,38 @@ targetStream.onChange=()=>{
 };
 targetStream.onTimeout=()=>{if(teachingTarget){$('#target-status').textContent='求解尚未返回，可继续调整目标或重置。';}};
 viewer.onIK=(xyz,quat)=>{if(state?.mode==='real'){if(!realDirectAllowed())return;send({type:'ik',xyz,quat:quat||viewer.target.quaternion.toArray()});return;}if(!canEditTarget())return;if(!teachingTarget)return;playback=false;viewer.setTeachingPreview(null);targetStream.pose(xyz,quat||viewer.target.quaternion.toArray());};
+viewer.onRealDragStep=request=>{
+ if(!realDirectAllowed())return false;
+ send({type:'tcp_drag',...request});
+ return true;
+};
+viewer.onRealDragEnd=id=>{
+ if(socket?.readyState===WebSocket.OPEN&&controlled())send({type:'tcp_drag_end',drag_id:id});
+};
+viewer.onRealDragInterrupted=message=>toast(message,'error');
 viewer.onJointTarget=q=>{if(state?.mode==='real'){if(!realDirectAllowed())return;send({type:'set_ghost',q});return;}if(!canEditTarget())return;if(!teachingTarget)return;playback=false;viewer.setTeachingPreview(null);targetStream.joints(q);};
+viewer.onPositionCommit=(q,errorMm,errorDeg)=>{
+ if(state?.mode!=='sim'||teachingTarget?.source!=='sim'||!canEditTarget())return;
+ targetStream.commitDragJoints(q);
+ if(errorMm>2||(errorDeg??0)>.5)toast(`已提交当前逼近姿态，位置偏差 ${errorMm.toFixed(1)} mm${errorDeg===undefined?'':`，朝向偏差 ${errorDeg.toFixed(2)}°`}，等待校验。`);
+};
+let lastPositionStatus=0;
+viewer.onPositionProgress=(errorMm,errorDeg)=>{
+ if(performance.now()-lastPositionStatus<80)return;
+ lastPositionStatus=performance.now();
+ $('#target-latency').textContent=`位置偏差 ${errorMm.toFixed(1)} mm${errorDeg===undefined?'':` · ${errorDeg.toFixed(2)}°`}`;
+};
 viewer.onElbow=(angle:number)=>{if(!teachingTarget||!canEditTarget())return;playback=false;viewer.setTeachingPreview(null);targetStream.elbow(angle);};
 viewer.onJointSelected=joint=>{teachingPanel.setJoint(joint);updateTeachingUI(true);};
 viewer.onTargetGesture=active=>{playback=false;targetStream.setDragging(active);if(active)viewer.setTeachingPreview(null);updateTeachingUI(true);};
-viewer.onGizmoMode=mode=>{for(const [kind,id] of [['combined','gizmo-all'],['translate','gizmo'],['rotate','gizmo-rotate']])$('#'+id).setAttribute('aria-pressed',String(mode===kind));};
+viewer.onGizmoMode=mode=>{
+ $('#gizmo-all').setAttribute('aria-pressed',String(mode==='combined'));
+ $('#gizmo-translate').setAttribute('aria-pressed',String(mode==='translate'));
+};
+function showTeachingGizmo(mode:'combined'|'translate'|'rotate'){
+ viewer.lockTranslationOrientation=mode==='translate';
+ viewer.showGizmo(mode);
+}
 teachingPanel.onToggle=()=>{autoDirectTarget=false;if(teachingTarget){send({type:'target_clear'});clearTeachingLocal();}else beginTeaching();};
 teachingPanel.onReset=()=>beginTeaching();
 teachingPanel.onRecover=()=>restoreLastValidGoal();
@@ -223,7 +250,7 @@ function receiveTarget(t:TeachingTarget|null,authoritative=false){
  }
  if(isNew){teachingPlan=null;viewer.clearTeaching();}if(isNew||targetStream.id!==t.id)targetStream.begin(t.id,t.seq,t);
  teachingTarget=t;targetStream.receive(t);viewer.setTeachingTarget(t);viewer.setInteractionPermission(canEditTarget()||realDirectAllowed());
- if(isNew||beginRequested){beginRequested=false;viewer.showGizmo(pendingGizmo);viewer.poses(project.poses);}
+ if(isNew||beginRequested){beginRequested=false;showTeachingGizmo(pendingGizmo);viewer.poses(project.poses);}
  if(teachingPlan&&(teachingPlan.target_id!==t.id||teachingPlan.seq!==t.seq)){teachingPlan={...teachingPlan,status:'invalid'};viewer.setTeachingPreview(null);}
  const release=targetStream.releasedGesture;
  if(release && release.id===t.id && release.seq===t.seq && t.solved_seq===t.seq &&
@@ -342,7 +369,7 @@ function changed(){if(loadLock)return;
  graspClass?.invalidate();if(state?.motion_unlocked && controlled())send({type:'motion_lock'});dirty=true;$('#save-indicator').textContent='有未保存修改';$('#block-count').textContent=editor.workspace.getAllBlocks(false).length+' 个积木';preview=null;}
 editor.onChange=changed;
 function loadProject(next:Project){graspClass?.invalidate();if((next.robot_id||'piper')!==robot.id){toast('该工程属于另一种机械臂，请先在顶栏切换机械臂。','error');return;}if(Object.values(next.poses||{}).some(p=>!Array.isArray(p.q)||p.q.length!==robot.dof)){toast('姿态关节数量与当前机械臂不符。','error');return;}if(state&&['running','paused'].includes(state.run.status)){toast('请先停止当前程序再打开工程。');return;}loadLock=true;try{if(next.schema!=1||!Array.isArray(next.program)||!next.poses)throw new Error('文件不是受支持的 .piper.json 工程。');const nextUnit=projectUnit(next,robot.id,currentStationUnit());exitPoseReference();selectedPose=null;thumbnailErrors.clear();setProjectUnit(nextUnit);project={...next,robot_id:robot.id,...(robot.id==='piper_x'?{gripper_effort_unit:nextUnit}:{})};$('#project-title').innerHTML=esc(project.name)+icon('chevron-down');editor.load(project);setLevel(project.level&&project.level>=3?'advanced':project.level==2?'standard':'beginner');preview=null;playback=false;viewer.clearTrail();viewer.poses(project.poses);void poseLibrary.ensureAll();renderTab();}catch(e){toast(String(e),'error');}finally{loadLock=false;refreshIcons();changed();saveLocal();}}
-function setLevel(level:string){$<HTMLSelectElement>('#level').value=level;editor.setLevel(level);$('#python-tab').classList.remove('hidden');$<HTMLInputElement>('#speed').max=level=='beginner'?'30':'100';if(+($<HTMLInputElement>('#speed').value)>30&&level=='beginner')$<HTMLInputElement>('#speed').value='30';}
+function setLevel(level:string){$<HTMLSelectElement>('#level').value=level;editor.setLevel(level);$('#python-tab').classList.remove('hidden');}
 async function api(path:string,method='GET',data?:any,signal?:AbortSignal){const res=await fetch(path,{method,signal,headers:{'Content-Type':'application/json','X-Piper-Session':session},...(data?{body:JSON.stringify(data)}:{})});if(!res.ok){const err=await res.json();throw new Error(err.msg||err.detail||'请求失败');}return res;}
 function download(name:string,content:string,type='application/json'){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([content],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
 function connect(){
@@ -371,9 +398,10 @@ function connect(){
  case 'error':toast(m.msg,'error');addLog({t:Date.now()/1000,msg:m.msg,level:'error'});if(m.block)editor.error(m.block,m.msg);if(m.code=='IK_UNREACHABLE'){viewer.ikResult(false);if(m.target)viewer.showFailure(m.segment_start||state?.ee.slice(0,3)||m.target,m.target);}realPending=false;break;
  case 'log':addLog(m);break;
  case 'estop':showEstop(m.active);if(m.active){targetStream.clear();viewer.setInteractionPermission(false);}updateTeachingUI(true);break;
- case 'settings':config.settings=m.settings;configureBlocksRobot(robot.dof,robot.home_q,m.settings.gripper_max,robot.id,activeProjectUnit);toast('设置已保存，之前的预演记录已失效。');viewer.tcp=m.settings.tcp_mm.map((x:number)=>x/1000);viewer.setWorkspace(m.settings.workspace_min,m.settings.workspace_max);break;
+ case 'settings':config.settings=m.settings;configureBlocksRobot(robot.dof,robot.home_q,m.settings.gripper_max,robot.id,activeProjectUnit);toast('设置已保存，之前的预演记录已失效。');viewer.tcp=m.settings.tcp_mm.map((x:number)=>x/1000);viewer.setWorkspace(m.settings.workspace_min,m.settings.workspace_max,m.settings.table_z);break;
  case 'pose_recorded':project.poses[m.name]=m.pose;viewer.poses(project.poses);void poseLibrary.ensure(m.name);saveLocal();if(tab=='poses')renderTab();break;
  case 'ik_result':viewer.ikResult(m.ok);if(m.ok)viewer.clearFailure();break;
+ case 'tcp_drag_result':viewer.receiveRealDrag(m.drag_id,m.reached,!!m.error);if(m.error)toast(m.error,'error');break;
  }};
 }
 function updateOwnership(){const readonly=!!owner&&client!=owner;$('#readonly').classList.toggle('hidden',!readonly);document.body.classList.toggle('is-readonly',readonly);for(const el of document.querySelectorAll<HTMLButtonElement>('#run,#pause,#step,[data-mode],#json-editor,#arrange,#undo,#redo,#project-title,#settings'))el.disabled=readonly;editor.workspace.options.readOnly=readonly;$<HTMLSelectElement>('#robot-select').disabled=readonly||!controlled()||['running','paused'].includes(state?.run.status||'')||teachingPlan?.status==='rehearsing';if(readonly){targetStream.clear();autoRehearse=false;viewer.setInteractionPermission(false);}updateTeachingUI();}
@@ -417,6 +445,7 @@ function targetVisual(){
  return {q:rendered.q,ee:[...rendered.xyz,MathUtils.radToDeg(orientation.x),MathUtils.radToDeg(orientation.y),MathUtils.radToDeg(orientation.z)],gripper:teachingTarget.gripper};
 }
 function paintStateUI(){if(!state)return;lastStatePaint=performance.now();const s=state;
+ paintSpeed();
  $<HTMLSelectElement>('#robot-select').disabled=!controlled()||['running','paused'].includes(s.run.status)||teachingPlan?.status==='rehearsing';updateOwnership();showEstop(s.estop);const localMode=s.mode;
  if(document.body.dataset.mode!==localMode)document.body.dataset.mode=localMode;document.querySelectorAll('[data-mode]').forEach(b=>{b.classList.toggle('active',(b as HTMLElement).dataset.mode==localMode);if((b as HTMLElement).dataset.mode!='sim')(b as HTMLButtonElement).disabled=!controlled()||!s.real?.connected||((b as HTMLElement).dataset.mode=='real'&&!s.motion_allowed);});
  paintText('#mode-pill',localMode=='sim'?'仿真 · 不驱动真机':localMode=='observe'?'观察 · 只读反馈':'真机 · 直接执行');paintText('#run span',localMode=='real'?'真机运行':'仿真运行');$('#run').classList.toggle('real',localMode=='real');
@@ -676,7 +705,7 @@ async function refreshConnectionDetails(){
   config.connection=next.connection;target.innerHTML=connectionDetails(next.connection);
  }catch(error){if(target.isConnected)target.innerHTML=`<p class="connection-error">连接配置读取失败。${esc(String(error))}</p>`;}
 }
-function settingsDialog(){const s=config.settings;openDialog('设置',`<section class="connection-settings" aria-labelledby="connection-heading"><div class="connection-heading"><h3 id="connection-heading">设备连接 · ${esc(robot.name)}</h3>${nativeRoleEntry(robot.id)}<button id="connection-refresh" type="button">刷新连接配置</button></div><div id="connection-details">${connectionDetails(config.connection)}</div></section><h3>运动与工作空间</h3><p class="muted">这里保存本机参数；修改后需重新预演。 工作空间和桌面高度约束 TCP。</p><div class="settings-grid">${[['max_velocity','关节最高速度 (°/s)'],['acceleration','最高加速度 (°/s²)'],['tolerance','到位阈值 (°)'],['arrival_timeout','到位超时 (s)'],['table_z','桌面 Z (mm)'],['gripper_effort',currentStationUnit()==='N'?'夹爪夹持力上限 (N)':'夹爪力度上限 (N·m)'],['gripper_max','夹爪最大开度 (mm)'],['max_runtime','单次总时长上限 (s)']].map(([key,label])=>`<label class="form-field">${label}<input type="number" step="any" id="setting-${key}" data-setting="${key}" value="${s[key]}"></label>`).join('')}</div><label class="form-field">状态与手动输入角度单位<select id="angle-unit"><option value="deg" ${angleUnit=='deg'?'selected':''}>度 (°)</option><option value="rad" ${angleUnit=='rad'?'selected':''}>弧度 (rad)</option></select><small>积木、工程和通信保持度，避免改变现有程序含义。</small></label><h3>工作空间 (mm)</h3><div class="settings-grid">${['workspace_min','workspace_max','tcp_mm'].map((key)=>`<label class="form-field">${key=='workspace_min'?'XYZ 下限':key=='workspace_max'?'XYZ 上限':'TCP 偏移（法兰坐标系）'}<input id="setting-${key}" value="${s[key].join(', ')}"></label>`).join('')}</div><p class="muted">真机执行须完整预演、现场确认及一次网页解锁。</p><div class="dialog-actions"><button id="settings-save" class="primary">保存并重新校验</button></div>`);if(config.station_settings_locked){
+function settingsDialog(){const s=config.settings;openDialog('设置',`<section class="connection-settings" aria-labelledby="connection-heading"><div class="connection-heading"><h3 id="connection-heading">设备连接 · ${esc(robot.name)}</h3>${nativeRoleEntry(robot.id)}<button id="connection-refresh" type="button">刷新连接配置</button></div><div id="connection-details">${connectionDetails(config.connection)}</div></section><h3>运动与工作空间</h3><p class="muted">这里保存本机参数；修改后需重新预演。 工作空间和桌面高度约束 TCP。</p><div class="settings-grid">${[['max_velocity','仿真关节速度 (°/s)'],['acceleration','仿真加速度 (°/s²)'],['tolerance','到位阈值 (°)'],['arrival_timeout','到位超时 (s)'],['table_z','桌面 Z (mm)'],['gripper_effort',currentStationUnit()==='N'?'夹爪夹持力上限 (N)':'夹爪力度上限 (N·m)'],['gripper_max','夹爪最大开度 (mm)'],['max_runtime','单次总时长上限 (s)']].map(([key,label])=>`<label class="form-field">${label}<input type="number" step="any" id="setting-${key}" data-setting="${key}" value="${s[key]}"></label>`).join('')}</div><label class="form-field">状态与手动输入角度单位<select id="angle-unit"><option value="deg" ${angleUnit=='deg'?'selected':''}>度 (°)</option><option value="rad" ${angleUnit=='rad'?'selected':''}>弧度 (rad)</option></select><small>积木、工程和通信保持度，避免改变现有程序含义。</small></label><h3>工作空间 (mm)</h3><div class="settings-grid">${['workspace_min','workspace_max','tcp_mm'].map((key)=>`<label class="form-field">${key=='workspace_min'?'XYZ 下限':key=='workspace_max'?'XYZ 上限':'TCP 偏移（法兰坐标系）'}<input id="setting-${key}" value="${s[key].join(', ')}"></label>`).join('')}</div><p class="muted">真机执行须完整预演、现场确认及一次网页解锁。</p><div class="dialog-actions"><button id="settings-save" class="primary">保存并重新校验</button></div>`);if(config.station_settings_locked){
  document.querySelectorAll<HTMLInputElement>('[data-setting],#setting-workspace_min,#setting-workspace_max,#setting-tcp_mm').forEach(el=>el.disabled=true);
  }$('#connection-refresh').onclick=()=>void refreshConnectionDetails();void refreshConnectionDetails();$('#settings-save').onclick=()=>{angleUnit=$<HTMLSelectElement>('#angle-unit').value;localStorage.setItem('piper-angle-unit',angleUnit);viewer.angleUnit=angleUnit;if(false){closeDialog();renderTab();return;}const next={...s};document.querySelectorAll<HTMLInputElement>('[data-setting]').forEach(el=>next[el.dataset.setting!]=Number(el.value));for(const key of ['workspace_min','workspace_max','tcp_mm'])next[key]=$<HTMLInputElement>('#setting-'+key).value.split(/[,，\s]+/).filter(Boolean).map(Number);next.require_simulation=true;next.confirm_every_run=true;send({type:'settings',settings:next});closeDialog();renderTab();};}
 function onboarding(){openDialog('先预演，再运行',`<div class="onboarding"><div>${icon('blocks')}<h3>拖出动作积木</h3><p>把动作连接到“程序开始”。入门档只显示常用积木。</p></div><div>${icon('box')}<h3>观察幽灵预演</h3><p>蓝色模型显示程序轨迹。完成后可拖动底部时间轴回看。</p></div><div>${icon('octagon-pause')}<h3>认识软件急停</h3><p>右上角按钮、空格或 Esc 均会锁存软件急停；不能代替实体急停。</p></div></div><div class="dialog-actions"><button id="onboarding-done" class="primary">开始使用 ${esc(robot.name)}</button></div>`);$('#dialog').dataset.onboarding='1';$('#onboarding-done').onclick=closeDialog;}
@@ -692,20 +721,51 @@ document.querySelectorAll<HTMLElement>('[data-tab]').forEach(b=>b.onclick=()=>sw
 
 document.querySelectorAll<HTMLElement>('[data-view]').forEach(b=>b.onclick=()=>viewer.view(b.dataset.view!));
 $('#examples').onclick=showExamples;$('#files').onclick=fileMenu;$('#settings').onclick=settingsDialog;
-const toggleGizmo=(mode:'combined'|'translate'|'rotate')=>{if(!teachingTarget){beginTeaching('auto',mode);return;}if(!canEditTarget())return;playback=false;viewer.setTeachingPreview(null);viewer.showGizmo(mode);};$('#gizmo-all').onclick=()=>toggleGizmo('combined');$('#gizmo').onclick=()=>toggleGizmo('translate');$('#gizmo-rotate').onclick=()=>toggleGizmo('rotate');$('#gizmo-space').onchange=()=>viewer.setGizmoSpace($<HTMLSelectElement>('#gizmo-space').value as 'world'|'local');$('#sync-real').onclick=()=>beginTeaching('real');$('#record-ghost').onclick=recordPose;
+const toggleGizmo=(mode:'combined'|'translate'|'rotate')=>{
+ if(!canEditTarget()||viewer.dragging)return;
+ if(!teachingTarget){beginTeaching('auto',mode);return;}
+ playback=false;
+ viewer.setTeachingPreview(null);
+ showTeachingGizmo(mode);
+};
+$('#gizmo-all').onclick=()=>toggleGizmo('combined');
+$('#gizmo-translate').onclick=()=>toggleGizmo('translate');
+$('#gizmo-space').onchange=()=>viewer.setGizmoSpace($<HTMLSelectElement>('#gizmo-space').value as 'world'|'local');
+$('#sync-real').onclick=()=>beginTeaching('real');
+$('#record-ghost').onclick=recordPose;
 $('#view-model-zero').onclick=()=>{
  if(!controlled()||!state||state.mode==='observe'||state.estop||viewer.dragging||['running','paused'].includes(state.run.status)||teachingPlan?.status==='rehearsing')return;
  exitPoseReference();playback=false;autoRehearse=false;targetStream.clear();viewer.setTeachingPreview(null);
  send({type:'return_zero',mode:state.mode});
 };
-$('#level').onchange=()=>{setLevel($<HTMLSelectElement>('#level').value);if($<HTMLSelectElement>('#level').value=='beginner'&&config.settings.speed>30)send({type:'settings',settings:{...config.settings,speed:30}});};
+$('#level').onchange=()=>setLevel($<HTMLSelectElement>('#level').value);
 $('#undo').onclick=()=>editor.undo();$('#redo').onclick=()=>editor.undo(true);$('#arrange').onclick=()=>editor.arrange();
 $('#json-editor').onclick=()=>{try{const p=currentProject();delete p.workspace;openDialog('键盘编辑工程 JSON',`<p class="muted">可用键盘编辑完整工程，应用后重新生成积木。仅接受受支持的白名单指令。</p><textarea id="json-content" class="json-program-editor" aria-label="工程 JSON">${esc(JSON.stringify(p,null,2))}</textarea><div class="dialog-actions"><button id="json-apply" class="primary">校验并应用到积木</button></div>`);$('#json-apply').onclick=()=>{try{const value=JSON.parse($<HTMLTextAreaElement>('#json-content').value);delete value.workspace;closeDialog();loadProject(value);}catch(e){toast('JSON 无效：'+String(e),'error');}};}catch(e){toast(String(e),'error');}};
 $('#search').onclick=()=>{openDialog('搜索积木',`<input id="search-text" placeholder="输入积木文字，如 夹爪"><div class="dialog-actions"><button id="search-go" class="primary">定位积木</button></div>`);$('#search-go').onclick=()=>{const n=editor.search($<HTMLInputElement>('#search-text').value);closeDialog();toast(n?`找到 ${n} 个匹配积木，已定位第一个。`:'工作区中没有匹配积木。');};};
 $('#project-title').onclick=()=>{openDialog('重命名工程',`<input id="name-value" value="${esc(project.name)}" maxlength="70"><div class="dialog-actions"><button id="name-save" class="primary">保存名称</button></div>`);$('#name-save').onclick=()=>{const value=$<HTMLInputElement>('#name-value').value.trim();if(value){project.name=value;$('#project-title').innerHTML=esc(value)+icon('chevron-down');saveLocal();closeDialog();refreshIcons();}};};
 $('#robot-select').onchange=()=>{const select=$<HTMLSelectElement>('#robot-select'),next=select.value;select.value=robot.id;if(next===robot.id)return;if(!controlled()||['running','paused'].includes(state?.run.status||'')||teachingPlan?.status==='rehearsing'){toast('请先停止执行或预演，再切换机械臂。');return;}saveLocal();if(dirty){toast('当前工程尚未保存，请先下载工程后再切换。','error');return;}select.disabled=true;send({type:'robot_select',robot_id:next});};
 $('#theme').onclick=()=>{const dark=document.documentElement.dataset.theme!='dark';document.documentElement.dataset.theme=dark?'dark':'light';viewer.setTheme(dark);editor.setTheme(dark);localStorage.setItem('piper-theme',dark?'dark':'light');};
-$('#speed').oninput=()=>{const value=Number($<HTMLInputElement>('#speed').value);$('#speed-value').textContent=value+'%';if(state&&['running','paused'].includes(state.run.status)){send({type:'speed_override',value:Math.min(1,value/config.settings.speed)});}else if(config)send({type:'settings',settings:{...config.settings,speed:value}});};
+let paintedSpeed='';
+function paintSpeed(){
+ const slider=$<HTMLInputElement>('#speed'),real=state?.mode==='real';
+ const value=real?(state?.active_sdk_speed??config.sdk_speed??20):(state?.speed??config.settings.speed);
+ const key=`${real}|${value}`;
+ if(key===paintedSpeed)return;
+ paintedSpeed=key;
+ slider.min=real?'1':'10';
+ slider.max=real?String(config.sdk_speed_max??50):'100';
+ slider.value=String(value);
+ paintText('#speed-label',real?'SDK 速度':'仿真速度');
+ paintText('#speed-value',slider.value+'%');
+ slider.title=real?'真机 SDK 速度档。程序中的设置速度积木可切换档位。':'仿真速度倍率';
+}
+$('#speed').oninput=()=>{
+ const value=Number($<HTMLInputElement>('#speed').value);
+ paintText('#speed-value',value+'%');
+ if(state?.mode==='real'){send({type:'sdk_speed',value});return;}
+ if(state&&['running','paused'].includes(state.run.status)){send({type:'speed_override',value:Math.min(1,value/config.settings.speed)});}
+ else if(config){send({type:'settings',settings:{...config.settings,speed:value}});}
+};
 $('#scrub').oninput=()=>{if(!preview||['running','paused'].includes(state?.run.status||'')){return;}exitPoseReference();playback=true;$('#timeline-tip').textContent='程序轨迹回放 · 仅显示';const t=Number($<HTMLInputElement>('#scrub').value)/1000*preview.duration;const frame=preview.trace.find((f:any)=>f.t>=t)||preview.trace.at(-1);if(frame){viewer.setGhost(frame.q,frame.gripper);editor.highlight(frame.block);$('#playhead').style.left=(t/preview.duration*100)+'%';$('#time-label').textContent=t.toFixed(1)+' / '+preview.duration.toFixed(1)+' s';}};
 $('#replay').onclick=()=>{if(!preview){toast('完成一次预演后即可回放。');return;}const slider=$<HTMLInputElement>('#scrub');slider.value='0';slider.dispatchEvent(new Event('input'));};
 $('#view-options').onclick=()=>{openDialog('三维辅助显示',`<div class="view-settings">${[['grid','地面网格（10 cm）',viewer.grid.visible],['axes','基座坐标轴',viewer.axes.visible],['tcp',robot.id==='midi'?'末端参考坐标轴':'TCP 坐标轴',viewer.tcpAxes.visible],['trail','末端轨迹尾迹',viewer.trailEnabled],['whole','保留整段尾迹',viewer.wholeTrail],['box','工作空间限制盒',viewer.workspaceBox?.visible],['angles','关节角浮标',viewer.jointLabels.visible]].map(([key,label,on])=>`<label class="check-row"><input data-view-setting="${key}" type="checkbox" ${on?'checked':''}>${label}</label>`).join('')}</div>`);document.querySelectorAll<HTMLInputElement>('[data-view-setting]').forEach(el=>el.onchange=()=>{const value=el.checked;switch(el.dataset.viewSetting){case 'grid':viewer.grid.visible=value;break;case 'axes':viewer.axes.visible=value;break;case 'tcp':viewer.tcpAxes.visible=value;break;case 'trail':viewer.trailEnabled=value;if(!value)viewer.clearTrail();break;case 'whole':viewer.wholeTrail=value;break;case 'box':if(viewer.workspaceBox)viewer.workspaceBox.visible=value;break;case 'angles':viewer.jointLabels.visible=value;break;case 'marks':viewer.markerGroup.visible=value;}});};
@@ -803,11 +863,11 @@ new AIProgramming({
  restore:()=>{if(!aiAvailable())throw new Error('请先停止执行。');if(aiPreviousProject){const original=aiPreviousProject;loadProject(original);aiPreviousProject=null;localStorage.removeItem(aiRecoveryKey);}},
 });
 async function init(){try{
- editor.limits=config.limits;viewer.setJointLimits(config.limits);viewer.tcp=config.settings.tcp_mm.map((v:number)=>v/1000);viewer.setWorkspace(config.settings.workspace_min,config.settings.workspace_max);
+ editor.limits=config.limits;viewer.setJointLimits(config.limits);viewer.tcp=config.settings.tcp_mm.map((v:number)=>v/1000);viewer.setWorkspace(config.settings.workspace_min,config.settings.workspace_max,config.settings.table_z);
  const theme=localStorage.getItem('piper-theme')||'light';document.documentElement.dataset.theme=theme;viewer.setTheme(theme=='dark');editor.setTheme(theme=='dark');connect();
  const fallback:Project=robot.id==='piper'?await(await api('/api/examples/01-hello.piper.json')).json():{schema:1,robot_id:robot.id,name:'Hello '+robot.name,poses:{},program:[{op:'enable'},{op:'speed',value:30},{op:'joint',joint:robot.dof,angle:robot.home_q[robot.dof-1]+5},{op:'joint',joint:robot.dof,angle:robot.home_q[robot.dof-1]}]};
  let initial=fallback;const saved=localStorage.getItem(storageKey);if(saved){try{initial=JSON.parse(saved);}catch{toast('本机工程格式损坏，已打开初始工程。','error');}}
- ready=true;loadProject(initial);maybeStartDirectTarget();viewer.angleUnit=angleUnit;performance.mark('piper-app-ready');$<HTMLInputElement>('#speed').value=String(Math.min(30,config.settings.speed));$('#speed-value').textContent=$<HTMLInputElement>('#speed').value+'%';if(!localStorage.getItem('piper-onboarded'))onboarding();
+ ready=true;loadProject(initial);maybeStartDirectTarget();viewer.angleUnit=angleUnit;performance.mark('piper-app-ready');paintSpeed();if(!localStorage.getItem('piper-onboarded'))onboarding();
 }catch(e){toast('初始化失败：'+String(e),'error');$('#connection-text').textContent='初始化失败，请查看日志';}}
 
 void init();

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PiPER · TCP 拖拽测试</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <script type="module" crossorigin src="/assets/tcp-drag-test-wcyM_GZs.js"></script>
+  <link rel="modulepreload" crossorigin href="/assets/three-Lh-XE86Q.js">
+  <link rel="modulepreload" crossorigin href="/assets/viewer-DLZymDc6.js">
+  <link rel="stylesheet" crossorigin href="/assets/tcp-drag-test-NQz698M6.css">
+</head>
+<body>
+  <header>
+    <a href="/" class="brand"><img src="/icon.svg" alt="">PiPER Blocks</a>
+    <h1>TCP 拖拽测试</h1>
+    <span class="scope">仅仿真</span>
+  </header>
+  <main>
+    <div class="scene">
+      <div id="test-stage" aria-label="PiPER 三维仿真"></div>
+      <output id="test-state" role="status" aria-live="polite">正在加载 PiPER 模型</output>
+    </div>
+    <section class="controls" aria-label="测试设置">
+      <fieldset id="test-mode" disabled>
+        <legend>手动拖动约束</legend>
+        <label><input type="radio" name="mode" value="position">仅位置</label>
+        <label><input type="radio" name="mode" value="locked" checked>锁定四元数</label>
+      </fieldset>
+      <form id="test-form">
+        <label>方向
+          <select id="test-axis" aria-label="方向">
+            <option value="0">X</option><option value="1">Y</option><option value="2">Z</option>
+          </select>
+        </label>
+        <label>位移 (mm)<input id="test-travel" type="number" value="80" min="-800" max="800" step="1" required></label>
+        <button id="test-reset" type="button" disabled><i data-lucide="rotate-ccw"></i>复位</button>
+        <button id="test-run" type="submit" disabled><i data-lucide="play"></i>运行对比</button>
+      </form>
+    </section>
+    <section class="results" aria-label="测试结果">
+      <div class="fixture"><span>初始关节角 (°)</span><code>0, 25, −45, 8, 22, 0</code></div>
+      <p id="test-live" aria-label="实时误差">位置偏差 — · 朝向偏差 —</p>
+      <div class="result-scroll">
+        <table>
+          <thead><tr><th>模式</th><th>跟随误差 P95</th><th>最长停顿</th><th>终点位置偏差</th><th>终点朝向偏差</th><th>限时到达</th></tr></thead>
+          <tbody id="test-results"><tr><td colspan="6">暂无测量</td></tr></tbody>
+        </table>
+      </div>
+      <p class="thresholds">到达阈值 0.5 mm · 锁定模式另需 ≤ 0.1° · 收敛上限 1.4 s</p>
+    </section>
+  </main>
+</body>
+</html>
