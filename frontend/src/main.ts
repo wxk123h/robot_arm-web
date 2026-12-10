@@ -458,19 +458,29 @@ function renderTab(){const panel=$('#panel');
    <div class="button-row">
     <button id="run-python" class="primary">▶ 运行</button>
     <select id="python-mode" aria-label="运行模式"><option value="sim">仿真</option><option value="real">真机</option></select>
-    <button id="copy-python" disabled>${icon('copy')} 复制</button>
+    <button id="copy-python" title="复制当前显示的代码" disabled>${icon('copy')} 复制</button>
    </div>
    <div class="button-row">
     <button id="download-python">${icon('download')} 下载 .py</button>
    </div>
+   ${sdkExport?'<label class="check-row"><input type="checkbox" id="python-full-source"> 显示完整运行代码</label>':''}
    <pre class="code-preview" id="python-code">点击刷新生成代码。</pre>
    <pre class="code-preview" id="python-output">（运行输出）</pre>`;
   const code=$('#python-code');
   const output=$('#python-output');
   const copyButton=$<HTMLButtonElement>('#copy-python');
   const downloadButton=$<HTMLButtonElement>('#download-python');
+  const fullSource=panel.querySelector<HTMLInputElement>('#python-full-source');
+  const sourceBoundary='# ==== SDK 运行支持（完整脚本所需） ====';
   let displayedSource:string|undefined;
   let exportRevision=0;
+  const showCode=()=>{
+   if(!displayedSource)return;
+   const boundary=displayedSource.indexOf(sourceBoundary);
+   code.textContent=fullSource&&!fullSource.checked&&boundary>=0
+    ?displayedSource.slice(0,boundary).trimEnd():displayedSource;
+  };
+  if(fullSource)fullSource.onchange=showCode;
   const update=async()=>{
    const revision=++exportRevision;
    displayedSource=undefined;
@@ -482,7 +492,7 @@ function renderTab(){const panel=$('#panel');
     const source=await response.text();
     if(revision!==exportRevision||!code.isConnected)return;
     displayedSource=source;
-    code.textContent=source;
+    showCode();
     copyButton.disabled=false;
     return source;
    }catch(error){
@@ -498,7 +508,7 @@ function renderTab(){const panel=$('#panel');
   $('#run-python').onclick=runPython;
   copyButton.onclick=()=>{
    if(!displayedSource)return;
-   navigator.clipboard.writeText(displayedSource).then(()=>toast('代码已复制。')).catch(()=>toast('复制失败，请下载文件。'));
+   navigator.clipboard.writeText(code.textContent||'').then(()=>toast('代码已复制。')).catch(()=>toast('复制失败，请下载文件。'));
   };
   downloadButton.onclick=async()=>{
    const source=await update();

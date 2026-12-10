@@ -264,6 +264,9 @@ class Arm:
         self.checkpoint()
         self.variables[name] = value
 
+    def save_variables(self, namespace, names):
+        self.variables.update({original: namespace[name] for original, name in names.items() if name in namespace})
+
     def change_variable(self, name, amount):
         self.set_variable(name, self.variables.get(name, 0) + amount)
 
@@ -286,12 +289,20 @@ class Arm:
         self.checkpoint()
         items.pop(self.context.list_index(items, where, index))
 
-    def repeat(self, count):
+    def repeat_count(self, count):
         self.checkpoint()
         if type(count) not in (int, float) or count != int(count) or not 0 <= count <= self.settings.max_iterations:
             raise ValueError('循环次数超出范围。')
-        for index in range(int(count)):
-            self.checkpoint()
+        return int(count)
+
+    def check_repeat_step(self, index):
+        self.checkpoint()
+        if index >= self.settings.max_iterations:
+            raise RuntimeError('循环次数超出范围。')
+
+    def repeat(self, count):
+        for index in range(self.repeat_count(count)):
+            self.check_repeat_step(index)
             yield index
 
     def inclusive_range(self, start, end, step):
@@ -311,6 +322,11 @@ class Arm:
             if not self.pure_depth:
                 self._wait(_PERIOD)
             yield i
+
+    def while_step(self, index):
+        self.check_repeat_step(index)
+        if not self.pure_depth:
+            self._wait(_PERIOD)
 
     @contextmanager
     def function_scope(self, name, parameters, args, *, pure):

@@ -1,8 +1,12 @@
 """Compile Blockly project instructions to an editable SDK script."""
 
 import ast
+import builtins
 import inspect
 import json
+import keyword
+import re
+import unicodedata
 from hashlib import sha256
 from pprint import pformat
 
@@ -36,12 +40,98 @@ MOTION_OPTIONS = {
 }
 JOINT_OPERATIONS = {'movej', 'joint', 'relative_joint', 'home', 'zero', 'rest'}
 NATIVE_JOINT_OPERATIONS = JOINT_OPERATIONS | {'enable', 'speed', 'repeat', 'wait', 'print', 'checkpoint'}
+INFIX_OPERATORS = {'+', '-', '*', '/', '%', '<', '>', '<=', '>=', '==', '!='}
+COMPARISONS = {'<', '>', '<=', '>=', '==', '!='}
+
+
+def python_name(name, used, prefix):
+    candidate = re.sub(r'\W', '_', unicodedata.normalize('NFKC', str(name)))
+    if not candidate.isidentifier() or keyword.iskeyword(candidate) or candidate.startswith('_'):
+        candidate = prefix + '_' + candidate
+    if not candidate.isidentifier():
+        candidate = prefix
+    original = candidate
+    number = 2
+    while candidate in used:
+        candidate = f'{original}_{number}'
+        number += 1
+    used.add(candidate)
+    return candidate
+
+
+def variable_names(value):
+    if isinstance(value, list):
+        for part in value:
+            yield from variable_names(part)
+    elif isinstance(value, dict):
+        if 'var' in value:
+            yield value['var']
+        if value.get('op') in ('set', 'change', 'for') or (
+                value.get('op') == 'list_set' and 'list' not in value):
+            yield value['name']
+        for part in value.values():
+            yield from variable_names(part)
+
+
+def format_pose_table(poses):
+    """Use four-space indentation and explicit delimiters for editable poses."""
+    def literal(value, depth):
+        indent = '    ' * depth
+        child_indent = indent + '    '
+        if isinstance(value, dict) and value:
+            entries = [f'{child_indent}{key!r}: {literal(item, depth + 1)},'
+                       for key, item in value.items()]
+            return '{\n' + '\n'.join(entries) + '\n' + indent + '}'
+        if isinstance(value, list) and len(indent + repr(value)) > 80:
+            entries = [f'{child_indent}{literal(item, depth + 1)},' for item in value]
+            return '[\n' + '\n'.join(entries) + '\n' + indent + ']'
+        return repr(value)
+
+    return literal(poses, 0)
+
+
+def editable_header(robot, name, poses):
+    return '\n'.join((
+        f'ROBOT_ID = {robot!r}',
+        f'PROJECT_NAME = {name!r}',
+        '',
+        '# 已保存的姿态，关节角度单位为度。',
+        'POSES = ' + format_pose_table(poses),
+    ))
 
 
 class Compiler:
-    def __init__(self, functions):
-        self.functions = {name: f'function_{i}' for i, name in enumerate(functions, 1)}
+    def __init__(self, functions, nodes=()):
+        used = set(dir(builtins)) | {'arm', 'run', 'math', 'time', 'POSES', 'ROBOT_ID',
+                                      'PROJECT_NAME', 'np', 'random'}
+        shared = set(variable_names(list(functions.values())))
+        shared.update(parameter for definition in functions.values() for parameter in definition.get('args', []))
+        # Blockly variables may contain spaces, punctuation or Python keywords.
+        self.names = {name: python_name(name, used, '变量')
+                      for name in dict.fromkeys(variable_names(nodes)) if name not in shared}
+        self.functions = {name: python_name('函数_' + name, used, '函数') for name in functions}
         self.returning = {name for name, definition in functions.items() if 'return' in definition}
+        self.loop_id = 0
+
+    def condition(self, expression):
+        code = self.expression(expression)
+        if self.contains_feedback(expression):
+            return f'arm.condition(lambda: {code})'
+        if self.is_boolean(expression):
+            return code
+        return f'arm.boolean({code})'
+
+    @staticmethod
+    def contains_feedback(value):
+        if isinstance(value, dict):
+            return 'get' in value or 'call' in value or any(
+                Compiler.contains_feedback(part) for part in value.values())
+        return isinstance(value, list) and any(Compiler.contains_feedback(part) for part in value)
+
+    @staticmethod
+    def is_boolean(value):
+        return isinstance(value, bool) or isinstance(value, dict) and (
+            value.get('calc') in COMPARISONS | {'and', 'or', 'not', 'empty'} or value.get('get') == 'at_pose')
 
     def call(self, name, args):
         if name not in self.functions:
@@ -57,6 +147,8 @@ class Compiler:
         if not isinstance(value, dict):
             return repr(value)
         if 'var' in value:
+            if value['var'] in self.names:
+                return self.names[value['var']]
             return f'arm.variable({value["var"]!r})'
         if 'pose_ref' in value:
             offset = self.expression(value.get('offset', [0, 0, 0]), depth+1)
@@ -82,16 +174,23 @@ class Compiler:
         if op in ('and', 'or'):
             if len(args) < 2:
                 raise safety.ProgramError('BOOLEAN_ARGS', '且/或需要至少两个布尔条件。')
-            return '(' + f' {op} '.join(f'arm.boolean({arg})' for arg in args) + ')'
+            return '(' + f' {op} '.join(arg if self.is_boolean(raw) else f'arm.boolean({arg})'
+                                       for raw, arg in zip(value['args'], args)) + ')'
         if op == 'not':
             if len(args) != 1:
                 raise safety.ProgramError('BOOLEAN_ARGS', '非需要一个布尔条件。')
-            return f'(not arm.boolean({args[0]}))'
+            arg = args[0] if self.is_boolean(value['args'][0]) else f'arm.boolean({args[0]})'
+            return f'(not {arg})'
+        if op in INFIX_OPERATORS and len(args) == 2:
+            return f'({args[0]} {op} {args[1]})'
+        if op == 'neg' and len(args) == 1:
+            return f'(-{args[0]})'
         return 'arm.calculate(' + ', '.join([repr(op), *args]) + ')'
 
-    def statements(self, nodes, indent=4):
+    def statements(self, nodes, indent=4, assigned=None):
         lines = []
         pad = ' ' * indent
+        assigned = set() if assigned is None else set(assigned)
         for node in nodes:
             op = node['op']
 
@@ -106,17 +205,42 @@ class Compiler:
                 args.extend(f'{key}={value(key)}' for key in MOTION_OPTIONS.get(op, ()) if key in node)
                 code = f'arm.{method}({", ".join(args)})'
             elif op in ('set', 'change'):
-                method = 'set_variable' if op == 'set' else 'change_variable'
-                code = f'arm.{method}({node["name"]!r}, {value("value", 0)})'
+                if node['name'] in self.names:
+                    name = self.names[node['name']]
+                    lines.append(pad + 'arm.checkpoint()')
+                    expression = value('value', 0)
+                    # A Blockly change on an unassigned variable starts at zero.
+                    if op == 'change' and name in assigned:
+                        code = f'{name} = {name} + {expression}'
+                    else:
+                        if op == 'change':
+                            expression = f'locals().get({name!r}, 0) + {expression}'
+                        code = f'{name} = {expression}'
+                    assigned.add(name)
+                else:
+                    method = 'set_variable' if op == 'set' else 'change_variable'
+                    code = f'arm.{method}({node["name"]!r}, {value("value", 0)})'
             elif op == 'repeat':
-                code = f'for _ in arm.repeat({value("count")}):'
+                count = value('count')
+                if type(node['count']) is int and node['count'] >= 0:
+                    code = f'for _ in range({count}):'
+                else:
+                    code = f'for _ in range(arm.repeat_count({count})):'
             elif op == 'for':
                 args = ', '.join(value(key) for key in ('start', 'end', 'step'))
-                code = f'for arm.variables[{node["name"]!r}] in arm.inclusive_range({args}):'
+                name = self.names.get(node['name'], f'arm.variables[{node["name"]!r}]')
+                code = f'for {name} in arm.inclusive_range({args}):'
             elif op == 'while':
-                code = f'for _ in arm.while_condition(lambda: {value("condition")}, until={node.get("until", False)!r}):'
+                self.loop_id += 1
+                counter = f'_while_{self.loop_id}'
+                lines.append(pad + f'{counter} = 0')
+                condition = self.condition(node['condition'])
+                if node.get('until', False):
+                    condition = f'not ({condition})'
+                code = f'while {condition}:'
             elif op == 'if':
-                code = f'if arm.condition(lambda: {value("condition")}):'
+                lines.append(pad + 'arm.checkpoint()')
+                code = f'if {self.condition(node["condition"])}:'
             elif op == 'call':
                 code = self.call(node['name'], node.get('args', []))
             elif op == 'wait_until':
@@ -124,7 +248,8 @@ class Compiler:
             elif op == 'print':
                 code = f'arm.print_value({value("value", "")})'
             elif op in ('list_set', 'list_remove'):
-                items = value('list') if 'list' in node else f'arm.variables.get({node["name"]!r})'
+                items = value('list') if 'list' in node else (
+                    self.names.get(node['name'], f'arm.variables.get({node["name"]!r})'))
                 args = [items, value('where', 'FROM_START'), value('index', 1)]
                 if op == 'list_set':
                     args += [value('mode'), value('value')]
@@ -136,14 +261,25 @@ class Compiler:
             lines.append(pad + code)
             if op in ('repeat', 'for', 'while', 'if'):
                 key = 'then' if op == 'if' else 'body'
-                lines.extend(self.statements(node.get(key, []), indent+4))
+                if op == 'repeat':
+                    lines.append(pad + '    arm.check_repeat_step(_)')
+                elif op == 'while':
+                    lines.append(pad + f'    arm.while_step({counter})')
+                    lines.append(pad + f'    {counter} += 1')
+                body_assigned = assigned | ({self.names[node['name']]} if op == 'for' and node['name'] in self.names else set())
+                lines.extend(self.statements(node.get(key, []), indent+4, body_assigned))
                 if op == 'if' and node.get('else'):
                     lines.append(pad + 'else:')
-                    lines.extend(self.statements(node['else'], indent+4))
+                    lines.extend(self.statements(node['else'], indent+4, assigned))
         return lines or [pad + 'pass']
 
     def program(self, project):
         lines = ['def run(arm):', *self.statements(project.get('program', []))]
+        if self.names:
+            # Retain the existing diagnostic variable snapshot without making users
+            # write dictionary assignments throughout the action program.
+            entries = ', '.join(f'{original!r}: {name!r}' for original, name in self.names.items())
+            lines += ['', f'    arm.save_variables(locals(), {{{entries}}})']
         for name, function in project.get('functions', {}).items():
             pure = 'return' in function
             lines += ['', '', f'def {self.functions[name]}(arm, *args):',
@@ -257,7 +393,7 @@ def implementation(robot, program):
     runtime = used_methods(runtime, 'Arm', {'__init__', *methods})
     needs_inverse = bool(methods & {'move_linear', 'move_to_pose_linear', 'shift', 'rotate', 'pose_reference'})
     # An expression returning a recorded/offset pose may also request inverse kinematics.
-    if 'move_j' in methods and methods & {'variable', 'function_value', 'calculate'}:
+    if 'move_j' in methods and methods & {'variable', 'function_value', 'calculate', 'save_variables'}:
         needs_inverse = True
     kin = class_source(kinematics.Kinematics, ('__init__', 'elbow_geometry', 'elbow_ik', '_virtual_ik'))
     kin_methods = {'fk', 'pose', 'ik'} if needs_inverse else {'fk', 'pose'}
@@ -290,7 +426,7 @@ def render_sdk_python(project):
     profile = profile_path.read_text(encoding='utf-8') if profile_path.is_file() else None
     reference = piper_x.PIPER_SOURCES[robot] if robot in piper_x.PIPER_SOURCES else (
         config.ROOT/'frontend/public'/kin.profile['urdf'].lstrip('/'))
-    program = Compiler(project.get('functions', {})).program(project)
+    program = Compiler(project.get('functions', {}), project.get('program', [])).program(project)
     native = native_joint_ops(project)
     if native:
         return render_joint_script(project, program, native, settings, kin, binding, profile, reference)
@@ -308,12 +444,12 @@ def render_sdk_python(project):
         'JOINT_LOWER': kin.lower.tolist(), 'JOINT_UPPER': kin.upper.tolist(),
         'TCP_TRANSFORM': kin.tcp.tolist(),
     }
-    heading = '#!/usr/bin/env python3\n# Edit POSES and run(). Joint angles are in degrees. TCP positions are in mm.\n'
-    editable = '\n'.join(f'{key} = {pformat(constants.pop(key), width=100, sort_dicts=False)}'
-                         for key in ('ROBOT_ID', 'PROJECT_NAME', 'POSES'))
+    heading = '#!/usr/bin/env python3\n# 修改下方姿态和动作。关节角为度，末端位置为毫米。\n'
+    editable = editable_header(constants.pop('ROBOT_ID'), constants.pop('PROJECT_NAME'),
+                               constants.pop('POSES'))
     metadata = '\n'.join(f'{key} = {pformat(value, width=100, sort_dicts=False)}'
                          for key, value in constants.items())
-    source = '\n\n'.join((heading + editable, program, '# SDK support and station settings', metadata,
+    source = '\n\n'.join((heading + editable + '\n', program, '# ==== SDK 运行支持（完整脚本所需） ====', metadata,
                           implementation(robot, program)))
     compile(source, '<sdk-export>', 'exec')
     return source
@@ -358,9 +494,9 @@ def render_joint_script(project, program, ops, settings, kin, binding, profile, 
     })
     source = '\n\n'.join((
         '#!/usr/bin/env python3\n# 编辑 POSES 和 run()。关节角度为度，运动轨迹由 SDK 和机械臂控制器执行。',
-        '\n'.join(f'{key} = {pformat(value, width=100, sort_dicts=False)}' for key, value in editable.items()),
+        editable_header(editable['ROBOT_ID'], editable['PROJECT_NAME'], editable['POSES']) + '\n',
         program,
-        '# 机型与工位参数\n' + '\n'.join(f'{key} = {pformat(value, width=100, sort_dicts=False)}'
+        '# ==== SDK 运行支持（完整脚本所需） ====\n# 机型与工位参数\n' + '\n'.join(f'{key} = {pformat(value, width=100, sort_dicts=False)}'
                                          for key, value in station.items()),
         template,
     ))

@@ -159,12 +159,15 @@ class JointArm:
             sleep(.02)
         raise TimeoutError('关节未在规定时间内到位。')
 
-    def repeat(self, count):
+    def repeat_count(self, count):
         if type(count) not in (int, float) or not 0 <= count <= MAX_ITERATIONS or count != int(count):
             raise ValueError('重复次数超出设置范围。')
-        for index in range(int(count)):
-            self.checkpoint()
-            yield index
+        return int(count)
+
+    def check_repeat_step(self, index):
+        self.checkpoint()
+        if index >= MAX_ITERATIONS:
+            raise RuntimeError('重复次数超出设置范围。')
 
     def zero(self, **options):
         self.move_j(ZERO_Q, **options)

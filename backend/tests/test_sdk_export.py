@@ -33,7 +33,7 @@ def test_literal_joint_program_only_emits_used_native_sdk_methods(tmp_path, robo
     assert len(code.splitlines()) < 360
     assert f"ROBOT_ID = '{robot}'" in code
     assert 'create_agx_arm_config(robot=ROBOT_ID' in code
-    assert 'for _ in arm.repeat(2):' in code
+    assert 'for _ in range(2):' in code
     for unused in ('UNUSED', 'class Planner', 'class Kinematics', 'def gripper(', 'def move_joint_by(',
                    'def home(', 'def move_linear(', 'from backend', 'import scipy'):
         assert unused not in code
@@ -153,6 +153,49 @@ def test_python_control_flow_and_cartesian_blocks(tmp_path, robot, pose):
     assert result.variables['result'] == 6
     assert len(result.trace) == 5
     assert not result.driver.enabled
+
+
+def test_beginner_code_uses_python_names_and_control_flow(tmp_path):
+    var = lambda name: {'var': name}
+    calc = lambda op, a, b: {'calc': op, 'args': [a, b]}
+    project = {'robot_id': 'piper', 'program': [
+        {'op': 'enable'},
+        {'op': 'set', 'name': '次数', 'value': 2},
+        {'op': 'set', 'name': '目标 角度', 'value': 3},
+        {'op': 'repeat', 'count': var('次数'), 'body': [
+            {'op': 'joint', 'joint': 1, 'angle': var('目标 角度')},
+            {'op': 'change', 'name': '目标 角度', 'value': 1}]},
+        {'op': 'if', 'condition': calc('==', var('目标 角度'), 5),
+         'then': [{'op': 'set', 'name': 'class', 'value': True}]},
+        {'op': 'while', 'condition': calc('<', var('次数'), 3),
+         'body': [{'op': 'change', 'name': '次数', 'value': 1}]},
+    ]}
+    path = script(tmp_path, project)
+    code = path.read_text(encoding='utf-8')
+    editable, support = code.split('# ==== SDK 运行支持（完整脚本所需） ====', 1)
+    assert '次数 = 2' in editable
+    assert '目标_角度 = 3' in editable
+    assert 'if (目标_角度 == 5):' in editable
+    assert 'while (次数 < 3):' in editable
+    assert 'for _ in range(arm.repeat_count(次数)):' in editable
+    assert 'arm.set_variable' not in editable
+    assert 'class Arm:' in support
+    module = runpy.run_path(str(path))
+    result = module['_preview'](module['Settings'](**module['SETTINGS']))
+    assert result.variables == {'次数': 3, '目标 角度': 5, 'class': True}
+    assert result.driver.q[0] == pytest.approx(4)
+
+
+def test_export_pose_table_has_explicit_brackets_and_indentation(tmp_path):
+    angles = [0.00077416510219629, 14.460927373338537, -28.819594282398043,
+              -0.0031098698343275215, 14.358584052495626, 0.0029453142143891064]
+    project = {'robot_id': 'piper', 'poses': {'姿态 1': {'q': angles, 'gripper': 35}},
+               'program': [{'op': 'enable'}, {'op': 'movej', 'pose': '姿态 1'}]}
+    path = script(tmp_path, project)
+    source = path.read_text(encoding='utf-8')
+    assert "POSES = {\n    '姿态 1': [\n        " in source
+    assert '\n    ],\n}\n\n\ndef run(arm):\n' in source
+    assert runpy.run_path(str(path))['POSES']['姿态 1'] == angles
 
 
 def test_default_confirmation_precedes_profile_and_can(tmp_path, monkeypatch):
