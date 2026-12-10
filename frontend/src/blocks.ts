@@ -5,6 +5,7 @@ import type {EffortUnit} from './types';
 import {conditionChoices,compilePredicate,identifyPredicate,syncConditionMenus,setConditionPoseNames,configureConditionJoints} from './conditions';
 import * as Zh from 'blockly/msg/zh-hans';
 import type {Instruction,Project} from './types';
+import {BlockSelection} from './block-selection';
 B.setLocale(Zh as unknown as Record<string,string>);
 Object.assign(B.Msg,{
  CONTROLS_WHILEUNTIL_OPERATOR_WHILE:'当条件成立时重复',
@@ -138,6 +139,7 @@ function statements(b:B.Block|null):Instruction[]{
 
 export class Editor{
  workspace:B.WorkspaceSvg;level='beginner';onChange=()=>{};themes!:{light:B.Theme;dark:B.Theme};
+ private selection:BlockSelection;
  setTheme(dark:boolean){this.workspace.setTheme(this.themes[dark?'dark':'light']);}
  minimap:HTMLCanvasElement;limits:number[][]=[];
  constructor(element:HTMLElement,names:()=>string[]){
@@ -149,6 +151,7 @@ export class Editor{
    dark:B.Theme.defineTheme('piper-dark',{name:'piper-dark',base:B.Themes.Classic,blockStyles,componentStyles:{workspaceBackgroundColour:'#141518',toolboxBackgroundColour:'#17181b',toolboxForegroundColour:'#d7d9dc',flyoutBackgroundColour:'#1d1f23',flyoutForegroundColour:'#d7d9dc',flyoutOpacity:1,scrollbarColour:'#41444a',insertionMarkerColour:'#4c82ff',insertionMarkerOpacity:.45},fontStyle})};
   const theme=this.themes[document.documentElement.dataset.theme=='dark'?'dark':'light'];
   this.workspace=B.inject(element,{toolbox:toolbox(this.level),theme,renderer:'zelos',media:'/blockly-media/',grid:{spacing:24,length:2,colour:'#d6dce7',snap:true},zoom:{controls:true,wheel:true,startScale:.82,maxScale:1.5,minScale:.35},trashcan:true,move:{scrollbars:true,drag:true,wheel:true},sounds:false});
+  this.selection=new BlockSelection(this.workspace,element);
   const dynamicSlots = (item:B.utils.toolbox.FlyoutItemInfo) => {
    if (!('type' in item) || !item.type) return item;
    const names:string[] = item.type === 'variables_set' ? ['VALUE'] :
@@ -196,6 +199,7 @@ export class Editor{
   return {...project,program:statements(starts[0]),functions,workspace:B.serialization.workspaces.save(this.workspace)};
  }
  load(project:Project){
+  this.selection.clear();
   B.Events.disable();this.workspace.clear();functionDefinitions=project.functions||{};
   try{
    if(project.workspace)B.serialization.workspaces.load(migrateLiteralInputs(project.workspace),this.workspace);
