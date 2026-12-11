@@ -63,10 +63,14 @@ Object.assign(B.Msg,{
  PROCEDURES_MUTATORARG_TOOLTIP:'给传入函数的值起一个名字，例如“角度”。调用时会出现同名输入口。',
 });
 let poseNames:()=>string[]=()=>[];
-let gripperUnit='N·m',gripperMin=3,gripperMax=65,robotKey='piper';
+let gripperUnit='N·m',gripperMin=3,gripperMax=65,gripperDefaultEffort=1,gripperMaxEffort=3,robotKey='piper';
 let jointCount=6,initialQ=[0,30,-30,0,0,0];
 const jointNumbers=()=>Array.from({length:jointCount},(_,i)=>i+1);
-export function configureBlocksRobot(count:number,q:number[],widthLimits:[number,number]=[3,65],robotId='piper',unit?:EffortUnit){jointCount=count;robotKey=robotId;[gripperMin,gripperMax]=widthLimits;gripperUnit=unit||(['nero','piper_x'].includes(robotId)?'N':'N·m');initialQ=q.slice();configureConditionJoints(count);}
+export function configureBlocksRobot(count:number,q:number[],widthLimits:[number,number]=[3,65],robotId='piper',unit?:EffortUnit,effortLimits:[number,number]=[1,3]){
+ jointCount=count;robotKey=robotId;[gripperMin,gripperMax]=widthLimits;
+ [gripperDefaultEffort,gripperMaxEffort]=effortLimits;
+ gripperUnit=unit||(['nero','piper_x'].includes(robotId)?'N':'N·m');initialQ=q.slice();configureConditionJoints(count);
+}
 let functionDefinitions:Record<string,any>={};
 const colours={base:'#596170',joint:'#355FBA',cart:'#087786',gripper:'#916310',sensor:'#6B4BB7',logic:'#52617D',loop:'#377249',math:'#526370',variable:'#914563'};
 const num=(name:string)=>({type:'input_value',name,check:'Number'});
@@ -113,10 +117,6 @@ function recordingNames(nodes:Instruction[]):string[]{
  return nodes.flatMap(node=>node.op==='record'?[node.name]:
   ['body','then','else'].flatMap(key=>Array.isArray(node[key])?recordingNames(node[key]):[]));
 }
-B.Extensions.register('p_gripper_unit',function(this:B.Block){
- this.appendDummyInput().appendField(gripperUnit,'EFFORT_UNIT');this.setInputsInline(true);
- this.setTooltip(()=>this.type==='p_open'?`张开到 ${gripperMax} mm`:`闭合到 ${gripperMin} mm`);
-});
 B.defineBlocksWithJsonArray([
  definition('p_start','程序开始',[],colours.base,{previousStatement:undefined,hat:'cap',deletable:false}),
  definition('p_enable','使能机械臂',[],colours.base),definition('p_home','回到起始位',[],colours.base),definition('p_zero','关节归零',[],colours.base),definition('p_rest','回到参考休息位',[],colours.base),
@@ -128,7 +128,6 @@ B.defineBlocksWithJsonArray([
  definition('p_direction','末端向 %1 移动 %2 mm',[dropdown('DIR',[['上','z+'],['下','z-'],['前','x+'],['后','x-'],['左','y+'],['右','y-']]),num('DIST')],colours.cart),
  definition('p_rotate','末端绕 %1 系 %2 旋转 %3 °',[dropdown('FRAME',[['基座','base'],['工具','tool']]),dropdown('AXIS',[['X','x'],['Y','y'],['Z','z']]),num('ANGLE')],colours.cart),
  definition('p_grasp_check','方块核验 %1',[dropdown('KIND',[['双指夹住','held'],['夹持离桌 25 mm','lifted'],['释放到目标区','placed']])],colours.gripper,{tooltip:'在桌面抓放接触实验中检验这个时刻的物体状态。'}),
- definition('p_open','夹爪张开 力度 0.3',[],colours.gripper,{extensions:['p_gripper_unit']}),definition('p_close','夹爪闭合 力度 %1',[dropdown('FORCE',[['低 0.2','0.2'],['中 0.35','0.35'],['高 0.5','0.5']])],colours.gripper,{extensions:['p_gripper_unit']}),
 
  definition('p_record','记录当前姿态为 %1',[{type:'field_input',name:'NAME',text:'新姿态'}],colours.sensor,
   {tooltip:'接在主程序中。执行到这里时，把当时的关节角和夹爪开度保存到姿态库。后续可按这个名字使用姿态。'}),
@@ -138,6 +137,15 @@ B.defineBlocksWithJsonArray([
   tooltip:'从选中的列表读取一个值。下标 0 是第一个，可以把取出的值接到关节角度输入框'},
 
 ]);
+for(const [type,action] of [['p_open','张开'],['p_close','闭合']]){
+ B.Blocks[type]={init:function(this:B.Block){
+  const defaultEffort=type==='p_close'&&robotKey!=='piper'?Math.min(.2,gripperMaxEffort):gripperDefaultEffort;
+  this.appendDummyInput().appendField('夹爪'+action).appendField(gripperUnit==='N'?'夹持力':'扭矩')
+   .appendField(new B.FieldNumber(defaultEffort,0,gripperMaxEffort),'FORCE').appendField(gripperUnit,'EFFORT_UNIT');
+  this.setPreviousStatement(true);this.setNextStatement(true);this.setColour(colours.gripper);
+  this.setTooltip(()=>`${action}到 ${type==='p_open'?gripperMax:gripperMin} mm，最大力度 ${gripperMaxEffort} ${gripperUnit}`);
+ }};
+}
 B.Blocks.p_gripper={init:function(this:B.Block){this.appendValueInput('WIDTH').setCheck('Number').appendField('夹爪开到');this.appendValueInput('EFFORT').setCheck('Number').appendField('mm 力度');this.appendDummyInput().appendField(gripperUnit,'EFFORT_UNIT');this.setPreviousStatement(true);this.setNextStatement(true);this.setColour(colours.gripper);this.setInputsInline(true);this.setTooltip(()=>`目标开度 ${gripperMin}～${gripperMax} mm`);}};
 B.Blocks.p_movej={init:function(this:B.Block){for(const n of jointNumbers())this.appendValueInput('Q'+n).setCheck('Number').appendField(n===1?'所有关节 J1':'J'+n);this.setPreviousStatement(true);this.setNextStatement(true);this.setColour(colours.joint);this.setInputsInline(false);}};
 B.Blocks.p_sensor={init:function(this:B.Block){
@@ -220,7 +228,7 @@ const toolbox=(level:string):any=>({kind:'categoryToolbox',contents:[
  {kind:'category',name:'基础',colour:colours.base,contents:[block('p_enable'),block('p_home'),block('p_zero'),block('p_speed',{VALUE:shadow(30)}),block('p_wait',{SECONDS:shadow(1)}),block('p_wait_until',{TIMEOUT:shadow(10)}),block('controls_if'),...(level!='beginner'?[block('p_print',{VALUE:{shadow:{type:'text',fields:{TEXT:'完成'}}}})]:[]),...(level=='advanced'?[block('p_disable')]:[])]},
  {kind:'category',name:'关节',colour:colours.joint,contents:[block('p_pose'),block('p_joint',{ANGLE:shadow(30)}),block('p_relative',{ANGLE:shadow(10)}),...(level!='beginner'?[block('p_movej',Object.fromEntries(initialQ.map((v,i)=>['Q'+(i+1),shadow(v)])))]:[])]},
  {kind:'category',name:'末端',colour:colours.cart,contents:[block('p_direction',{DIST:shadow(10)}),...(level!='beginner'?[block('p_linear_pose'),block('p_offset_pose',{X:shadow(0),Y:shadow(0),Z:shadow(10)}),block('p_xyz',{X:shadow(250),Y:shadow(0),Z:shadow(300)})]:[]),...(level=='advanced'?[block('p_shift',{X:shadow(10),Y:shadow(0),Z:shadow(0)}),block('p_rotate',{ANGLE:shadow(5)}),block('p_pose6')]:[])]},
- {kind:'category',name:'夹爪',colour:colours.gripper,contents:[block('p_open'),block('p_close'),...(robotKey==='midi'?[]:[block('p_grasp_check')]),...(level!='beginner'?[block('p_gripper',{WIDTH:shadow(Math.min(35,gripperMax)),EFFORT:shadow(.3)})]:[])]},
+ {kind:'category',name:'夹爪',colour:colours.gripper,contents:[block('p_open'),block('p_close'),...(robotKey==='midi'?[]:[block('p_grasp_check')]),...(level!='beginner'?[block('p_gripper',{WIDTH:shadow(Math.min(35,gripperMax)),EFFORT:shadow(gripperDefaultEffort)})]:[])]},
  ...(level!='beginner'?[{kind:'category',name:'感知',colour:colours.sensor,contents:[
   label('读取数值 · 插入打印或算式'),block('p_sensor'),
   label('记录姿态 · 在动作积木中选择'),block('p_record'),
@@ -306,7 +314,7 @@ function statements(b:B.Block|null):Instruction[]{
    case 'p_rotate':a={...a,op:'rotate',frame:f('FRAME'),axis:f('AXIS'),angle:v('ANGLE')};break;
    case 'p_rotate_quat':a={...a,op:'rotate',frame:f('FRAME'),quat:quaternionFields.map(v)};break;
    case 'p_grasp_check':a={...a,op:'grasp_check',kind:f('KIND')};break;
-   case 'p_open':a={...a,op:'gripper',width:gripperMax,effort:.3};break;case 'p_close':a={...a,op:'gripper',width:gripperMin,effort:+f('FORCE')};break;case 'p_gripper':a={...a,op:'gripper',width:v('WIDTH'),effort:v('EFFORT')};break;
+   case 'p_open':case 'p_close':a={...a,op:'gripper',width:b.type==='p_open'?gripperMax:gripperMin,effort:+f('FORCE')};break;case 'p_gripper':a={...a,op:'gripper',width:v('WIDTH'),effort:v('EFFORT')};break;
    case 'p_record':a={...a,op:'record',name:f('NAME')};break;
    case 'variables_set':case 'p_save_list':a={...a,op:'set',name:variableName(b),value:v('VALUE')};break;case 'math_change':a={...a,op:'change',name:variableName(b),value:v('DELTA')};break;
    case 'lists_getIndex':a={...a,op:'list_remove',list:v('VALUE'),where:storedListWhere(f('WHERE')),index:b.getInput('AT')?.connection?v('AT'):1};break;
@@ -526,7 +534,7 @@ export class Editor{
      }
      break;
     case 'grasp_check':b=create('p_grasp_check',{KIND:a.kind});break;
-    case 'gripper':b=create('p_gripper');input('WIDTH',a.width);input('EFFORT',a.effort??.3);break;
+    case 'gripper':b=create('p_gripper');input('WIDTH',a.width);input('EFFORT',a.effort??gripperDefaultEffort);break;
     case 'record':b=create('p_record',{NAME:a.name});break;
     case 'set':case 'change':{const variable=this.workspace.getVariable(a.name)||this.workspace.createVariable(a.name);b=create(a.op==='change'?'math_change':Array.isArray(a.value)?'p_save_list':'variables_set',{VAR:variable.getId()});input(a.op==='set'?'VALUE':'DELTA',a.value);break;}
     case 'repeat':b=create('controls_repeat_ext');input('TIMES',a.count);break;
@@ -560,6 +568,12 @@ export class Editor{
      const value=Number(width.getFieldValue('NUM'));
      if(value<gripperMin||value>gripperMax)warning=`夹爪开度 ${gripperMin}～${gripperMax} mm`;
     }
+   }
+   if(['p_gripper','p_open','p_close'].includes(block.type)){
+    const effort=block.type==='p_gripper'?block.getInputTargetBlock('EFFORT'):null;
+    const value=block.type!=='p_gripper'?Number(block.getFieldValue('FORCE')):
+     effort?.type==='math_number'?Number(effort.getFieldValue('NUM')):NaN;
+    if(value<0||value>gripperMaxEffort)warning=[warning,`夹爪力度 0～${gripperMaxEffort} ${gripperUnit}`].filter(Boolean).join('\n');
    }
    if(this.limits.length&&['p_joint','p_movej'].includes(block.type)){
     const single=block.type==='p_joint';

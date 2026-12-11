@@ -1,6 +1,6 @@
 import type {JointTrajectoryState} from './joint-trajectories';
 
-export type RobotProfile={id:string;name:string;dof:number;urdf:string;joint_names:string[];link_names:string[];flange_link:string;gripper_max:number;gripper_joints:{name:string;multiplier:number}[];initial_q:number[];home_q:number[];zero_q:number[];tcp_mm:number[];tcp_rpy_deg?:number[];elbow_link?:string};
+export type RobotProfile={id:string;name:string;dof:number;urdf:string;joint_names:string[];link_names:string[];flange_link:string;gripper_max:number;gripper_effort_max?:number;gripper_joints:{name:string;multiplier:number}[];initial_q:number[];home_q:number[];zero_q:number[];tcp_mm:number[];tcp_rpy_deg?:number[];elbow_link?:string};
 export type Instruction={op:string;id?:string;[key:string]:any};
 export type Pose={q:number[];gripper:number;thumbnail?:string};
 export type EffortUnit='N'|'N·m';

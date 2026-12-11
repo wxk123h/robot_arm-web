@@ -108,10 +108,9 @@ class PiperXDriver:
         self.can_name, self.allow_motion, self.profile = can_name, allow_motion, profile or {}
         self.robot_id = self.profile.get('robot_id', 'piper_x')
         self.gripper_effort_unit = 'N·m' if self.robot_id == 'piper' else 'N'
-        self.manual_gripper_effort_limit = 3.0 if self.robot_id == 'piper' else None
-        self.manual_gripper_effort_default = 1.0 if self.robot_id == 'piper' else None
         kin=Kinematics(robot_id=self.robot_id)
         self._gripper_width_limits=kin.profile.get('gripper_command_limits',(0,kin.profile['gripper_max']))
+        self._gripper_effort_limit=kin.profile.get('gripper_effort_max',1.)
         self._lower,self._upper=software_joint_limits(kin.lower,kin.upper)
         self._clock = clock
         self.lock = threading.RLock()
@@ -369,10 +368,10 @@ class PiperXDriver:
             self._write_joint_target(self.check_joint_target(q))
             self.active=self.commanded_joints=True;self.keepalive()
 
-    def _grip(self,width,effort,*,effort_limit=1.0):
+    def _grip(self,width,effort):
         width,effort=finite([width,effort],2)
         lower,upper=self._gripper_width_limits
-        if not lower<=width<=upper or not 0<=effort<=effort_limit:
+        if not lower<=width<=upper or not 0<=effort<=self._gripper_effort_limit:
             raise ProgramError('GRIPPER_LIMIT','夹爪目标超出本平台的开度或力度范围。')
         self._write_gripper_target(width,effort)
         self.last_gripper_effort=float(effort)
@@ -387,7 +386,7 @@ class PiperXDriver:
         with self.lock:
             self._guard(False)
             self.commanded_joints=False
-            self._grip(width,effort,effort_limit=self.manual_gripper_effort_limit or 1.0)
+            self._grip(width,effort)
 
     def hold(self):
         with self.lock:

@@ -141,11 +141,20 @@ try{
    report.checks.push('mouse drag updates the jaw before release, preserves effort and reports the latest measured width');
    report.checks.push('the arm stays opaque at its current pose and TCP throughout the jaw drag');
    if(variant==='mock'){
+     await page.locator('#level').selectOption('standard');
+     const jaw=page.locator('.blocklyToolboxCategory').filter({has:page.getByText('夹爪',{exact:true})});
+     await jaw.click();
+     const flyout=page.locator('.blocklyFlyout');
+     await flyout.getByText('夹爪张开',{exact:true}).waitFor({state:'visible'});
+     assert.equal(await flyout.getByText('1',{exact:true}).count(),3);
+     await jaw.click();
+
      const custom={type:'p_gripper',inputs:{WIDTH:{shadow:{type:'math_number',fields:{NUM:70}}},
-       EFFORT:{shadow:{type:'math_number',fields:{NUM:.3}}}}};
+       EFFORT:{shadow:{type:'math_number',fields:{NUM:1.25}}}}};
      const close={type:'p_close',fields:{FORCE:'0.2'},next:{block:custom}};
-     const open={type:'p_open',next:{block:close}};
-     const start={type:'p_start',x:30,y:30,next:{block:open}};
+     const open={type:'p_open',fields:{FORCE:3},next:{block:close}};
+     const legacyOpen={type:'p_open',next:{block:open}};
+     const start={type:'p_start',x:30,y:30,next:{block:legacyOpen}};
      const project={schema:1,robot_id:'piper',name:'夹爪边界回归',poses:{},program:[],
        workspace:{blocks:{languageVersion:0,blocks:[start]}}};
      await page.locator('#import-file').setInputFiles({
@@ -154,8 +163,9 @@ try{
      await page.locator('.piper-invalid').waitFor({state:'visible'});
      await page.locator('#json-editor').click();
      const compiled=JSON.parse(await page.locator('#json-content').inputValue());
-     assert.deepEqual(compiled.program.filter(node=>node.op==='gripper').map(node=>node.width),[65,3,70]);
+     assert.deepEqual(compiled.program.filter(node=>node.op==='gripper').map(node=>[node.width,node.effort]),[[65,.3],[65,3],[3,.2],[70,1.25]]);
      report.checks.push('Blockly opens to 65 mm, closes to 3 mm and flags an out-of-range literal');
+     report.checks.push('all three gripper blocks default to 1 and keep existing project efforts');
    }
  }
  assert.deepEqual(report.errors,[]);report.pass=true;

@@ -187,7 +187,7 @@ class Arm:
         self.checkpoint(enabled=True)
         if not self.driver.read_state().enabled:
             raise RuntimeError('夹爪运动前需要使能。')
-        width, effort = self.safety.gripper(width, self.settings.gripper_effort if effort is None else effort)
+        width, effort = self.safety.gripper(width, self.safety.gripper_effort_default() if effort is None else effort)
         self.driver.send_gripper(float(width), float(effort))
         if self.preview:
             self.driver.gripper = float(width)

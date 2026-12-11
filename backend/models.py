@@ -6,7 +6,8 @@ from .safety import ProgramError
 PIPER_ZERO_Q = [0.003805, 1.782505, -4.333019, -0.024381, 7.546917, 0.024378]
 
 PROFILES={
-    'piper':{'id':'piper','name':'PiPER','dof':6,'gripper_max':70,'gripper_command_limits':[3,65],'urdf':'/urdf/piper/piper.urdf',
+    'piper':{'id':'piper','name':'PiPER','dof':6,'gripper_max':70,'gripper_command_limits':[3,65],
+             'gripper_effort_max':3.,'urdf':'/urdf/piper/piper.urdf',
              'joint_names':[f'joint{i}' for i in range(1,7)],'link_names':[f'link{i}' for i in range(1,7)],
              'flange_link':'link6','gripper_joints':[{'name':'joint7','multiplier':.0005},{'name':'joint8','multiplier':-.0005}],
              'initial_q':[0]*6,'home_q':[0,2,-2,0,0,0],'rest_q':[0,30,-30,0,0,0],'zero_q':PIPER_ZERO_Q,

@@ -352,8 +352,13 @@ def preflight(project,planner,settings,start,cancelled=None,elapsed_start=0,*,gr
                 state.q=qs[-1].tolist();bounds[0]=np.minimum(bounds[0],path.min(axis=0));bounds[1]=np.maximum(bounds[1],path.max(axis=0))
             elif op=='gripper':
                 if not enabled:raise ProgramError('MISSING_ENABLE','夹爪运动前需要使能积木。')
-                planner.safety.gripper(action['width'],action.get('effort',settings.gripper_effort));state.gripper=action['width'];duration=.8
-                if grasp_class:extra={'width':state.gripper,'effort_fraction':action.get('effort',settings.gripper_effort)/settings.gripper_effort}
+                effort=action.get('effort',planner.safety.gripper_effort_default())
+                planner.safety.gripper(action['width'],effort);state.gripper=action['width'];duration=.8
+                if grasp_class:
+                    limit=planner.safety.gripper_effort_limit()
+                    # The PiPER classroom contacts were calibrated at the original 0.5 N·m reference.
+                    reference=min(.5,limit) if planner.kin.robot_id=='piper' else limit
+                    extra={'width':state.gripper,'effort_fraction':min(1.,effort/reference)}
             elif op=='grasp_check':
                 extra={'kind':action['kind']}
             elif op=='wait':

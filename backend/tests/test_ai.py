@@ -96,7 +96,7 @@ def test_explicit_defaults_preserve_blockly_import_semantics():
                      {'op':'rotate','axis':'z','angle':2},{'op':'if','condition':False,'then':[]},
                      {'op':'wait_until','condition':True}]}
     p,_=build_project(data,{},rt.profile,rt.settings,True)
-    assert p['program'][0]['effort']==rt.settings.gripper_effort
+    assert p['program'][0]['effort']==rt.safety.gripper_effort_default()==1
     assert p['program'][1]['frame']==p['program'][2]['frame']=='base'
     assert p['program'][3]['else']==[]
     assert p['program'][4]['timeout']==10

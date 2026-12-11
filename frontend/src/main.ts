@@ -22,9 +22,13 @@ const gripperWidthLimits=(cfg:{gripper_width_limits?:[number,number];settings:{g
  const [min,max]=robot.id==='piper'?[3,65]:[0,robot.gripper_max];
  return cfg.gripper_width_limits??[min,Math.min(cfg.settings.gripper_max,max)];
 };
+const gripperEffortLimits=(settings:{gripper_effort:number;gripper_effort_default?:number|null}):[number,number]=>{
+ const max=Math.min(settings.gripper_effort,robot.gripper_effort_max??1);
+ return [Math.min(settings.gripper_effort_default??.3,max),max];
+};
 const jointNumbers=()=>Array.from({length:robot.dof},(_,i)=>i+1);
 let activeProjectUnit=stationUnit(robot.id,runtimeConfig.gripper_command_unit);
-configureBlocksRobot(robot.dof,robot.home_q,gripperWidthLimits(runtimeConfig),robot.id,activeProjectUnit);
+configureBlocksRobot(robot.dof,robot.home_q,gripperWidthLimits(runtimeConfig),robot.id,activeProjectUnit,gripperEffortLimits(runtimeConfig.settings));
 configurePoseLibraryRobot(robot.id,robot.dof);
 const $=<T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s)!;
 const paintText=(selector:string,value:string)=>{const node=$(selector);if(node.textContent!==value)node.textContent=value;};
@@ -399,7 +403,7 @@ function connect(){
  case 'error':toast(m.msg,'error');addLog({t:Date.now()/1000,msg:m.msg,level:'error'});if(m.block)editor.error(m.block,m.msg);if(m.code=='IK_UNREACHABLE'){viewer.ikResult(false);if(m.target)viewer.showFailure(m.segment_start||state?.ee.slice(0,3)||m.target,m.target);}realPending=false;break;
  case 'log':addLog(m);break;
  case 'estop':showEstop(m.active);if(m.active){targetStream.clear();viewer.setInteractionPermission(false);}updateTeachingUI(true);break;
- case 'settings':config.settings=m.settings;config.gripper_width_limits=m.gripper_width_limits;configureBlocksRobot(robot.dof,robot.home_q,gripperWidthLimits(config),robot.id,activeProjectUnit);editor.validateNumbers();toast('设置已保存，之前的预演记录已失效。');viewer.tcp=m.settings.tcp_mm.map((x:number)=>x/1000);viewer.setWorkspace(m.settings.workspace_min,m.settings.workspace_max,m.settings.table_z);if(tab==='state')renderTab();break;
+ case 'settings':config.settings=m.settings;config.gripper_width_limits=m.gripper_width_limits;configureBlocksRobot(robot.dof,robot.home_q,gripperWidthLimits(config),robot.id,activeProjectUnit,gripperEffortLimits(m.settings));editor.setLevel(editor.level);editor.validateNumbers();toast('设置已保存，之前的预演记录已失效。');viewer.tcp=m.settings.tcp_mm.map((x:number)=>x/1000);viewer.setWorkspace(m.settings.workspace_min,m.settings.workspace_max,m.settings.table_z);if(tab==='state')renderTab();break;
  case 'pose_recorded':project.poses[m.name]=m.pose;viewer.poses(project.poses);void poseLibrary.ensure(m.name);saveLocal();if(tab=='poses')renderTab();break;
  case 'ik_result':viewer.ikResult(m.ok);if(m.ok)viewer.clearFailure();break;
  case 'tcp_drag_result':viewer.receiveRealDrag(m.drag_id,m.reached,!!m.error);if(m.error)toast(m.error,'error');break;

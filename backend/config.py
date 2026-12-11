@@ -24,7 +24,8 @@ class Settings(BaseModel):
     workspace_max: list[float] = Field(default_factory=lambda: [800,800,920], min_length=3,max_length=3)
     table_z: float = Field(-100, ge=-500, le=600)  # TCP only, not collision checking
     gripper_max: float = Field(70, ge=1, le=100)
-    gripper_effort: float = Field(0.5, ge=0.05, le=1)  # N m, SDK *1000
+    gripper_effort: float = Field(0.5, ge=0.05, le=3)
+    gripper_effort_default: float | None = Field(None, ge=0, le=3)
     require_simulation: bool = True
     confirm_every_run: bool = True
     max_runtime: float = Field(600, ge=5, le=1800)
@@ -54,6 +55,10 @@ def _model_settings(robot_id, data):
         raise ValueError('工位设置需要是 JSON 对象。')
     profile = robot_profile(robot_id)
     values = {'tcp_mm': profile['tcp_mm'], 'gripper_max': profile['gripper_max'], **data}
+    if robot_id == 'piper' and 'gripper_effort_default' not in data:
+        if values.get('gripper_effort', .5) == .5:
+            values['gripper_effort'] = profile['gripper_effort_max']
+        values['gripper_effort_default'] = 1.
     keys = ('workspace_min', 'workspace_max')
     legacy = tuple(data.get(key) for key in keys) == LEGACY_WORKSPACES[robot_id]
     if legacy or any(key not in data for key in keys):

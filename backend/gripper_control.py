@@ -67,26 +67,10 @@ class GripperControl:
             raise ProgramError('GRIPPER_FEEDBACK','夹爪反馈缺失、超过 100 ms 或报告故障。')
         return state
 
-    def direct_effort_limit(self,mode):
-        hardware = self.rt.hardware
-        if mode == 'real' and hardware and hardware.allow_motion:
-            limit = getattr(hardware, 'manual_gripper_effort_limit', None)
-            if limit is not None:
-                return limit
-        return self.rt.settings.gripper_effort
-
-    def direct_effort_default(self,mode):
-        hardware = self.rt.hardware
-        if mode == 'real' and hardware and hardware.allow_motion:
-            default = getattr(hardware, 'manual_gripper_effort_default', None)
-            if default is not None:
-                return default
-        return self.rt.settings.gripper_effort
-
-    def _target(self,msg,*,effort_limit=None):
+    def _target(self,msg):
         if any(isinstance(msg.get(key),bool) for key in ('width','effort')):
             raise ProgramError('GRIPPER_LIMIT','开度和力度需要填写有限数值。')
-        width,effort=self.rt.safety.gripper(msg.get('width'),msg.get('effort'),effort_limit=effort_limit)
+        width,effort=self.rt.safety.gripper(msg.get('width'),msg.get('effort'))
         return float(width),float(effort)
 
     async def move(self,client,msg):
@@ -94,7 +78,7 @@ class GripperControl:
         mode=msg.get('mode')
         live=self.live_target if rt.busy and rt.run.get('direct_gripper') and rt.run['status']=='running' else None
         self._source(client,mode,retarget=live is not None)
-        width,effort=self._target(msg,effort_limit=self.direct_effort_limit(mode))
+        width,effort=self._target(msg)
         if mode=='real':
             protocol=rt.protocol_info() or {}
             if protocol.get('protocol')=='V3':

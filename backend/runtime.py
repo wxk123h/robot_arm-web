@@ -110,8 +110,8 @@ class Runtime:
             'active_sdk_speed':getattr(self.hardware,'joint_speed',self.sdk_speed),
             'motion_allowed':bool(self.hardware and self.hardware.allow_motion),'ghost_target':self.ghost_target,
             'protocol_info':self.protocol_info(),'gripper_command_unit':station_effort_unit(self),'direct_gripper_available':True,
-            'direct_gripper_effort_max':self.grip_control.direct_effort_limit(self.mode),
-            'direct_gripper_effort_default':self.grip_control.direct_effort_default(self.mode),
+            'direct_gripper_effort_max':self.safety.gripper_effort_limit(),
+            'direct_gripper_effort_default':self.safety.gripper_effort_default(),
             'comparison':compare_state(self,sim,real),'gripper_setpoint':self.gripper_setpoint,'gripper_action':self.grip_control.last,
             'motion_unlocked':self.motion_lock.unlocked(self.owner,self.robot_id),'joint_trajectory':self.joint_trajectories.state(),**self.interaction.state()}
     async def start_services(self):
@@ -735,7 +735,7 @@ class Runtime:
                         ctx.speed=float(action['value'])
                         if sdk_driver:sdk_driver.joint_speed=sdk_speed_percent(action['value'])
                     elif op=='gripper':
-                        width,effort=self.safety.gripper(action['width'],action.get('effort',self.settings.gripper_effort))
+                        width,effort=self.safety.gripper(action['width'],action.get('effort',self.safety.gripper_effort_default()))
                         self.driver.send_gripper(float(width),float(effort));self.gripper_setpoint=float(width);await self.delay(.8,ctx)
                     elif op=='wait':await self.delay(action['seconds'],ctx)
                     elif op=='wait_until':await self.delay(action.get('timeout',10),ctx,action['condition'])

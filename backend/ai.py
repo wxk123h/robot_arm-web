@@ -242,7 +242,9 @@ class ProgramValidator:
                         raise ai_error('AI 旋转轴无效。', 'AI_PROGRAM')
                     self.expression(node['angle'],'number')
             elif op=='gripper':
-                node.setdefault('effort',self.settings.gripper_effort)
+                maximum=min(self.settings.gripper_effort,self.profile.get('gripper_effort_max',1.))
+                default=self.settings.gripper_effort_default
+                node.setdefault('effort',maximum if default is None else min(default,maximum))
                 self.expression(node['width'],'number')
                 self.expression(node['effort'],'number')
             elif op=='print':
@@ -565,6 +567,8 @@ class AIService:
             unit=project_effort_unit(project,profile['id'])
         context={'robot':{key:profile[key] for key in ('id','name','dof')},
                  'gripper_force_unit':unit.replace('·','*'),
+                 'gripper_default_effort':planner.safety.gripper_effort_default(),
+                 'gripper_max_effort':planner.safety.gripper_effort_limit(),
                  'gripper_width_limits_mm':planner.safety.gripper_width_limits(),
                  'request':prompt.strip()}
         if include_current:

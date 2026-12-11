@@ -143,6 +143,9 @@ export function migrateLiteralInputs(state:any) {
 
   function visit(block:any) {
     if (!block) return;
+    if(block.type==='p_open'&&block.fields?.FORCE===undefined){
+      block.fields={...block.fields,FORCE:.3};
+    }
     if(block.type==='p_move_value'){
       const source=block.inputs?.POSE;
       const pose=source?.block??source?.shadow;

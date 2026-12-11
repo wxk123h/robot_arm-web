@@ -73,9 +73,15 @@ class Safety:
         value=finite([width],1)[0]
         if not 0<=value<=self.kin.profile['gripper_max']:
             raise ProgramError('GRIPPER_LIMIT','夹爪反馈超出模型的开度范围。')
-    def gripper(self,w,effort,*,effort_limit=None):
+    def gripper_effort_limit(self):
+        return min(self.settings.gripper_effort,self.kin.profile.get('gripper_effort_max',1.))
+    def gripper_effort_default(self):
+        default=self.settings.gripper_effort_default
+        limit=self.gripper_effort_limit()
+        return limit if default is None else min(default,limit)
+    def gripper(self,w,effort):
         a=finite([w,effort],2)
-        limit = self.settings.gripper_effort if effort_limit is None else effort_limit
+        limit=self.gripper_effort_limit()
         low,high=self.gripper_width_limits()
         if not low<=a[0]<=high:
             raise ProgramError('GRIPPER_LIMIT',f'夹爪目标开度需在 {low:g}～{high:g} mm 范围内。')

@@ -2,7 +2,7 @@ import type {RobotProfile,State,EffortUnit,ProtocolInfo} from './types';
 import {fresh,gripperReading,protocolSummary,renderProtocol} from './station-status';
 
 type Context={
-  state:()=>State|undefined; robot:()=>RobotProfile; settings:()=>{gripper_effort:number}; widthLimits:()=>[number,number];
+  state:()=>State|undefined; robot:()=>RobotProfile; settings:()=>{gripper_effort:number;gripper_effort_default?:number|null}; widthLimits:()=>[number,number];
   controlled:()=>boolean; hardwareConfigured:()=>boolean; commandUnit:()=>EffortUnit; protocol:()=>ProtocolInfo|null; send:(message:Record<string,unknown>)=>void; notify:(message:string,level?:string)=>void;
 };
 const format=(v:unknown,digits=1)=>typeof v==='number'&&Number.isFinite(v)?v.toFixed(digits):'—';
@@ -24,7 +24,7 @@ export class FeedbackPanel{
   const robot=this.ctx.robot(),state=this.ctx.state(),settings=this.ctx.settings();
   const [minWidth,maxWidth]=this.ctx.widthLimits();
   const maxEffort=state?.direct_gripper_effort_max??settings.gripper_effort;
-  const defaultEffort=state?.direct_gripper_effort_default??settings.gripper_effort;
+  const defaultEffort=state?.direct_gripper_effort_default??settings.gripper_effort_default??settings.gripper_effort;
   if(this.robotId!==robot.id){this.robotId=robot.id;this.width=null;this.effort=null;}
   const unit=this.ctx.commandUnit();
   if(this.lastUnit!==unit){this.effort=null;this.lastUnit=unit;}
@@ -81,9 +81,9 @@ export class FeedbackPanel{
   const unit=this.ctx.commandUnit(),protocol=this.ctx.protocol();
   const previous=this.lastUnit;this.lastUnit=unit;
   const power=this.root.querySelector<HTMLInputElement>('#jaw-effort')!;
-  const settingsEffort=this.ctx.settings().gripper_effort;
-  const defaultEffort=state.direct_gripper_effort_default??settingsEffort;
-  const maxEffort=String(state.direct_gripper_effort_max??settingsEffort);
+  const settings=this.ctx.settings();
+  const defaultEffort=state.direct_gripper_effort_default??settings.gripper_effort_default??settings.gripper_effort;
+  const maxEffort=String(state.direct_gripper_effort_max??settings.gripper_effort);
   if(previous!==unit||power.max!==maxEffort){
    this.cancelPending();
    power.max=maxEffort;

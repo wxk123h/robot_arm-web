@@ -96,19 +96,14 @@ async def test_direct_gripper_rejects_stale_feedback_and_invalid_effort(monkeypa
     await rt.shutdown()
 
 
-async def test_piper_manual_torque_limit_only_in_real_mode():
-    from backend.drivers.piper_x import PiperXDriver
-
-    rt, arm = rig('real', 'piper')
-    adapter = PiperXDriver(profile={'robot_id': 'piper'})
-    arm.manual_gripper_effort_limit = adapter.manual_gripper_effort_limit
-    arm.manual_gripper_effort_default = adapter.manual_gripper_effort_default
+@pytest.mark.parametrize('mode',['sim','real'])
+async def test_piper_manual_and_program_torque_share_limits(mode):
+    rt, arm = rig(mode, 'piper')
     try:
-        default = rt.settings.gripper_effort
-        assert default == .5 and rt.state()['direct_gripper_effort_max'] == 3
+        assert rt.state()['direct_gripper_effort_max'] == 3
         assert rt.state()['direct_gripper_effort_default'] == 1
         assert rt.safety.gripper_width_limits() == (3, 65)
-        cmd = {'type': 'gripper_move', 'mode': 'real', 'width': 35}
+        cmd = {'type': 'gripper_move', 'mode': mode, 'width': 35}
         with pytest.raises(ProgramError, match='力度'):
             await rt.command('operator', {**cmd, 'effort': 3.01})
         for width in (2.99, 65.01):
@@ -120,18 +115,12 @@ async def test_piper_manual_torque_limit_only_in_real_mode():
             rt.safety.gripper_feedback(width)
             with pytest.raises(ProgramError, match='3～65 mm'):
                 rt.safety.gripper(width, .3)
-        with pytest.raises(ProgramError, match='力度'):
-            await preview(rt, 35, 3)
+        assert rt.safety.gripper(35, 3)[1] == 3
+        await preview(rt, 35, 3)
         await rt.command('operator', {**cmd, 'effort': 3})
         await asyncio.wait_for(rt.task, 1)
         assert rt.run['status'] == 'completed'
         assert rt.state()['gripper_action']['effort'] == 3 and arm.enables == 0
-
-        rt.mode = 'sim'
-        assert rt.state()['direct_gripper_effort_max'] == default
-        assert rt.state()['direct_gripper_effort_default'] == default
-        with pytest.raises(ProgramError, match='力度'):
-            await rt.command('operator', {**cmd, 'mode': 'sim', 'effort': 3})
     finally:
         await rt.shutdown()
 
@@ -139,7 +128,6 @@ async def test_piper_manual_torque_limit_only_in_real_mode():
 async def test_opening_timeout_holds_measured_position_without_an_error_notice(monkeypatch):
     rt, arm = rig('real', 'piper')
     rt.settings.arrival_timeout = 1
-    arm.manual_gripper_effort_limit = 3.0
     goal = rt.safety.gripper_width_limits()[1]
     arm.gripper = arm.gripper_target = goal - 5
     arm.gripper_enabled = True
