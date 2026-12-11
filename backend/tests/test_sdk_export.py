@@ -290,6 +290,30 @@ def test_short_script_accepts_integral_float_repeat_count(tmp_path, capsys):
     assert capsys.readouterr().out.count('目标角度') == 2
 
 
+def test_cartesian_quaternion_and_tool_direction_preview(tmp_path):
+    from scipy.spatial.transform import Rotation
+
+    runtime=Runtime()
+    q=[0,52,-60,8,30,12]
+    start=runtime.kin.fk(q)
+    position=(start[:3,3]*1000).tolist()
+    quat=Rotation.from_matrix(start[:3,:3]).as_quat().tolist()
+    project={'robot_id':'piper','program':[
+        {'op':'enable'},{'op':'movej','q':q},
+        {'op':'movel','xyz':[position[0]+2,*position[1:]],'quat':quat},
+        {'op':'movel','xyz':position,'tool_z':start[:3,2].tolist()},
+        {'op':'rotate','frame':'tool','quat':Rotation.from_rotvec([0,0,.2],degrees=True).as_quat().tolist()},
+    ]}
+    path=script(tmp_path,project)
+    code=path.read_text(encoding='utf-8').split('# ==== SDK 运行支持',1)[0]
+    assert 'quat=' in code and 'tool_z=' in code and 'arm.rotate_quaternion(' in code and 'rpy=' not in code
+    module=runpy.run_path(str(path))
+    arm=module['_preview'](module['Settings'](**module['SETTINGS']))
+    end=runtime.kin.fk(arm.driver.q)
+    assert (end[:3,3]*1000).tolist()==pytest.approx(position,abs=.15)
+    assert end[:3,2].tolist()==pytest.approx(start[:3,2].tolist(),abs=.002)
+
+
 def test_default_confirmation_precedes_profile_and_can(tmp_path, monkeypatch):
     module = runpy.run_path(str(script(tmp_path, {'robot_id': 'piper', 'program': []})))
     namespace = module['main'].__globals__

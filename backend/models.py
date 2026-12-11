@@ -2,11 +2,14 @@
 import copy
 from .safety import ProgramError
 
+# Preserve the PiPER TCP zero position and set its orientation to Ry(90 deg).
+PIPER_ZERO_Q = [0.003805, 1.782505, -4.333019, -0.024381, 7.546917, 0.024378]
+
 PROFILES={
     'piper':{'id':'piper','name':'PiPER','dof':6,'gripper_max':70,'urdf':'/urdf/piper/piper.urdf',
              'joint_names':[f'joint{i}' for i in range(1,7)],'link_names':[f'link{i}' for i in range(1,7)],
              'flange_link':'link6','gripper_joints':[{'name':'joint7','multiplier':.0005},{'name':'joint8','multiplier':-.0005}],
-             'initial_q':[0]*6,'home_q':[0,2,-2,0,0,0],'rest_q':[0,30,-30,0,0,0],'zero_q':[0]*6,
+             'initial_q':[0]*6,'home_q':[0,2,-2,0,0,0],'rest_q':[0,30,-30,0,0,0],'zero_q':PIPER_ZERO_Q,
              'gripper_visual':True,'tcp_mm':[0,0,135.8],'tcp_rpy_deg':[0,0,0],'elbow_link':None},
     'piper_x':{'id':'piper_x','name':'PiPER X','dof':6,'gripper_max':100,'urdf':'/urdf/piper_x/piper_x.urdf',
                'joint_names':[f'joint{i}' for i in range(1,7)],'link_names':[f'link{i}' for i in range(1,7)],

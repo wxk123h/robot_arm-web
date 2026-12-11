@@ -20,6 +20,7 @@ from pathlib import Path
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from scipy.interpolate import PchipInterpolator
 from scipy.spatial.transform import Rotation as R, Slerp
 
 # SDK_EXPORT_RUNTIME
@@ -175,6 +176,10 @@ class Arm:
     def rotate(self, axis, angle, **options):
         """把末端绕指定轴旋转 angle 度。"""
         self._move('rotate', axis=axis, angle=angle, **options)
+
+    def rotate_quaternion(self, quat, **options):
+        """用 [x, y, z, w] 四元数表示末端的相对旋转。"""
+        self._move('rotate', quat=quat, **options)
 
     def gripper(self, width, effort=None):
         """设置夹爪开度 width，单位是毫米。"""

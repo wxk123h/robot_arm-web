@@ -44,6 +44,7 @@ export class Viewer{
  private solidForMaterial=new WeakMap<T.Material,T.MeshStandardMaterial>();
  private armMaterials=new WeakMap<T.Mesh,{solid:T.MeshStandardMaterial;reference:T.MeshBasicMaterial}>();
  private running=false;private renderFrame=0;private renderedState:RenderedState|null=null;
+ private simulationPaused=false;
  private inputSerial=0;private inputSeq=0;private inputAt=0;private inputKind:string|null=null;private solutionReceivedAt=0;private gestureStartSerial=0;
  private gestureStartedAt=0;private predictedPose=false;
  onPositionCommit=(_q:number[],_errorMm:number,_errorDeg?:number)=>{};
@@ -247,6 +248,7 @@ export class Viewer{
  setState(state:any){
   const running=['running','paused'].includes(state.run.status),executionChanged=this.running!==running;this.running=running;
   const modeChanged=this.mode!==state.mode;this.mode=state.mode;this.simQ=state.sim.q.slice();this.simGrip=state.sim.gripper;
+  this.simulationPaused=state.mode==='sim'&&state.run.status==='paused';
   if(this.realDrag){
    if(this.mode!=='real'||running||state.estop||!state.motion_allowed)this.finishRealDrag();
    else if(!state.real?.connected||state.real.error||!fresh(state.real.feedback_age_ms)){
@@ -781,7 +783,8 @@ export class Viewer{
   }
   const displayGrip=this.previewQ?this.previewGrip??this.targetGrip:this.playbackQ?this.playbackGrip??this.targetGrip:this.targetGrip;
   const blend=(from:number,to:number,k:number)=>Math.abs(from-to)<.00001?to:T.MathUtils.lerp(from,to,k);
-  this.q=this.q.map((q,i)=>blend(q,displayQ[i],alpha));this.realQ=this.targetReal.slice();this.grip=blend(this.grip,displayGrip,alpha);
+  this.q=this.simulationPaused?this.simQ.slice():this.q.map((q,i)=>blend(q,displayQ[i],alpha));
+  this.realQ=this.targetReal.slice();this.grip=this.simulationPaused?this.simGrip:blend(this.grip,displayGrip,alpha);
   this.referenceQ=this.referenceQ.map((q,i)=>blend(q,this.simQ[i],referenceAlpha));this.referenceGrip=blend(this.referenceGrip,this.simGrip,referenceAlpha);
   if(this.ghost){this.apply(this.ghost,this.poseReference?.q||this.q,this.poseReference?.gripper??this.grip);if(this.real?.visible)this.apply(this.real,this.realQ,this.realGrip);if(this.reference?.visible)this.apply(this.reference,this.referenceQ,this.referenceGrip);
    const arm=this.poseReference?this.ghost:this.mode==='real'&&this.real?.visible?this.real:this.running&&this.reference?.visible?this.reference:!this.teachingActive&&this.mode=='observe'&&this.real?.visible?this.real:this.ghost;

@@ -103,7 +103,8 @@ class Runtime:
     def state(self):
         sim=self.sim.read_state();real=self.hardware.read_state() if self.hardware else None
         display=real if self.mode in ('real','observe') and real else sim
-        return {'type':'state','t':time.time(),'robot_id':self.robot_id,'mode':self.mode,'q':display.q,'gripper':display.gripper,'ee':self.kin.pose(display.q),
+        pose,quat=self.kin.pose(display.q,include_quat=True)
+        return {'type':'state','t':time.time(),'robot_id':self.robot_id,'mode':self.mode,'q':display.q,'gripper':display.gripper,'ee':pose,'ee_quat':quat,
             'enabled':display.enabled,'err':display.error,'sim':sim.dict(),'real':real.dict() if real else None,'owner':self.owner,'run':self.run,
             'estop':self.estop,'speed':self.settings.speed*self.speed_override,'sdk_speed':self.sdk_speed,
             'active_sdk_speed':getattr(self.hardware,'joint_speed',self.sdk_speed),
@@ -204,6 +205,7 @@ class Runtime:
         self.interaction.invalidate(reason)
         try:self.driver.hold()
         except Exception as e:await self.log(f'保持位置命令失败：{e}。请使用实体急停。','error')
+        self.sim.set_paused(False)
         task=self.task
         if task and task is not asyncio.current_task() and not task.done():
             task.cancel();await asyncio.gather(task,return_exceptions=True)
@@ -588,15 +590,27 @@ class Runtime:
             if has_condition and ctx.condition(condition):return
             if end>=seconds:break
             tick=min(CONDITION_POLL_SECONDS,seconds-end)
-            await asyncio.sleep(tick/self.time_scale)
             end=seconds if seconds-end<=CONDITION_POLL_SECONDS else round(end+tick,12)
             if self.time_scale!=1 and isinstance(self.driver,MockDriver):self.driver.advance(tick)
             if ctx:ctx.elapsed=round(ctx.elapsed+tick,12);self.run['elapsed']=ctx.elapsed
+            await asyncio.sleep(tick/self.time_scale)
         if has_condition:raise ProgramError('WAIT_TIMEOUT','等待条件未满足，已停止。请检查传感数值和条件。')
     async def move(self,qs,ctx,*,sim_zero=False):
         pos=0.;driver=self.driver;self.in_motion=True
+        tolerance=1e-5 if sim_zero else self.settings.tolerance
+        final_q=qs[-1]
+        outside=np.flatnonzero(np.max(np.abs(qs-final_q),axis=1)>tolerance)
+        tail_start=int(outside[-1])+1 if outside.size else 0
         while pos<len(qs)-1:
             await self.checkpoint()
+            s=driver.read_state()
+            if s.error:raise ProgramError('DRIVER_ERROR',s.error)
+            if not s.enabled:raise ProgramError('NOT_ENABLED','机械臂未使能或使能反馈已丢失。')
+            feedback=self.safety.feedback(s.q)
+            # Only trim the final part of the path when the feedback is already at the goal.
+            if pos>=tail_start and not self.soft_stop and np.max(np.abs(feedback-final_q))<=tolerance:
+                driver.hold()
+                break
             # Speed override is rate-limited; never exceeds the validated trajectory speed.
             goal=0 if self.soft_pause or self.soft_stop else self.speed_override
             rate=self.settings.acceleration*.3/self.settings.max_velocity*.02
@@ -607,28 +621,28 @@ class Runtime:
                 self.pause_requested=True;self.soft_pause=False;await self.checkpoint();continue
             pos=min(len(qs)-1,pos+self.actual_override);i=int(pos);f=pos-i
             target=qs[i]*(1-f)+qs[min(i+1,len(qs)-1)]*f
-            s=driver.read_state()
-            if s.error:raise ProgramError('DRIVER_ERROR',s.error)
-            if not s.enabled:raise ProgramError('NOT_ENABLED','机械臂未使能或使能反馈已丢失。')
             if sim_zero and driver is self.sim:
                 self.safety.feedback(target)
             else:
                 self.safety.path_sample(target,qs[0])
-            self.safety.feedback(s.q)
             self.safety.tracking(target,s.q)
             driver.send_joints(target)
             self.command_q=target.tolist()
             if self.time_scale!=1 and isinstance(driver,MockDriver):driver.advance(.02)
-            await asyncio.sleep(.02/self.time_scale);ctx.elapsed=round(ctx.elapsed+.02,12);self.run['elapsed']=ctx.elapsed
+            ctx.elapsed=round(ctx.elapsed+.02,12);self.run['elapsed']=ctx.elapsed
+            await asyncio.sleep(.02/self.time_scale)
         self.in_motion=False
         if self.soft_stop:await self.hard_stop('程序已到达段末并停止');raise asyncio.CancelledError()
         if self.soft_pause:self.pause_requested=True;self.soft_pause=False;driver.hold();await self.checkpoint()
+        await self.checkpoint()
         deadline=time.monotonic()+self.settings.arrival_timeout/self.time_scale
-        tolerance=1e-5 if sim_zero else self.settings.tolerance
-        while np.max(np.abs(np.array(driver.read_state().q)-qs[-1]))>tolerance:
+        while np.max(np.abs(np.array(driver.read_state().q)-final_q))>tolerance:
+            paused_at=time.monotonic() if self.pause_requested else None
             await self.checkpoint()
+            if paused_at is not None:deadline+=time.monotonic()-paused_at
             if time.monotonic()>deadline:raise ProgramError('ARRIVAL_TIMEOUT','未在规定时间内到位。可能受阻或跟随不足，请检查机械臂。')
             if self.time_scale!=1 and isinstance(driver,MockDriver):driver.advance(.02)
+            ctx.elapsed=round(ctx.elapsed+.02,12);self.run['elapsed']=ctx.elapsed
             await asyncio.sleep(.02/self.time_scale)
         if sim_zero and driver is self.sim:
             self.sim.q[:]=qs[-1]
@@ -637,7 +651,7 @@ class Runtime:
         driver=self.hardware
         self.in_motion=True
         try:
-            for target in qs[1:]:
+            for index,target in enumerate(qs[1:],1):
                 sent_speed=None
                 deadline=None
                 while True:
@@ -657,7 +671,7 @@ class Runtime:
                         raise ProgramError('NOT_ENABLED','机械臂未使能或使能反馈已丢失。')
                     measured=self.safety.feedback(state.q)
                     error=np.max(np.abs(measured-target))
-                    if error<=1e-7 or (sent_speed is not None and error<=self.settings.tolerance):
+                    if error<=1e-7 or ((index==len(qs)-1 or sent_speed is not None) and error<=self.settings.tolerance):
                         break
                     if sent_speed!=driver.joint_speed:
                         self.planner.check_joint_path(measured,target)
@@ -822,7 +836,12 @@ class Runtime:
                     await self.hard_stop(reason)
                     return
                 self.motion_lock.clear()
-                if self.in_motion:self.soft_pause=True
+                if self.mode=='sim' and self.busy:
+                    self.sim.set_paused(True)
+                    self.pause_requested=True
+                    self.run['status']='paused'
+                    await self.emit({'type':'run',**self.run})
+                elif self.in_motion:self.soft_pause=True
                 else:self.pause_requested=True;self.driver.hold();self.run['status']='paused'
             elif typ in ('resume','step'):
                 if self.estop:raise ProgramError('ESTOP_ACTIVE','先解除急停。')
@@ -832,6 +851,7 @@ class Runtime:
                         raise ProgramError('NO_RUN','请等待真机程序进入暂停状态。')
                     self._check_contact(client);self.hardware._guard(False)
                     self.motion_lock.consume(client,self.robot_id,msg.get('unlock_code'))
+                if self.mode=='sim':self.sim.set_paused(False)
                 self.single_step=typ=='step';self.pause_requested=False
             else:
                 if msg.get('confirmed') is not True:raise ProgramError('CONFIRM_REQUIRED','请确认现场已安全。')

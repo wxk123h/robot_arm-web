@@ -4,7 +4,6 @@ import importlib
 import httpx
 import pytest
 from backend.runtime import Runtime
-from backend.export_runner import render_python
 
 PROJECT={'schema':1,'robot_id':'piper','name':'AI request','poses':{},'program':[]}
 GENERATED={'schema':1,'robot_id':'piper','name':'AI result','poses':{},
@@ -46,7 +45,9 @@ async def test_ai_http_uses_current_control_window_and_never_creates_motion(fixt
         assert (await client.post('/api/ai/models',headers=headers,json={})).json()=={'models':[{'id':'fixture'}]}
         result=(await client.post('/api/ai/generate',headers=headers,json={'prompt':'J1','project':PROJECT})).json()
         assert result['project']==GENERATED
-        assert result['python']==render_python(GENERATED)
+        assert result['python_filename']=='piper_sdk.py'
+        assert 'arm.move_joint(1, 5)' in result['python']
+        assert 'from backend' not in result['python']
         compile(result['python'],'preview.py','exec')
         assert not rt.sim.enabled and rt.sim.commands==0 and not rt.receipts and rt.mode=='sim'
         wrong={**PROJECT,'robot_id':'nero'}

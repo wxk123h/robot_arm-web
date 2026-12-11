@@ -31,8 +31,13 @@ try {
   await page.locator('#view-model-zero').click();await waitRun('running');
   await page.waitForFunction(()=>{const q=window.__piperQA.getState().sim.q;return q[0]>0.01&&q[0]<8;});
   await waitRun('completed');
-  await page.waitForFunction(()=>window.__piperQA.getState().sim.q.every(v=>v===0)&&window.__piperQA.getRenderedState().ghost.q.every(v=>Math.abs(v)<.02));
+  await page.waitForFunction(goal=>window.__piperQA.getState().sim.q.every((v,i)=>Math.abs(v-goal[i])<1e-8)&&window.__piperQA.getRenderedState().ghost.q.every((v,i)=>Math.abs(v-goal[i])<.02),profile.zero_q);
   const end=await page.evaluate(()=>window.__piperQA.getState().sim);
+  if(model==='piper'){
+   await page.waitForFunction(()=>document.querySelector('#ee-quat-1')?.textContent==='0.7071'
+    &&document.querySelector('#ee-quat-3')?.textContent==='0.7071');
+   assert.equal(await page.locator('#ee-4').textContent(),'90.0');
+  }
   assert.equal(end.gripper,initial.gripper);
   assert.equal(await page.evaluate(()=>window.__piperQA.getPoseReference()),null);
   result.cases.push({model,start_deg:initial.q,end_deg:end.q,gripper_mm:end.gripper});

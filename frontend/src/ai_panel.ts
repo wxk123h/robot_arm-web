@@ -1,7 +1,7 @@
 import type {Project} from './types';
 
 type AIConfig={base_url:string;model:string;reasoning_effort:string;has_key:boolean;masked_key?:string};
-type AIResult={project:Project;summary:string;python:string;preview:{duration:number;ranges?:number[][];warnings?:string[]}};
+type AIResult={intent?:unknown;project:Project;summary:string;python:string;python_filename?:string;preview:{duration:number;ranges?:number[][];warnings?:string[]}};
 type Draft={result:AIResult;fingerprint:string;context:string};
 type Options={
  request:(path:string,data?:unknown,signal?:AbortSignal)=>Promise<any>;
@@ -17,6 +17,8 @@ type Options={
 
 const $=<T extends HTMLElement=HTMLElement>(selector:string)=>document.querySelector<T>(selector)!;
 const escapeHTML=(value:unknown)=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
+const AI_MODELS=['gpt-6-luna','gpt-6.2-sol'];
+const AI_EFFORTS=['low','medium','high','xhigh','max'];
 
 /** Derivative images and Blockly view positions do not change the generation context. */
 export function aiProjectFingerprint(project:Project):string{
@@ -35,7 +37,7 @@ export class AIProgramming {
  private prompt='';
  private draft:Draft|null=null;
 
- private includeCurrent=true;
+ private includeCurrent=false;
 
  constructor(private options:Options){
   const picker=$<HTMLSelectElement>('#ai-menu');
@@ -98,11 +100,10 @@ export class AIProgramming {
     <p class="panel-caption">支持 OpenAI 兼容接口。密钥由本机服务保存，生成时会发送所选机型、运动参数与需求。</p>
     <label class="form-field">API 地址<input id="ai-base-url" type="url" maxlength="512" autocomplete="off" placeholder="https://服务地址/v1"></label>
     <label class="form-field">API 密钥<input id="ai-key" type="password" autocomplete="new-password" spellcheck="false" placeholder="输入 API 密钥"></label>
-    <label class="form-field">模型<input id="ai-model" list="ai-model-list" maxlength="200" autocomplete="off" placeholder="读取模型后选择，也可手工填写"></label>
-    <datalist id="ai-model-list"></datalist>
-    <label class="form-field" id="ai-effort-field">Luna 推理强度<select id="ai-effort">${['none','minimal','low','medium','high','xhigh','max'].map(level=>'<option value="'+level+'">'+level+'</option>').join('')}</select></label>
+    <label class="form-field">模型<select id="ai-model">${AI_MODELS.map(model=>'<option>'+model+'</option>').join('')}</select></label>
+    <label class="form-field">推理强度<select id="ai-effort">${AI_EFFORTS.map(level=>'<option>'+level+'</option>').join('')}</select></label>
     <div id="ai-status" class="ai-status" role="status">正在读取配置…</div>
-    <div class="ai-settings-actions"><button id="ai-models" type="button">测试并读取模型</button><button id="ai-delete-key" type="button">删除密钥</button><button id="ai-save" type="button" class="primary">保存配置</button></div>
+    <div class="ai-settings-actions"><button id="ai-models" type="button">测试模型连接</button><button id="ai-delete-key" type="button">删除密钥</button><button id="ai-save" type="button" class="primary">保存配置</button></div>
    </section>`);
   const busy=(value:boolean)=>document.querySelectorAll<HTMLInputElement|HTMLButtonElement>('.ai-settings-actions button,.ai-panel input,.ai-panel select').forEach(input=>input.disabled=value);
   $<HTMLSelectElement>('#ai-effort').value='max';
@@ -116,19 +117,16 @@ export class AIProgramming {
    if(epoch!==this.epoch)return;
    this.config=config;
    $<HTMLInputElement>('#ai-base-url').value=config.base_url||'https://newapi.it-sys.mammotion.com/v1';
-   $<HTMLInputElement>('#ai-model').value=config.model||'';
+   $<HTMLSelectElement>('#ai-model').value=AI_MODELS.includes(config.model)?config.model:AI_MODELS[0];
    $<HTMLSelectElement>('#ai-effort').value=config.reasoning_effort||'max';
-   const model=$<HTMLInputElement>('#ai-model');
-   const updateEffort=()=>$('#ai-effort-field').classList.toggle('hidden',!this.isLuna(model.value));
-   model.oninput=updateEffort;updateEffort();
    this.paintKey();
-   $('#ai-status').textContent=config.has_key?'密钥已保存，可读取模型或保存修改。':'填写接口和密钥后读取模型。';
+   $('#ai-status').textContent=config.has_key?'密钥已保存。':'请填写接口和密钥。';
   }catch(error){if(epoch===this.epoch)this.error(error);}
   finally{if(epoch===this.epoch)busy(false);}
   if(epoch!==this.epoch)return;
   const save=async()=>{
    const key=$<HTMLInputElement>('#ai-key');
-   const payload={base_url:$<HTMLInputElement>('#ai-base-url').value.trim(),model:$<HTMLInputElement>('#ai-model').value.trim(),reasoning_effort:$<HTMLSelectElement>('#ai-effort').value,...(key.value?{api_key:key.value}:{})};
+   const payload={base_url:$<HTMLInputElement>('#ai-base-url').value.trim(),model:$<HTMLSelectElement>('#ai-model').value,reasoning_effort:$<HTMLSelectElement>('#ai-effort').value,...(key.value?{api_key:key.value}:{})};
    const config=await this.request('/api/ai/config',payload);
    if(epoch!==this.epoch)return false;
    key.value='';this.config=config;this.paintKey();return true;
@@ -148,12 +146,10 @@ export class AIProgramming {
    const result=await this.request('/api/ai/models',{});
    if(epoch!==this.epoch)return;
    const models=(Array.isArray(result)?result:result.models||[]) as {id:string}[];
-   $('#ai-model-list').innerHTML=models.map(model=>`<option value="${escapeHTML(model.id)}"></option>`).join('');
-   if(!$<HTMLInputElement>('#ai-model').value&&models.length){
-    const model=$<HTMLInputElement>('#ai-model');model.value=models.find(m=>this.isLuna(m.id))?.id||models[0].id;
-    model.dispatchEvent(new Event('input'));
-   }
-   $('#ai-status').textContent=models.length?`连接成功，已读取 ${models.length} 个模型。选择模型后点“保存配置”。`:'连接成功，接口未返回模型列表，可手动填写。';
+   const model=$<HTMLSelectElement>('#ai-model').value;
+   $('#ai-status').textContent=models.some(entry=>entry.id===model)
+    ?`连接成功，服务列出了 ${model}。`
+    :`连接成功，服务的模型列表里没有 ${model}。`;
   });
   $('#ai-delete-key').onclick=()=>void operate(async()=>{
    if(!this.config)return;
@@ -163,8 +159,6 @@ export class AIProgramming {
    $('#ai-status').textContent='保存的密钥已删除。';
   });
  }
-
- private isLuna(model:string){return model.trim().split('/').at(-1)?.toLowerCase()==='gpt-6-luna';}
 
  private paintKey(){
   const key=$<HTMLInputElement>('#ai-key');
@@ -177,7 +171,7 @@ export class AIProgramming {
   const epoch=this.open('自然语言生成积木',`
    <section class="ai-panel">
     <div class="ai-model-row"><span id="ai-active-model">正在读取模型…</span></div>
-    <label class="form-field">描述动作<textarea id="ai-prompt" rows="5" maxlength="4000" placeholder="例如：让 J1 转到 20 度，等待 1 秒，再转回 0 度，重复两次。"></textarea></label>
+    <label class="form-field">描述动作（笛卡尔坐标默认 cm）<textarea id="ai-prompt" rows="5" maxlength="4000" placeholder="例如：让 J1 转到 20 度，等待 1 秒，再转回 0 度，重复两次。"></textarea></label>
     <label class="check-row"><input id="ai-reference" type="checkbox" checked>参考当前程序与姿态库</label>
     <p class="panel-caption">勾选后会把当前积木指令和姿态数据发给所配置的 API。生成结果先校验，确认应用后再仿真。</p>
     <div id="ai-status" class="ai-status" role="status"></div>
@@ -195,7 +189,7 @@ export class AIProgramming {
    const config=await this.request('/api/ai/config');
    if(epoch!==this.epoch)return;
    this.config=config;
-   $('#ai-active-model').textContent=config.model?'模型 · '+config.model+(this.isLuna(config.model)?' · 推理强度 '+(config.reasoning_effort||'max'):''):'尚未选择模型';
+   $('#ai-active-model').textContent=config.model?'模型 · '+config.model+(AI_MODELS.includes(config.model)?' · 推理强度 '+config.reasoning_effort:''):'尚未选择模型';
    $<HTMLButtonElement>('#ai-generate').disabled=!config.has_key||!config.model;
    if(!config.has_key||!config.model)$('#ai-status').textContent='请先在 API 设置中保存密钥和模型。';
   }catch(error){if(epoch===this.epoch)this.error(error);}
@@ -240,21 +234,28 @@ export class AIProgramming {
     <p id="ai-summary"></p>
     <p class="ai-validation">程序校验通过 · 预计 ${Number(preview.duration).toFixed(2)} 秒 · ${result.project.program.length} 条顶层指令</p>
     ${(preview.warnings||[]).length?'<ul class="ai-warnings">'+preview.warnings!.map(w=>'<li>'+escapeHTML(w)+'</li>').join('')+'</ul>':''}
-    <div class="ai-result-tabs" role="tablist" aria-label="生成代码"><button id="ai-show-blocks" type="button" role="tab" aria-selected="true">积木指令</button><button id="ai-show-python" type="button" role="tab" aria-selected="false">Python</button></div>
+    <div class="ai-result-tabs" role="tablist" aria-label="生成代码">${result.intent?'<button id="ai-show-intent" type="button" role="tab">动作意图</button>':''}<button id="ai-show-blocks" type="button" role="tab">积木指令</button><button id="ai-show-python" type="button" role="tab">Python</button></div>
     <textarea id="ai-code" class="ai-code" spellcheck="false" readonly aria-label="生成代码预览"></textarea>
     <div class="ai-code-actions"><button id="ai-download-python" type="button">下载 Python</button></div>
     <div id="ai-status" class="ai-status" role="status">应用后替换工作区并执行仿真，可在 AI 面板恢复生成前程序。</div>
     <div class="dialog-actions"><button id="ai-back" type="button">修改需求</button><button id="ai-apply" type="button" class="primary">应用为积木并仿真</button></div>
    </section>`);
   $('#ai-summary').textContent=result.summary||'已根据需求生成程序。';
-  const show=(python:boolean)=>{
-   $<HTMLTextAreaElement>('#ai-code').value=python?result.python:JSON.stringify({program:result.project.program,poses:result.project.poses},null,2);
-   $('#ai-show-python').setAttribute('aria-selected',String(python));$('#ai-show-blocks').setAttribute('aria-selected',String(!python));
+  const show=(tab:'intent'|'blocks'|'python')=>{
+   const support=result.python.indexOf('# ==== SDK 运行支持（完整脚本所需） ====');
+   $<HTMLTextAreaElement>('#ai-code').value=tab==='python'
+    ?(support<0?result.python:result.python.slice(0,support).trimEnd())
+    :JSON.stringify(tab==='intent'?result.intent:{program:result.project.program,poses:result.project.poses},null,2);
+   for(const name of ['intent','blocks','python']){
+    document.querySelector('#ai-show-'+name)?.setAttribute('aria-selected',String(name===tab));
+   }
   };
-  show(false);$('#ai-show-python').onclick=()=>show(true);$('#ai-show-blocks').onclick=()=>show(false);
+  const intentTab=document.querySelector<HTMLButtonElement>('#ai-show-intent');
+  if(intentTab)intentTab.onclick=()=>show('intent');
+  show(intentTab?'intent':'blocks');$('#ai-show-python').onclick=()=>show('python');$('#ai-show-blocks').onclick=()=>show('blocks');
   $('#ai-download-python').onclick=()=>{
    const url=URL.createObjectURL(new Blob([result.python],{type:'text/x-python'})),a=document.createElement('a');
-   a.href=url;a.download='ai_robot_program.py';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+   a.href=url;a.download=result.python_filename||'ai_robot_program.py';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   };
   $('#ai-back').onclick=()=>{this.draft=null;void this.generate();};
   $('#ai-apply').onclick=()=>void this.apply(draft);

@@ -37,7 +37,7 @@ COMMANDS = {
 MOTION_OPTIONS = {
     'movej': ('speed',), 'joint': ('speed',), 'relative_joint': ('speed',),
     'home': ('speed',), 'zero': ('speed',), 'rest': ('speed',),
-    'movel': ('rpy', 'speed'), 'linear_pose': ('offset', 'speed'),
+    'movel': ('rpy', 'quat', 'tool_z', 'speed'), 'linear_pose': ('offset', 'speed'),
     'shift': ('frame', 'speed'), 'rotate': ('frame', 'speed'), 'gripper': ('effort',),
 }
 JOINT_OPERATIONS = {'movej', 'joint', 'relative_joint', 'home', 'zero', 'rest'}
@@ -221,6 +221,8 @@ class Compiler:
                 lines.append(pad + 'arm.breakpoint()')
             if op in COMMANDS or op == 'movej':
                 method, fields = COMMANDS.get(op, ('move_j', ('pose',) if 'pose' in node else ('q',)))
+                if op=='rotate' and 'quat' in node:
+                    method, fields = 'rotate_quaternion', ('quat',)
                 args = [value(key) for key in fields]
                 args.extend(f'{key}={value(key)}' for key in MOTION_OPTIONS.get(op, ()) if key in node)
                 code = f'arm.{method}({", ".join(args)})'
@@ -445,14 +447,14 @@ def implementation(robot, program):
     if 'function_scope' in methods:
         action_code = 'from contextlib import contextmanager\n\n' + action_code
     method_names = set(methods)
-    needs_inverse = bool(method_names & {'move_linear', 'move_to_pose_linear', 'shift', 'rotate', 'pose_reference'})
+    needs_inverse = bool(method_names & {'move_linear', 'move_to_pose_linear', 'shift', 'rotate', 'rotate_quaternion', 'pose_reference'})
     # An expression returning a recorded/offset pose may also request inverse kinematics.
     if 'move_j' in method_names and method_names & {'variable', 'function_value', 'calculate', 'save_variables'}:
         needs_inverse = True
     kin = class_source(kinematics.Kinematics, ('__init__', 'elbow_geometry', 'elbow_ik', '_virtual_ik'))
     kin_methods = {'fk', 'pose', 'ik'} if needs_inverse else {'fk', 'pose'}
     plan = inspect.getsource(planner.Planner)
-    plan_methods = {'__init__', 'joint', 'zero', 'linear'} if needs_inverse else {'__init__', 'joint', 'zero'}
+    plan_methods = {'__init__', 'joint', 'zero', 'linear', 'linear_intent'} if needs_inverse else {'__init__', 'joint', 'zero'}
     return action_code, '\n\n'.join((
         imports, inspect.getsource(load_sdk),
         sources(safety, {'JOINT_LIMIT_PADDING_DEG', 'JOINT_LIMIT_EPSILON_DEG',
@@ -470,7 +472,7 @@ def implementation(robot, program):
     ))
 
 
-def render_sdk_python(project):
+def render_sdk_python(project, *, compact=True):
     robot = project.get('robot_id', 'piper')
     if robot not in SUPPORTED_ROBOTS:
         raise safety.ProgramError('SDK_EXPORT_ROBOT', '直调 SDK 导出支持 PiPER、PiPER X 和 NERO。')
@@ -483,7 +485,7 @@ def render_sdk_python(project):
     reference = piper_x.PIPER_SOURCES[robot] if robot in piper_x.PIPER_SOURCES else (
         config.ROOT/'frontend/public'/kin.profile['urdf'].lstrip('/'))
     program = Compiler(project.get('functions', {}), project.get('program', [])).program(project)
-    native = native_joint_ops(project)
+    native = native_joint_ops(project) if compact else None
     if native:
         return render_joint_script(project, program, native, settings, kin, binding, profile, reference)
     constants = {

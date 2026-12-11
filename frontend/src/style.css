@@ -15,11 +15,25 @@ html[data-theme=dark] button:hover{border-color:#41444a}
 /* 顶栏：石墨工业条 */
 .topbar{background:var(--graphite);border-bottom:1px solid var(--graphite-line);color:#e9eaec}
 .topbar .brand{color:#fff;gap:10px}
-.topbar .brand img{width:28px;height:28px;border-radius:7px;box-shadow:inset 0 0 0 1px #ffffff1a}
-.brand-text{display:flex;flex-direction:column;line-height:1.1}
+.topbar .brand img{display:block;width:96px;height:auto;flex:none}
 .brand-name{font-size:16px;font-weight:600;letter-spacing:.2px}
 .brand-name b{font-weight:400;color:var(--steel);font-size:14px;margin-left:2px}
-.brand-maker{font-family:var(--num);font-size:9px;letter-spacing:2.4px;color:#8d9096;margin-top:2px}
+@media(max-width:600px){
+ .topbar .brand img{width:70px}
+ .topbar .brand-name{display:none}
+ .topbar{padding-inline:8px}
+ .topbar .robot-picker select{width:114px;min-width:0;padding-left:8px;padding-right:24px}
+ .topbar .robot-select-wrap::after{right:9px}
+ .topbar #examples,.topbar .icon-button{width:28px;padding:4px}
+ .topbar .estop{min-width:76px;margin-left:2px;padding-inline:7px;gap:4px}
+}
+@media(max-width:360px){
+ .topbar{padding-inline:6px;gap:1px}
+ .topbar .brand img{width:55px}
+ .topbar .robot-picker select{width:100px}
+ .topbar #examples,.topbar .icon-button{width:24px}
+ .topbar .estop svg{display:none}
+}
 .topbar .header-divider{background:var(--graphite-line)}
 .topbar .project-title{background:transparent;color:#f4f5f6}
 .topbar .project-title svg,.topbar .saved{color:#9a9da3}
@@ -151,6 +165,12 @@ html{--piper-alu:#a7adb5;--piper-gun:#383b41;--graphite:#1f2125;--graphite-2:var
 .piper-selection-toolbar span{padding-inline:4px;white-space:nowrap;color:var(--muted);font-size:12px}
 .piper-selection-toolbar button{white-space:nowrap}
 #python-code{white-space:pre;overflow-wrap:normal;word-break:normal;overflow-x:auto;tab-size:4}
+.ee-quat{grid-template-columns:repeat(4,minmax(0,1fr))}
+#stage-quat{display:none}
+@media(max-width:600px){
+ .stage-footer{height:38px;display:grid;grid-template-columns:1fr auto;gap:1px 8px;align-content:center}
+ #stage-quat{display:block;grid-column:1/-1;overflow-wrap:anywhere}
+}
 @media(max-width:1023px){
  body[data-mode=real] .speed-control{display:flex}
  body[data-mode=real] .speed-control input{width:48px}

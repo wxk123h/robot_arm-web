@@ -19,7 +19,7 @@ from .ai import AIService
 from .export_runner import render_python
 from .python_runner import PythonRuns
 from .standalone_export import render_standalone_python
-from .sdk_export import render_sdk_python
+from .sdk_export import SUPPORTED_ROBOTS, render_sdk_python
 
 PROJECT_FILE_BYTES=16*1024*1024
 COMMAND_BYTES=1_600_000
@@ -205,7 +205,14 @@ def create_app(runtime=None):
         if changed():
             raise ProgramError('AI_STALE','生成期间机型、参数或控制窗口已变化，请重新生成。')
         authorize(request)
-        result['python']=render_python(result['project'])
+        if rt.robot_id in SUPPORTED_ROBOTS:
+            result['python']=await asyncio.to_thread(render_sdk_python,result['project'],compact=False)
+            result['python_filename']=f'{rt.robot_id}_sdk.py'
+        else:
+            result['python']=render_python(result['project'])
+            result['python_filename']='piper_program.py'
+        if changed():
+            raise ProgramError('AI_STALE','导出期间工程或机型已变化，请重新生成。')
         return result
 
     @app.post('/api/python/run')

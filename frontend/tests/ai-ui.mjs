@@ -18,7 +18,14 @@ await context.routeWebSocket(u=>new URL(u).pathname==='/ws',client=>{
  client.onMessage(raw=>{const m=JSON.parse(String(raw));sent.push({type:m.type,mode:m.mode});if(m.type==='set_mode'&&m.mode==='sim'){pretendReal=false;switches++;}server.send(raw);});
  server.onMessage(raw=>{const m=JSON.parse(String(raw));if(m.type==='state'&&pretendReal)m.mode='real';client.send(JSON.stringify(m));});
 });
-const result=()=>({project:{schema:1,robot_id:'piper',name:'AI 生成测试',level:3,functions:{},poses:{},program:[{op:'enable'},{op:'speed',value:30},{op:'joint',joint:1,angle:5},{op:'wait',seconds:.1},{op:'joint',joint:1,angle:0},...(malformed?[{op:'wait',seconds:.1,unexpected_field:'must not disappear'}]:[])]},summary:'J1 转到 5° 后返回，先验证仿真。',python:"# Preview only\nraise RuntimeError('This text must never execute')\n",preview:{duration:2.1,ranges:[[-1,5],[0,0],[0,0],[0,0],[0,0],[0,0]],warnings:[]}});
+const result=()=>({
+ intent:{actions:[{action:'rotate',frame:'tool',quaternion:[0,0,0,1]}]},
+ project:{schema:1,robot_id:'piper',name:'AI 生成测试',level:3,functions:{},poses:{},program:[
+  {op:'enable'},{op:'speed',value:30},{op:'joint',joint:1,angle:5},{op:'wait',seconds:.1},{op:'joint',joint:1,angle:0},
+  {op:'rotate',frame:'tool',quat:[0,0,0,1]},
+  ...(malformed?[{op:'wait',seconds:.1,unexpected_field:'must not disappear'}]:[])
+ ]},summary:'J1 转到 5° 后返回，先验证仿真。',python:"# Preview only\nraise RuntimeError('This text must never execute')\n",preview:{duration:2.1,ranges:[[-1,5],[0,0],[0,0],[0,0],[0,0],[0,0]],warnings:[]}
+});
 await context.route('**/api/ai/**',async route=>{
  const request=route.request(),pathname=new URL(request.url()).pathname;
  const data=request.method()==='POST'?request.postDataJSON():undefined;
@@ -27,7 +34,7 @@ await context.route('**/api/ai/**',async route=>{
  if(pathname.endsWith('/config')){
   if(data){if('api_key' in data){config.has_key=true;config.masked_key='••••test';}if(data.clear_key){config.has_key=false;config.masked_key='';}config={...config,base_url:data.base_url,model:data.model,reasoning_effort:data.reasoning_effort||config.reasoning_effort};}
   body=config;
- }else if(pathname.endsWith('/models'))body={models:[{id:'mock-model'},{id:'mock-second'}]};
+ }else if(pathname.endsWith('/models'))body={models:[{id:'gpt-6-luna'},{id:'gpt-6.2-sol'}]};
  else{
   body=result();
   if(delayed)await delayed.promise;
@@ -64,10 +71,12 @@ try{
  await menu('settings');
  await page.locator('#ai-base-url').fill('https://model-api.invalid/v1');
  await page.locator('#ai-key').fill('synthetic-ui-test-key');
- await page.locator('#ai-model').fill('gpt-6-luna');assert.equal(await page.locator('#ai-effort').inputValue(),'max');await page.locator('#ai-effort').selectOption('low');await page.locator('#ai-models').click();
+ assert.deepEqual(await page.locator('#ai-model option').allTextContents(),['gpt-6-luna','gpt-6.2-sol']);
+ assert.deepEqual(await page.locator('#ai-effort option').allTextContents(),['low','medium','high','xhigh','max']);
+ await page.locator('#ai-model').selectOption('gpt-6.2-sol');assert.equal(await page.locator('#ai-effort').inputValue(),'max');await page.locator('#ai-effort').selectOption('low');await page.locator('#ai-models').click();
  await page.waitForFunction(()=>document.querySelector('#ai-status').textContent.includes('连接成功'));
  assert.equal(await page.locator('#ai-key').inputValue(),'');
- assert.equal(await page.locator('#ai-model-list option').count(),2);
+ assert.ok((await page.locator('#ai-status').textContent()).includes('gpt-6.2-sol'));
  await page.locator('#ai-save').click();await page.waitForFunction(()=>document.querySelector('#ai-status').textContent.includes('已保存'));
  const storage=await page.evaluate(()=>JSON.stringify(localStorage)+JSON.stringify(sessionStorage));
  assert.equal(storage.includes('synthetic-ui-test-key'),false);await close();
@@ -76,13 +85,18 @@ try{
 
  await generate();await page.locator('#ai-apply').waitFor();
  assert.equal(normalized(await read()),normalized(original));
+ assert.equal(await page.locator('#ai-show-intent').getAttribute('aria-selected'),'true');
+ assert.equal(JSON.parse(await page.locator('#ai-code').inputValue()).actions[0].action,'rotate');
+ await page.locator('#ai-show-blocks').click();
+ assert.deepEqual(JSON.parse(await page.locator('#ai-code').inputValue()).program.at(-1).quat,[0,0,0,1]);
  await page.locator('#ai-show-python').click();assert.ok((await page.locator('#ai-code').inputValue()).includes('never execute'));
  await page.screenshot({path:out+'/generated-preview.png'});
  pretendReal=true;await page.waitForFunction(()=>window.__piperQA.getState().mode==='real');
  await page.locator('#ai-apply').click();await page.waitForFunction(()=>window.__piperQA.getState().run.status==='completed',null,{timeout:30000});
  assert.equal(await page.evaluate(()=>window.__piperQA.getState().mode),'sim');assert.ok(switches>0);
  assert.equal(sent.some(m=>m.type==='run'&&m.mode==='real'),false);
- const generated=await read();assert.equal(generated.name,'AI 生成测试');assert.equal(generated.program.length,5);
+ const generated=await read();assert.equal(generated.name,'AI 生成测试');assert.equal(generated.program.length,6);
+ assert.deepEqual(generated.program.at(-1).quat,[0,0,0,1]);
  await page.screenshot({path:out+'/applied-blocks.png'});
  report.checks.push('review_then_actual_blocks_forced_simulation_without_python_execution');
  await menu('restore');await page.locator('#ai-restore').click();

@@ -280,12 +280,30 @@ def motion_target(action,context,state,planner,*,geometry=False,sdk_speed=None):
             if isinstance(ref,dict):t[:3,3]+=finite(ref.get('offset',[0,0,0]),3)/1000
         elif op=='movel':
             t[:3,3]=finite(action['xyz'],3)/1000
+            if sum(key in action for key in ('rpy','quat','tool_z'))>1:
+                raise ProgramError('INVALID_POSE','同一动作只能指定一种朝向。')
+            if 'quat' in action:
+                quat=finite(action['quat'],4)
+                if np.linalg.norm(quat)<1e-9:raise ProgramError('INVALID_POSE','四元数不能为零。')
+                t[:3,:3]=R.from_quat(quat).as_matrix()
+                return planner.linear_intent(q,t,speed,**path_options)
+            if 'tool_z' in action:
+                return planner.linear_intent(q,t,speed,tool_z=action['tool_z'],**path_options)
             if 'rpy' in action:t[:3,:3]=R.from_euler('xyz',finite(action['rpy'],3),degrees=True).as_matrix()
         elif op=='shift':
             delta=finite(action['delta'],3)/1000
             if action.get('frame','base') not in ('base','tool'):raise ProgramError('FRAME','坐标系必须为基座或工具。')
             t[:3,3]+=t[:3,:3]@delta if action.get('frame')=='tool' else delta
         else:
+            if 'quat' in action:
+                quat=finite(action['quat'],4)
+                if np.linalg.norm(quat)<1e-9 or 'axis' in action or 'angle' in action:
+                    raise ProgramError('INVALID_POSE','相对旋转需要有效且独立的四元数。')
+                frame=action.get('frame','base')
+                if frame not in ('base','tool'):raise ProgramError('FRAME','坐标系必须为基座或工具。')
+                rot=R.from_quat(quat).as_matrix()
+                t[:3,:3]=t[:3,:3]@rot if frame=='tool' else rot@t[:3,:3]
+                return planner.linear_intent(q,t,speed,**path_options)
             axis=action.get('axis','z')
             if axis not in ('x','y','z'):raise ProgramError('AXIS','旋转轴无效。')
             rot=R.from_euler(axis,action['angle'],degrees=True).as_matrix()

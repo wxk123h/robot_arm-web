@@ -4,8 +4,9 @@ import json
 import stat
 
 import pytest
+from scipy.spatial.transform import Rotation
 
-from backend.ai import AIService, build_project, normalize_base_url, read_model_output
+from backend.ai import AIService, build_project, compile_intent, normalize_base_url, read_model_output
 from backend.runtime import Runtime
 from backend.safety import ProgramError
 
@@ -16,6 +17,10 @@ def valid_output(dof=6):
 
 
 def response(data):
+    if 'program' in data:
+        data={**data, 'actions':[{'action':node['op'],**{k:v for k,v in node.items() if k!='op'}}
+                                  for node in data['program']]}
+        del data['program']
     return {'choices':[{'finish_reason':'stop','message':{'content':json.dumps(data,ensure_ascii=False)}}]}
 
 
@@ -116,6 +121,72 @@ async def test_generation_preflight_has_no_runtime_side_effects(tmp_path,robot):
     text=json.dumps(captured,ensure_ascii=False)
     assert 'browser-only' not in text and '"operator"' not in text and 'test-private-secret-1234' not in text
     assert 'workspace' not in result['project'] and 'settings' not in result['project']
+    assert result['intent']['actions'][2]['joint']==rt.kin.dof
+    context=json.loads(captured[0]['messages'][1]['content'])
+    assert set(context['robot'])=={'id','name','dof'}
+    assert not {'settings','start','software_joint_limits_deg'} & context.keys()
+
+
+def test_cartesian_intent_lowers_units_and_keeps_tool_direction():
+    result=compile_intent({'actions':[
+        {'action':'cartesian_to','position':[10,0,15],'orientation':{'kind':'tool_z','value':[0,0,-2]}},
+        {'action':'cartesian_to','position':[.1,0,.15],'unit':'m','orientation':{'kind':'quaternion','value':[2,0,0,0]}},
+        {'action':'repeat','count':2,'body':[{'action':'translate','frame':'tool','unit':'cm','offset':[1,0,0]}]},
+        {'action':'rotate','axis':'x','degrees':180,'frame':'tool'},
+    ]})['program']
+    assert result[0]=={'op':'movel','xyz':[100,0,150],'tool_z':[0,0,-1]}
+    assert result[1]=={'op':'movel','xyz':[100,0,150],'quat':[1,0,0,0]}
+    assert result[2]['body']==[{'op':'shift','delta':[10,0,0],'frame':'tool'}]
+    assert result[3]['quat']==pytest.approx([1,0,0,0])
+    assert result[3]['frame']=='tool'
+
+
+async def test_piper_vertical_down_preset_reaches_forward_low_target(tmp_path):
+    rt=Runtime(robot_id='piper')
+    actions=[{'action':'enable'},{'action':'zero'},
+             {'action':'cartesian_to','position':[10,0,5],'unit':'cm','frame':'base',
+              'orientation':{'kind':'preset','value':'vertical_down'}}]
+    s=service(tmp_path,lambda *args:response({'actions':actions}))
+    result=await s.generate('先归零，再垂直朝下去前方10cm高度5cm的地方',{'robot_id':'piper'},
+                            rt.planner,rt.settings,rt.sim.read_state())
+    goal=result['project']['program'][-1]
+    assert goal=={'op':'movel','id':'ai-3','xyz':[100,0,50],'quat':[0,1,0,0]}
+    assert rt.sim.commands==0
+    zero_rotation=Rotation.from_matrix(rt.kin.fk(rt.profile['zero_q'])[:3,:3])
+    down_rotation=Rotation.from_quat(goal['quat'])
+    assert (down_rotation*zero_rotation.inv()).as_rotvec(degrees=True)==pytest.approx([0,90,0],abs=.001)
+    end=result['preview']['end']['q']
+    pose,quat=rt.kin.pose(end,include_quat=True)
+    assert pose[:3]==pytest.approx([100,0,50],abs=.15)
+    assert (Rotation.from_quat(quat)*down_rotation.inv()).magnitude()<.001
+    assert result['preview']['end']['gripper']==rt.sim.read_state().gripper
+    with pytest.raises(ProgramError):
+        compile_intent({'actions':actions},robot_id='nero')
+
+
+@pytest.mark.parametrize('action', [
+    {'action':'cartesian_to','position':[1,2,3],'orientation':{'kind':'quaternion','value':[0,0,0,0]}},
+    {'action':'cartesian_to','position':[1,2,3],'frame':'tool'},
+    {'action':'cartesian_to','position':[1,2,3],'rpy':[180,0,0]},
+    {'op':'movel','xyz':[1,2,3]},
+])
+def test_invalid_cartesian_intent_is_rejected(action):
+    with pytest.raises(ProgramError):
+        compile_intent({'actions':[action]})
+
+
+async def test_direction_request_reports_unresolved_endpoint_before_path(tmp_path):
+    rt=Runtime()
+    actions=[{'action':'enable'},{'action':'zero'},
+             {'action':'cartesian_to','position':[10,0,15],'unit':'cm','frame':'base',
+              'orientation':{'kind':'tool_z','value':[0,0,-1]}}]
+    s=service(tmp_path,lambda *args:response({'actions':actions}))
+    with pytest.raises(ProgramError) as exc:
+        await s.generate('先归零，再到 (10,0,15) cm，工具向下',{'robot_id':'piper'},
+                         rt.planner,rt.settings,rt.sim.read_state())
+    assert exc.value.code=='IK_ENDPOINT'
+    assert '100, 0, 150' in exc.value.msg
+    assert exc.value.block=='ai-3' and rt.sim.commands==0
 
 
 async def test_excluding_current_project_removes_program_and_poses(tmp_path):
@@ -174,7 +245,8 @@ def test_generated_names_cannot_conflict_with_browser_object_or_pose_placeholder
     with pytest.raises(ProgramError):build_project(output,{},rt.profile,rt.settings,True)
 
 
-async def test_luna_effort_migrates_legacy_config_and_reaches_provider(tmp_path):
+@pytest.mark.parametrize('model', ['gpt-6-luna', 'gpt-6.2-sol'])
+async def test_effort_migrates_legacy_config_and_reaches_provider(tmp_path, model):
     captured=[]
     def transport(url,key,payload):
         captured.append(payload)
@@ -183,7 +255,7 @@ async def test_luna_effort_migrates_legacy_config_and_reaches_provider(tmp_path)
     path=tmp_path/'.runtime/ai/config.json'
     old=json.loads(path.read_text())
     old.pop('reasoning_effort',None)
-    old['model']='gpt-6-luna'
+    old['model']=model
     path.write_text(json.dumps(old))
     rt=Runtime()
     async def generate():
@@ -191,8 +263,12 @@ async def test_luna_effort_migrates_legacy_config_and_reaches_provider(tmp_path)
     assert s.config()['reasoning_effort']=='max'
     await generate()
     assert captured[-1]['reasoning_effort']=='max'
+    old['reasoning_effort']='minimal'
+    path.write_text(json.dumps(old))
+    assert s.config()['reasoning_effort']=='low'
     s.save_config({'reasoning_effort':'low'})
     await generate()
+    assert 'default to centimetres' in captured[-1]['messages'][0]['content']
     assert captured[-1]['reasoning_effort']=='low'
     with pytest.raises(ProgramError):s.save_config({'reasoning_effort':'unknown'})
     s.save_config({'model':'other'})

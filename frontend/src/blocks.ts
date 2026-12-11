@@ -29,6 +29,9 @@ const field=(name:string,value:number,min=-1000,max=1000)=>({type:'field_number'
 const dropdown=(name:string,options:string[][])=>({type:'field_dropdown',name,options});
 const joint=()=>({type:'field_dropdown',name:'J',options:()=>jointNumbers().map(n=>['J'+n,''+n])});
 const definition=(type:string,message0:string,args0:any[],colour:string,extra:any={})=>({type,message0,args0,colour,previousStatement:null,nextStatement:null,inputsInline:true,...extra});
+const positionFields=['X','Y','Z'];
+const quaternionFields=['QX','QY','QZ','QW'];
+const directionFields=['DX','DY','DZ'];
 B.Extensions.register('p_gripper_unit',function(this:B.Block){this.appendDummyInput().appendField(gripperUnit,'EFFORT_UNIT');this.setInputsInline(true);});
 B.defineBlocksWithJsonArray([
  definition('p_start','程序开始',[],colours.base,{previousStatement:undefined,hat:'cap',deletable:false}),
@@ -42,7 +45,10 @@ B.defineBlocksWithJsonArray([
  definition('p_direction','末端向 %1 移动 %2 mm',[dropdown('DIR',[['上','z+'],['下','z-'],['前','x+'],['后','x-'],['左','y+'],['右','y-']]),num('DIST')],colours.cart),
  definition('p_xyz','末端直线移动 X %1 Y %2 Z %3 mm',[num('X'),num('Y'),num('Z')],colours.cart,{inputsInline:false}),
  definition('p_pose6','末端直线移动 X %1 Y %2 Z %3 mm RX %4 RY %5 RZ %6 °',['X','Y','Z','RX','RY','RZ'].map(n=>num(n)),colours.cart,{inputsInline:false}),
+ definition('p_pose_quat','基座直线移动 X %1 Y %2 Z %3 mm 四元数 x %4 y %5 z %6 w %7',[...positionFields,...quaternionFields].map(num),colours.cart,{inputsInline:false}),
+ definition('p_pose_direction','基座直线移动 X %1 Y %2 Z %3 mm 工具 +Z 方向 x %4 y %5 z %6',[...positionFields,...directionFields].map(num),colours.cart,{inputsInline:false}),
  definition('p_rotate','末端绕 %1 系 %2 旋转 %3 °',[dropdown('FRAME',[['基座','base'],['工具','tool']]),dropdown('AXIS',[['X','x'],['Y','y'],['Z','z']]),num('ANGLE')],colours.cart),
+ definition('p_rotate_quat','按 %1 系相对旋转 四元数 x %2 y %3 z %4 w %5',[dropdown('FRAME',[['基座','base'],['工具','tool']]),...quaternionFields.map(num)],colours.cart,{inputsInline:false}),
  definition('p_grasp_check','方块核验 %1',[dropdown('KIND',[['双指夹住','held'],['夹持离桌 25 mm','lifted'],['释放到目标区','placed']])],colours.gripper,{tooltip:'在桌面抓放接触实验中检验这个时刻的物体状态。'}),
  definition('p_open','夹爪张开 力度 0.3',[],colours.gripper,{extensions:['p_gripper_unit']}),definition('p_close','夹爪闭合 力度 %1',[dropdown('FORCE',[['低 0.2','0.2'],['中 0.35','0.35'],['高 0.5','0.5']])],colours.gripper,{extensions:['p_gripper_unit']}),
 
@@ -117,8 +123,14 @@ function statements(b:B.Block|null):Instruction[]{
    case 'p_movej':a={...a,op:'movej',q:jointNumbers().map(i=>v('Q'+i))};break;
    case 'p_direction':{const dir=f('DIR');let d:any[]=[0,0,0];d['xyz'.indexOf(dir[0])]=dir[1]=='+'?v('DIST'):calc('neg',[v('DIST')]);a={...a,op:'shift',delta:d,frame:'base'};break;}
    case 'p_shift':a={...a,op:'shift',delta:['X','Y','Z'].map(v),frame:f('FRAME')};break;
-   case 'p_xyz':case 'p_pose6':a={...a,op:'movel',xyz:['X','Y','Z'].map(v),...(b.type=='p_pose6'?{rpy:['RX','RY','RZ'].map(v)}:{})};break;
+   case 'p_xyz':case 'p_pose6':case 'p_pose_quat':case 'p_pose_direction':
+    a={...a,op:'movel',xyz:positionFields.map(v)};
+    if(b.type==='p_pose6')a.rpy=['RX','RY','RZ'].map(v);
+    if(b.type==='p_pose_quat')a.quat=quaternionFields.map(v);
+    if(b.type==='p_pose_direction')a.tool_z=directionFields.map(v);
+    break;
    case 'p_rotate':a={...a,op:'rotate',frame:f('FRAME'),axis:f('AXIS'),angle:v('ANGLE')};break;
+   case 'p_rotate_quat':a={...a,op:'rotate',frame:f('FRAME'),quat:quaternionFields.map(v)};break;
    case 'p_grasp_check':a={...a,op:'grasp_check',kind:f('KIND')};break;
    case 'p_open':a={...a,op:'gripper',width:gripperMax,effort:.3};break;case 'p_close':a={...a,op:'gripper',width:0,effort:+f('FORCE')};break;case 'p_gripper':a={...a,op:'gripper',width:v('WIDTH'),effort:v('EFFORT')};break;
    case 'p_record':a={...a,op:'record',name:f('NAME')};break;
@@ -257,8 +269,22 @@ export class Editor{
     case 'movej':if(typeof a.pose=='object'){b=create('p_move_value',{MODE:'movej'});input('POSE',a.pose);}else if(a.pose)b=create('p_pose',{POSE:a.pose});else{b=create('p_movej');a.q.forEach((v:any,i:number)=>input('Q'+(i+1),v));}break;
     case 'linear_pose':if(typeof a.pose=='object'){b=create('p_move_value',{MODE:'linear_pose'});input('POSE',a.pose);break;}b=create(a.offset?'p_offset_pose':'p_linear_pose',{POSE:a.pose});if(a.offset)a.offset.forEach((v:any,i:number)=>input('XYZ'[i],v));break;
     case 'shift':b=create('p_shift',{FRAME:a.frame||'base'});a.delta.forEach((v:any,i:number)=>input('XYZ'[i],v));break;
-    case 'movel':b=create(a.rpy?'p_pose6':'p_xyz');a.xyz.forEach((v:any,i:number)=>input('XYZ'[i],v));a.rpy?.forEach((v:any,i:number)=>input('R'+'XYZ'[i],v));break;
-    case 'rotate':b=create('p_rotate',{FRAME:a.frame||'base',AXIS:a.axis||'z'});input('ANGLE',a.angle);break;
+    case 'movel':
+     b=create(a.quat?'p_pose_quat':a.tool_z?'p_pose_direction':a.rpy?'p_pose6':'p_xyz');
+     positionFields.forEach((name,i)=>input(name,a.xyz[i]));
+     if(a.quat)quaternionFields.forEach((name,i)=>input(name,a.quat[i]));
+     if(a.tool_z)directionFields.forEach((name,i)=>input(name,a.tool_z[i]));
+     if(a.rpy)['RX','RY','RZ'].forEach((name,i)=>input(name,a.rpy[i]));
+     break;
+    case 'rotate':
+     if(a.quat){
+      b=create('p_rotate_quat',{FRAME:a.frame||'base'});
+      quaternionFields.forEach((name,i)=>input(name,a.quat[i]));
+     }else{
+      b=create('p_rotate',{FRAME:a.frame||'base',AXIS:a.axis||'z'});
+      input('ANGLE',a.angle);
+     }
+     break;
     case 'grasp_check':b=create('p_grasp_check',{KIND:a.kind});break;
     case 'gripper':b=create('p_gripper');input('WIDTH',a.width);input('EFFORT',a.effort??.3);break;
     case 'record':b=create('p_record',{NAME:a.name});break;

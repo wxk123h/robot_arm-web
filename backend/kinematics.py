@@ -137,11 +137,13 @@ class Kinematics:
         return links[-1] @ self.tcp, links[:, :3, 3], axes, links
     def fk(self,q):
         return self.chain(finite(q,self.dof))[0]
-    def pose(self,q):
+    def pose(self,q,*,include_quat=False):
         t=self.fk(q)
+        rotation=R.from_matrix(t[:3,:3])
         with warnings.catch_warnings():
-            warnings.simplefilter('ignore');angles=R.from_matrix(t[:3,:3]).as_euler('xyz',degrees=True)
-        return np.r_[t[:3,3]*1000,angles].tolist()
+            warnings.simplefilter('ignore');angles=rotation.as_euler('xyz',degrees=True)
+        pose=np.r_[t[:3,3]*1000,angles].tolist()
+        return (pose,rotation.as_quat(canonical=True).tolist()) if include_quat else pose
     def ik(self,target,seed,margin=0,multi=True,cancelled=None,deadline=None,robust=False,
            phase='release',superseded=None):
         if robust:return self._virtual_ik(target,seed,margin,cancelled,deadline,phase,superseded)
