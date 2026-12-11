@@ -1,10 +1,10 @@
 {
   "commissioned": false,
-  "protocol": "auto",
-  "sdk_version": "0.7.0a1",
+  "sdk_version": "1.0.0",
+  "firmware_profile": "",
   "firmware_version": "",
   "model_sha256": "22c15f95e50003b01713bae158638f7d19cdb71b1bd1095289865b835067002b",
-  "firmware_speed": 30,
+  "firmware_speed": 20,
   "operator": "",
   "checks": {
     "zero_alignment": false,

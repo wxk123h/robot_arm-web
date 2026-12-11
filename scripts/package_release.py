@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package the reviewed local delivery without copying runtime or user projects.
+"""Package the offline delivery from its declared project directories and entry points.
 
 Run ``python3 scripts/package_release.py --dry-run`` to review readiness, then
 ``python3 scripts/package_release.py`` after all delivery files are finalized.
@@ -19,13 +19,20 @@ import zipfile
 
 
 MANIFEST = "releases/SHA256SUMS.txt"
-DEFAULT_ARCHIVE = "piper-blocks-20261207.zip"
+DEFAULT_ARCHIVE = "piper-blocks.zip"
+PROJECT_DIRS = {"backend", "config", "docs", "examples", "frontend", "projects", "requirements", "scripts", "vendor"}
+PROJECT_ROOT_FILES = {
+    ".gitignore", "LICENSE", "README.md", "pytest.ini", "build_frontend.sh",
+    "can_bind.sh", "can_check.sh", "can_list.sh", "can_setup.sh", "can_up.sh",
+    "install.sh", "read_state.sh", "run_python.sh", "start.sh", "test.sh",
+}
 EXCLUDED_DIRS = {
     ".venv", "node_modules", ".runtime", "__pycache__", ".pytest_cache",
     ".mypy_cache", ".ruff_cache", ".git", "archive", "releases", "reports",
 }
 REQUIRED_FILES = {
-    "docs/design/Piper图形化编程-方案.md", "README.md", "config/robots/piper.json", "config/robots/nero.json", "config/robots/midi.json",
+    "docs/Piper图形化编程-方案.md", "README.md", "LICENSE", "docs/README.md", "docs/公开发布说明.md",
+    "config/robots/piper.json", "config/robots/nero.json", "config/robots/midi.json",
     "config/hardware/piper.example.json", "config/hardware/nero.example.json", "config/hardware/midi.example.json", "config/connections.example.json", "can_list.sh", "can_bind.sh", "can_up.sh", "can_check.sh", "install.sh", "start.sh", "test.sh",
     "build_frontend.sh", "run_python.sh", "can_setup.sh", "read_state.sh",
     "requirements/requirements.txt", "requirements/requirements-lock.txt", "requirements/requirements-dev.txt",
@@ -40,9 +47,6 @@ REQUIRED_FILES = {
     "vendor/licenses/piper_ros-MIT.txt", "vendor/licenses/Apache-2.0.txt",
     "docs/manual.md", "docs/CAN接口与配置.md", "docs/硬件验收清单.md",
     "docs/方案对照与验收.md", "docs/命令与接口出处.md",
-     
-     
-      
     "scripts/package_release.py",
 }
 EXAMPLES = (
@@ -88,13 +92,17 @@ for tree in ("frontend/public", "frontend/dist"):
 
 def excluded(relative: Path) -> bool:
     parts = relative.parts
+    if len(parts) == 1:
+        return parts[0] not in PROJECT_ROOT_FILES and parts[0] not in PROJECT_DIRS
+    if parts[0] not in PROJECT_DIRS:
+        return True
+    if any(part.startswith(".") and part != ".gitkeep" for part in parts[1:]):
+        return True
     if any(part in EXCLUDED_DIRS for part in parts):
         return True
     if parts[0] == "config" and relative.suffix == ".lock":
         return True
     if parts[:1] == ("config",) and relative.name.startswith("connections.json"):
-        return True
-    if relative.as_posix() == "config/connections.json":
         return True
     if len(parts)>2 and parts[:2] == ("config","hardware") and not relative.name.endswith(".example.json"):
         return True

@@ -19,3 +19,11 @@ config/connections.json.*
 config/can/*.rules*
 archive/
 reports/
+/piper_sdk.py
+/piper_x_sdk.py
+/nero_sdk.py
+/piper_program.py
+/piper_standalone.py
+/交接.md
+/.env
+/.env.*
