@@ -65,10 +65,22 @@ class Safety:
     def path_sample(self,q,start):
         self.feedback(start)
         return self.joints(q)
-    def gripper(self,w,effort):
+    def gripper_width_limits(self):
+        profile=self.kin.profile
+        low,high=profile.get('gripper_command_limits',(0,profile['gripper_max']))
+        return low,min(high,self.settings.gripper_max)
+    def gripper_feedback(self,width):
+        value=finite([width],1)[0]
+        if not 0<=value<=self.kin.profile['gripper_max']:
+            raise ProgramError('GRIPPER_LIMIT','夹爪反馈超出模型的开度范围。')
+    def gripper(self,w,effort,*,effort_limit=None):
         a=finite([w,effort],2)
-        if not 0<=a[0]<=min(self.settings.gripper_max,self.kin.profile['gripper_max']) or not 0<=a[1]<=self.settings.gripper_effort:
-            raise ProgramError('GRIPPER_LIMIT','夹爪开度或力度超过设置上限。请降低参数。')
+        limit = self.settings.gripper_effort if effort_limit is None else effort_limit
+        low,high=self.gripper_width_limits()
+        if not low<=a[0]<=high:
+            raise ProgramError('GRIPPER_LIMIT',f'夹爪目标开度需在 {low:g}～{high:g} mm 范围内。')
+        if not 0<=a[1]<=limit:
+            raise ProgramError('GRIPPER_LIMIT',f'夹爪力度需在 0～{limit:g} 范围内。')
         return a
     def tracking(self, target, feedback):
         return None

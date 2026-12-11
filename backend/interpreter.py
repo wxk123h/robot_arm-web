@@ -4,6 +4,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation as R
 from .safety import ProgramError,finite,sdk_speed_percent
 from .models import robot_profile
+from .planner import simulation_motion_samples
 
 OPS={'enable','disable','home','zero','rest','speed','wait','wait_until','print','movej','joint','relative_joint','movel','linear_pose','shift','rotate','gripper','grasp_check','record','set','change','repeat','while','for','if','call','checkpoint','list_set','list_remove'}
 CONDITION_POLL_SECONDS=.02
@@ -318,7 +319,7 @@ def motion_target(action,context,state,planner,*,geometry=False,sdk_speed=None):
 
 MOTION_OPS={'home','zero','rest','movej','joint','relative_joint','movel','linear_pose','shift','rotate'}
 
-def preflight(project,planner,settings,start,cancelled=None,elapsed_start=0,*,grasp_class=False,sdk_speed=None):
+def preflight(project,planner,settings,start,cancelled=None,elapsed_start=0,*,grasp_class=False,sdk_speed=None,fast_simulation=False):
     validate_project(project,planner.kin.robot_id,allow_grasp=grasp_class);state=copy.deepcopy(start);ctx=Context(project,planner.kin,lambda:state,settings)
     ctx.elapsed=elapsed_start
     trace=[];steps=[];enabled=False;total=0;bounds=np.array([state.q,state.q]);last_block=None;deadline=time.perf_counter()+15
@@ -340,13 +341,15 @@ def preflight(project,planner,settings,start,cancelled=None,elapsed_start=0,*,gr
                 if not 1<=ctx.speed<=100:raise ProgramError('SPEED_LIMIT','速度需为 1%～100%。')
             elif op in MOTION_OPS:
                 if not enabled:raise ProgramError('MISSING_ENABLE','运动前需要“使能机械臂”积木。')
-                qs=motion_target(action,ctx,state,planner,sdk_speed=sdk_speed);duration=(len(qs)-1)*.02
+                path=motion_target(action,ctx,state,planner,sdk_speed=sdk_speed)
+                qs=simulation_motion_samples(path) if fast_simulation else path
+                duration=(len(qs)-1)*.02
                 if op=='zero' and not np.allclose(qs[-1],planner.kin.profile['zero_q']):
                     angles=' / '.join(f'{v:.2f}' for v in qs[-1])
                     warnings.append(f'按软件余量归零，本段目标为 [{angles}] °。')
                 for index,q in enumerate(qs):
                     if index%3==0 or index==len(qs)-1:trace.append({'t':round(total+index*.02,4),'q':q.tolist(),'gripper':state.gripper,'block':bid})
-                state.q=qs[-1].tolist();bounds[0]=np.minimum(bounds[0],qs.min(axis=0));bounds[1]=np.maximum(bounds[1],qs.max(axis=0))
+                state.q=qs[-1].tolist();bounds[0]=np.minimum(bounds[0],path.min(axis=0));bounds[1]=np.maximum(bounds[1],path.max(axis=0))
             elif op=='gripper':
                 if not enabled:raise ProgramError('MISSING_ENABLE','夹爪运动前需要使能积木。')
                 planner.safety.gripper(action['width'],action.get('effort',settings.gripper_effort));state.gripper=action['width'];duration=.8

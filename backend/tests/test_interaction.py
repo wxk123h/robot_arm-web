@@ -560,6 +560,23 @@ async def test_valid_endpoint_does_not_bypass_path_workspace_check(rt):
     assert rt.interaction.qs is None and rt.sim.commands == rt.hardware.commands == 0
 
 
+@pytest.mark.parametrize('start,joint,target,axis,old_limit', [
+    ([0, 23.9, -144.9, 0, 7.5, 0], 2, -133.9, 2, 700),
+    ([-52.9, 149.8, -141.7, 14.2, -14, -32.6], 0, -102.9, 1, 600),
+])
+def test_piper_workspace_covers_reported_joint_paths(start, joint, target, axis, old_limit):
+    rt = Runtime(settings=load_settings('piper'))
+    goal = start.copy()
+    goal[joint] = target
+    end_mm = rt.kin.fk(goal)[:3, 3] * 1000
+    assert abs(end_mm[axis]) > old_limit
+    path = rt.planner.joint(start, goal, rt.settings.speed)
+    np.testing.assert_allclose(path[-1], goal)
+    with pytest.raises(ProgramError) as error:
+        rt.safety.workspace(np.array([0, 0, rt.settings.table_z - 1]))
+    assert error.value.code == 'WORKSPACE_LIMIT'
+
+
 def test_ik_has_cooperative_cancel_and_budget():
     from backend.kinematics import Kinematics
     kin = Kinematics()

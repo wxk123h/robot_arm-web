@@ -5,6 +5,12 @@ import tempfile
 from pydantic import BaseModel, Field, ConfigDict, model_validator
 
 ROOT = Path(__file__).resolve().parents[1]
+LEGACY_WORKSPACES = {
+    'piper': ([-600,-600,-100],[600,600,700]),
+    'piper_x': ([-850,-850,-100],[850,850,950]),
+    'nero': ([-900,-900,-150],[900,900,1100]),
+    'midi': ([-600,-600,-100],[600,600,700]),
+}
 
 class Settings(BaseModel):
     model_config = ConfigDict(extra='forbid', allow_inf_nan=False)
@@ -14,8 +20,8 @@ class Settings(BaseModel):
     tolerance: float = Field(0.5, ge=0.1, le=1)
     arrival_timeout: float = Field(10, ge=1, le=30)
     margin: float = Field(2, ge=2, le=10)  # Kept for existing station settings files.
-    workspace_min: list[float] = Field(default_factory=lambda: [-600,-600,-100], min_length=3,max_length=3)
-    workspace_max: list[float] = Field(default_factory=lambda: [600,600,700], min_length=3,max_length=3)
+    workspace_min: list[float] = Field(default_factory=lambda: [-800,-800,-680], min_length=3,max_length=3)
+    workspace_max: list[float] = Field(default_factory=lambda: [800,800,920], min_length=3,max_length=3)
     table_z: float = Field(-100, ge=-500, le=600)  # TCP only, not collision checking
     gripper_max: float = Field(70, ge=1, le=100)
     gripper_effort: float = Field(0.5, ge=0.05, le=1)  # N m, SDK *1000
@@ -41,14 +47,28 @@ class Settings(BaseModel):
 def settings_path(robot_id='piper'):
     return ROOT/'config/robots'/f'{robot_id}.json'
 
-def load_settings(robot_id='piper'):
+def _model_settings(robot_id, data):
+    from .kinematics import Kinematics
     from .models import robot_profile
-    profile=robot_profile(robot_id)
+    if not isinstance(data, dict):
+        raise ValueError('工位设置需要是 JSON 对象。')
+    profile = robot_profile(robot_id)
+    values = {'tcp_mm': profile['tcp_mm'], 'gripper_max': profile['gripper_max'], **data}
+    keys = ('workspace_min', 'workspace_max')
+    legacy = tuple(data.get(key) for key in keys) == LEGACY_WORKSPACES[robot_id]
+    if legacy or any(key not in data for key in keys):
+        settings = Settings.model_validate({key: value for key, value in values.items() if key not in keys})
+        envelope = Kinematics(settings.tcp_mm, robot_id=robot_id).workspace_envelope()
+        for key, bound in zip(keys, envelope):
+            if legacy or key not in data:
+                values[key] = bound
+    return Settings.model_validate(values)
+
+def load_settings(robot_id='piper'):
     path=settings_path(robot_id)
     legacy=ROOT/('config.json' if robot_id=='piper' else f'config-{robot_id}.json')
     if not path.exists() and legacy.exists():path=legacy
-    if path.exists():return Settings.model_validate_json(path.read_text())
-    return Settings(tcp_mm=profile['tcp_mm'],gripper_max=profile['gripper_max'],**profile.get('settings_defaults',{}))
+    return _model_settings(robot_id,json.loads(path.read_text()) if path.exists() else {})
 
 
 def student_settings_path(robot_id):
@@ -58,7 +78,7 @@ def student_settings_path(robot_id):
 def load_student_settings(robot_id):
     path=student_settings_path(robot_id)
     if path.is_file():
-        return Settings.model_validate_json(path.read_text())
+        return _model_settings(robot_id,json.loads(path.read_text()))
     return load_settings(robot_id)
 
 

@@ -15,6 +15,24 @@ export function isGraspLesson(p:Project){
  return p.simulation_scene==='grasp-table-v1'||walk(p.program)||Object.values(p.functions||{}).some((f:any)=>walk(f.body||[]));
 }
 
+export function graspMotionPreview(project:Project):Project{
+ const motion=structuredClone(project);
+ delete motion.simulation_scene;
+ // Keep the block ID and breakpoint for highlighting and stepping through the original program.
+ const walk=(nodes:Project['program'])=>{
+  for(const node of nodes){
+   if(node.op==='grasp_check'){
+    node.op='checkpoint';
+    delete node.kind;
+   }
+   for(const key of ['body','then','else'])if(Array.isArray(node[key]))walk(node[key]);
+  }
+ };
+ walk(motion.program);
+ for(const fn of Object.values(motion.functions||{}))walk(fn.body||[]);
+ return motion;
+}
+
 export class GraspClassPanel{
  private panel:HTMLElement|null=null;
  private replay?:GraspReplay;

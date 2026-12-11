@@ -122,6 +122,17 @@ class Kinematics:
         self.origins=np.asarray(self.origins);self.axes=np.asarray(self.axes)
         self.lower=np.array(self.lower);self.upper=np.array(self.upper)
         self.tcp=transform(np.array(tcp_mm)/1000,np.deg2rad(self.profile['tcp_rpy_deg']))
+    def workspace_envelope(self, margin_mm=30.):
+        """Conservative TCP bounds for every joint configuration (mm)."""
+        pivot_mm = self.origins[0, :3, 3] * 1000
+        offsets = self.origins[1:, :3, 3]
+        # Joint rotations preserve segment lengths, so the triangle inequality
+        # covers all joint angles and any configured flange-to-TCP offset.
+        radius_mm = (np.linalg.norm(offsets, axis=1).sum() + np.linalg.norm(self.tcp[:3, 3])) * 1000
+        span_mm = radius_mm + margin_mm
+        lower = 10 * np.floor((pivot_mm - span_mm) / 10)
+        upper = 10 * np.ceil((pivot_mm + span_mm) / 10)
+        return lower.tolist(), upper.tolist()
     def chain(self,q):
         # Apply the joint rotations in a single SciPy call. Each link's
         # own joint axis is invariant under that rotation, so its world axis

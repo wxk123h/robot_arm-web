@@ -63,21 +63,60 @@ Object.assign(B.Msg,{
  PROCEDURES_MUTATORARG_TOOLTIP:'给传入函数的值起一个名字，例如“角度”。调用时会出现同名输入口。',
 });
 let poseNames:()=>string[]=()=>[];
-let gripperUnit='N·m',gripperMax=70,robotKey='piper';
+let gripperUnit='N·m',gripperMin=3,gripperMax=65,robotKey='piper';
 let jointCount=6,initialQ=[0,30,-30,0,0,0];
 const jointNumbers=()=>Array.from({length:jointCount},(_,i)=>i+1);
-export function configureBlocksRobot(count:number,q:number[],maxWidth=70,robotId='piper',unit?:EffortUnit){jointCount=count;robotKey=robotId;gripperMax=maxWidth;gripperUnit=unit||(['nero','piper_x'].includes(robotId)?'N':'N·m');initialQ=q.slice();configureConditionJoints(count);}
+export function configureBlocksRobot(count:number,q:number[],widthLimits:[number,number]=[3,65],robotId='piper',unit?:EffortUnit){jointCount=count;robotKey=robotId;[gripperMin,gripperMax]=widthLimits;gripperUnit=unit||(['nero','piper_x'].includes(robotId)?'N':'N·m');initialQ=q.slice();configureConditionJoints(count);}
 let functionDefinitions:Record<string,any>={};
 const colours={base:'#596170',joint:'#355FBA',cart:'#087786',gripper:'#916310',sensor:'#6B4BB7',logic:'#52617D',loop:'#377249',math:'#526370',variable:'#914563'};
 const num=(name:string)=>({type:'input_value',name,check:'Number'});
 const field=(name:string,value:number,min=-1000,max=1000)=>({type:'field_number',name,value,min,max,precision:.1});
 const dropdown=(name:string,options:string[][])=>({type:'field_dropdown',name,options});
 const joint=()=>({type:'field_dropdown',name:'J',options:()=>jointNumbers().map(n=>['J'+n,''+n])});
+const listVariable=()=>({type:'field_variable',name:'VAR',variable:'巡检角度'});
 const definition=(type:string,message0:string,args0:any[],colour:string,extra:any={})=>({type,message0,args0,colour,previousStatement:null,nextStatement:null,inputsInline:true,...extra});
 const positionFields=['X','Y','Z'];
 const quaternionFields=['QX','QY','QZ','QW'];
 const directionFields=['DX','DY','DZ'];
-B.Extensions.register('p_gripper_unit',function(this:B.Block){this.appendDummyInput().appendField(gripperUnit,'EFFORT_UNIT');this.setInputsInline(true);});
+const coordinateFrame=()=>dropdown('FRAME',[['基座','base'],['工具','tool']]);
+function cartesianRows(type:string,title:string,rows:(string|[string,string])[],frame=false){
+ B.Blocks[type]={init:function(this:B.Block){
+  const heading=this.appendEndRowInput();
+  if(frame)heading.appendField('沿').appendField(new B.FieldDropdown(coordinateFrame().options as [string,string][]),'FRAME');
+  heading.appendField(title);
+  for(const row of rows){
+   if(typeof row==='string')this.appendEndRowInput().appendField(row);
+   else{
+    const [name,label]=row;
+    this.appendValueInput(name).setCheck('Number')
+     .appendField(new B.FieldLabel(label.padEnd(2,'\u00a0'),'piper-axis-label'));
+    this.appendEndRowInput();
+   }
+  }
+  this.setPreviousStatement(true);
+  this.setNextStatement(true);
+  this.setColour(colours.cart);
+  this.setInputsInline(true);
+ }};
+}
+const positionRows:[string,string][]=positionFields.map(name=>[name,name]);
+const quaternionRows:[string,string][]=quaternionFields.map(name=>[name,name.slice(1).toLowerCase()]);
+const directionRows:[string,string][]=directionFields.map(name=>[name,name.slice(1).toLowerCase()]);
+cartesianRows('p_shift','坐标系移动',['位移 mm',...positionRows],true);
+cartesianRows('p_xyz','末端直线移动',['位置 mm',...positionRows]);
+cartesianRows('p_pose6','末端直线移动',['位置 mm',...positionRows,'朝向 °',['RX','RX'],['RY','RY'],['RZ','RZ']]);
+cartesianRows('p_pose_quat','基座直线移动',['位置 mm',...positionRows,'四元数',...quaternionRows]);
+cartesianRows('p_pose_direction','基座直线移动',['位置 mm',...positionRows,'工具 +Z 方向',...directionRows]);
+cartesianRows('p_rotate_quat','坐标系相对旋转',['四元数',...quaternionRows],true);
+const poseChoice=()=>new B.FieldDropdown(()=>[['选择姿态','__none__'],...poseNames().map(name=>[name,name] as [string,string])]);
+function recordingNames(nodes:Instruction[]):string[]{
+ return nodes.flatMap(node=>node.op==='record'?[node.name]:
+  ['body','then','else'].flatMap(key=>Array.isArray(node[key])?recordingNames(node[key]):[]));
+}
+B.Extensions.register('p_gripper_unit',function(this:B.Block){
+ this.appendDummyInput().appendField(gripperUnit,'EFFORT_UNIT');this.setInputsInline(true);
+ this.setTooltip(()=>this.type==='p_open'?`张开到 ${gripperMax} mm`:`闭合到 ${gripperMin} mm`);
+});
 B.defineBlocksWithJsonArray([
  definition('p_start','程序开始',[],colours.base,{previousStatement:undefined,hat:'cap',deletable:false}),
  definition('p_enable','使能机械臂',[],colours.base),definition('p_home','回到起始位',[],colours.base),definition('p_zero','关节归零',[],colours.base),definition('p_rest','回到参考休息位',[],colours.base),
@@ -86,28 +125,61 @@ B.defineBlocksWithJsonArray([
  definition('p_print','打印 %1',[{type:'input_value',name:'VALUE'}],colours.base),definition('p_disable','失能机械臂 ⚠ 可能下落',[],colours.base),
  definition('p_joint','%1 转到 %2 °',[joint(),num('ANGLE')],colours.joint),definition('p_relative','%1 转动 %2 °',[joint(),num('ANGLE')],colours.joint),
 
- definition('p_shift','沿 %1 坐标系移动 X %2 Y %3 Z %4 mm',[dropdown('FRAME',[['基座','base'],['工具','tool']]),num('X'),num('Y'),num('Z')],colours.cart,{inputsInline:false}),
  definition('p_direction','末端向 %1 移动 %2 mm',[dropdown('DIR',[['上','z+'],['下','z-'],['前','x+'],['后','x-'],['左','y+'],['右','y-']]),num('DIST')],colours.cart),
- definition('p_xyz','末端直线移动 X %1 Y %2 Z %3 mm',[num('X'),num('Y'),num('Z')],colours.cart,{inputsInline:false}),
- definition('p_pose6','末端直线移动 X %1 Y %2 Z %3 mm RX %4 RY %5 RZ %6 °',['X','Y','Z','RX','RY','RZ'].map(n=>num(n)),colours.cart,{inputsInline:false}),
- definition('p_pose_quat','基座直线移动 X %1 Y %2 Z %3 mm 四元数 x %4 y %5 z %6 w %7',[...positionFields,...quaternionFields].map(num),colours.cart,{inputsInline:false}),
- definition('p_pose_direction','基座直线移动 X %1 Y %2 Z %3 mm 工具 +Z 方向 x %4 y %5 z %6',[...positionFields,...directionFields].map(num),colours.cart,{inputsInline:false}),
  definition('p_rotate','末端绕 %1 系 %2 旋转 %3 °',[dropdown('FRAME',[['基座','base'],['工具','tool']]),dropdown('AXIS',[['X','x'],['Y','y'],['Z','z']]),num('ANGLE')],colours.cart),
- definition('p_rotate_quat','按 %1 系相对旋转 四元数 x %2 y %3 z %4 w %5',[dropdown('FRAME',[['基座','base'],['工具','tool']]),...quaternionFields.map(num)],colours.cart,{inputsInline:false}),
  definition('p_grasp_check','方块核验 %1',[dropdown('KIND',[['双指夹住','held'],['夹持离桌 25 mm','lifted'],['释放到目标区','placed']])],colours.gripper,{tooltip:'在桌面抓放接触实验中检验这个时刻的物体状态。'}),
  definition('p_open','夹爪张开 力度 0.3',[],colours.gripper,{extensions:['p_gripper_unit']}),definition('p_close','夹爪闭合 力度 %1',[dropdown('FORCE',[['低 0.2','0.2'],['中 0.35','0.35'],['高 0.5','0.5']])],colours.gripper,{extensions:['p_gripper_unit']}),
 
- definition('p_record','记录当前姿态为 %1',[{type:'field_input',name:'NAME',text:'新姿态'}],colours.sensor),
+ definition('p_record','记录当前姿态为 %1',[{type:'field_input',name:'NAME',text:'新姿态'}],colours.sensor,
+  {tooltip:'接在主程序中。执行到这里时，把当时的关节角和夹爪开度保存到姿态库。后续可按这个名字使用姿态。'}),
+ definition('p_save_list','保存列表 %1 内容 %2',[listVariable(),{type:'input_value',name:'VALUE',check:'Array'}],colours.variable,
+  {tooltip:'给一组值起个名字。后面的积木可以按这个名字读取同一个列表'}),
+ {type:'p_read_list',message0:'列表 %1 的下标 %2',args0:[listVariable(),num('INDEX')],output:null,colour:colours.variable,
+  tooltip:'从选中的列表读取一个值。下标 0 是第一个，可以把取出的值接到关节角度输入框'},
 
 ]);
-B.Blocks.p_gripper={init:function(this:B.Block){this.appendValueInput('WIDTH').setCheck('Number').appendField('夹爪开到');this.appendValueInput('EFFORT').setCheck('Number').appendField('mm 力度');this.appendDummyInput().appendField(gripperUnit,'EFFORT_UNIT');this.setPreviousStatement(true);this.setNextStatement(true);this.setColour(colours.gripper);this.setInputsInline(true);}};
+B.Blocks.p_gripper={init:function(this:B.Block){this.appendValueInput('WIDTH').setCheck('Number').appendField('夹爪开到');this.appendValueInput('EFFORT').setCheck('Number').appendField('mm 力度');this.appendDummyInput().appendField(gripperUnit,'EFFORT_UNIT');this.setPreviousStatement(true);this.setNextStatement(true);this.setColour(colours.gripper);this.setInputsInline(true);this.setTooltip(()=>`目标开度 ${gripperMin}～${gripperMax} mm`);}};
 B.Blocks.p_movej={init:function(this:B.Block){for(const n of jointNumbers())this.appendValueInput('Q'+n).setCheck('Number').appendField(n===1?'所有关节 J1':'J'+n);this.setPreviousStatement(true);this.setNextStatement(true);this.setColour(colours.joint);this.setInputsInline(false);}};
-B.Blocks.p_sensor={init:function(this:B.Block){this.appendDummyInput().appendField('当前').appendField(new B.FieldDropdown(()=>[...jointNumbers().map(n=>['J'+n+' 角度 °','j'+n] as [string,string]),['夹爪开度 mm','gripper'],...['X mm','Y mm','Z mm','RX °','RY °','RZ °'].map((label,i)=>[(robotKey==='midi'?'末端参考点 ':'TCP ')+label,'e'+(i+1)] as [string,string]),['运行时间 s','time']]),'SENSOR');this.setOutput(true,'Number');this.setColour(colours.sensor);}};
-B.Blocks.p_pose_value={init:function(this:B.Block){this.appendDummyInput().appendField('姿态').appendField(new B.FieldDropdown(()=>[['选择姿态','__none__'],...poseNames().map(n=>[n,n] as [string,string])]),'POSE');this.setOutput(true,'Pose');this.setColour(colours.sensor);}};
-B.Blocks.p_pose_offset_value={init:function(this:B.Block){this.appendDummyInput().appendField('姿态').appendField(new B.FieldDropdown(()=>poseNames().length?poseNames().map(n=>[n,n]):[['请先记录姿态','__none__']]),'POSE');for(const n of ['X','Y','Z'])this.appendValueInput(n).setCheck('Number').appendField('偏移 '+n+' mm');this.setOutput(true,'Pose');this.setColour(colours.sensor);}};
-B.Blocks.p_move_value={init:function(this:B.Block){this.appendValueInput('POSE').setCheck('Pose').appendField('移动到姿态值');this.appendDummyInput().appendField(new B.FieldDropdown([['关节运动','movej'],['直线运动','linear_pose']]),'MODE');this.setPreviousStatement(true);this.setNextStatement(true);this.setColour(colours.joint);}};
+B.Blocks.p_sensor={init:function(this:B.Block){
+ this.appendDummyInput().appendField('读取').appendField(new B.FieldDropdown(()=>[
+  ...jointNumbers().map(n=>['J'+n+' 角度 °','j'+n] as [string,string]),['夹爪开度 mm','gripper'],
+  ...['X mm','Y mm','Z mm','RX °','RY °','RZ °'].map((label,i)=>[(robotKey==='midi'?'末端参考点 ':'TCP ')+label,'e'+(i+1)] as [string,string]),
+  ['运行时间 s','time'],
+ ]),'SENSOR');
+ this.setOutput(true,'Number');this.setColour(colours.sensor);
+ this.setTooltip('在运行时读取当前数值。可插入「打印」、算式或大小比较，例如判断 J1 角度是否大于 20°。');
+}};
+B.Blocks.p_pose_value={init:function(this:B.Block){
+ this.appendDummyInput().appendField('使用姿态').appendField(poseChoice(),'POSE');
+ this.setOutput(true,'Pose');this.setColour(colours.sensor);
+ this.setTooltip('选择姿态库中的名字，或选择前面「记录当前姿态」积木的名字。把它插入「移动到姿态值」的姿态输入口。');
+}};
+B.Blocks.p_pose_offset_value={init:function(this:B.Block){
+ this.appendDummyInput().appendField('姿态加偏移').appendField(poseChoice(),'POSE');
+ for(const axis of positionFields)this.appendValueInput(axis).setCheck('Number').appendField(axis+' mm');
+ this.setOutput(true,'Pose');this.setColour(colours.sensor);
+ this.setTooltip('以所选姿态为基准，在基座坐标系中加上 XYZ 偏移。例：Z 加 10 mm，末端目标向上 10 mm。将它插入「移动到姿态值」。');
+}};
+B.Blocks.p_move_value={init:function(this:B.Block){
+ this.appendValueInput('POSE').setCheck('Pose').appendField('移动到姿态值');
+ this.appendDummyInput().appendField(new B.FieldDropdown([['关节运动','movej'],['直线运动','linear_pose']]),'MODE');
+ this.setPreviousStatement(true);this.setNextStatement(true);this.setColour(colours.joint);
+ this.setTooltip('插入「使用姿态」或「姿态加偏移」。直线运动要求末端沿直线到达，关节运动允许各关节同时转向目标。');
+}};
 for(const [type,text,colour,offset] of [['p_pose','移动到姿态',colours.joint,false],['p_linear_pose','直线移动到姿态',colours.cart,false],['p_offset_pose','直线移动到姿态',colours.cart,true]] as const){
- B.Blocks[type]={init:function(this:B.Block){this.appendDummyInput().appendField(text).appendField(new B.FieldDropdown(()=>{const names=poseNames();return names.length?names.map(x=>[x,x]):[['请先记录姿态','__none__']];}),'POSE');if(offset)for(const n of ['X','Y','Z'])this.appendValueInput(n).setCheck('Number').appendField('偏移 '+n+' mm');this.setPreviousStatement(true);this.setNextStatement(true);this.setColour(colour);this.setTooltip('从右侧姿态库选择已记录的位置。');}};
+ B.Blocks[type]={init:function(this:B.Block){
+  this.appendEndRowInput().appendField(offset?'移动到姿态并偏移':text).appendField(poseChoice(),'POSE');
+  if(offset){
+   this.appendEndRowInput().appendField(new B.FieldDropdown([['直线运动','linear_pose'],['关节运动','movej']]),'MODE').appendField('偏移 mm');
+   for(const axis of positionFields){
+    this.appendValueInput(axis).setCheck('Number').appendField(new B.FieldLabel(axis,'piper-axis-label'));
+    this.appendEndRowInput();
+   }
+   this.setInputsInline(true);
+  }
+  this.setPreviousStatement(true);this.setNextStatement(true);this.setColour(colour);
+  this.setTooltip(offset?'选好基准姿态，填入沿基座坐标轴的偏移，例如 Z 填 10 表示向上 10 mm':'直接从下拉框选择已记录的姿态');
+ }};
 }
 const shadow=(v:number)=>({shadow:{type:'math_number',fields:{NUM:v}}});
 const block=(type:string,inputs?:any,fields?:Record<string,string|number>)=>({kind:'block',type,inputs:{...toolboxSockets(type),...inputs},...fields&&{fields}});
@@ -126,7 +198,12 @@ const mathExamples=()=>[
  label('文字'),block('text',undefined,{TEXT:'完成'}),
 ];
 const listExamples=()=>[
- label('创建和读取'),
+ label('机械臂示例'),
+ {kind:'button',text:'插入 J1 逐点巡检',callbackkey:'PIPER_LIST_INSPECTION'},
+ label('命名和读取'),
+ block('p_save_list',{VALUE:{shadow:angleList}}),
+ block('p_read_list',{INDEX:shadow(0)}),
+ label('直接使用列表'),
  {kind:'block',...angleList},
  block('lists_getIndex',{VALUE:sampleList,AT:shadow(0)}),
  block('lists_length',{VALUE:sampleList}),
@@ -140,11 +217,14 @@ const listExamples=()=>[
  block('lists_split',{INPUT:textShadow('10,20,30'),DELIM:textShadow(',')}),
 ];
 const toolbox=(level:string):any=>({kind:'categoryToolbox',contents:[
- {kind:'category',name:'基础',colour:colours.base,contents:[block('p_enable'),block('p_home'),block('p_zero'),block('p_rest'),block('p_speed',{VALUE:shadow(30)}),block('p_wait',{SECONDS:shadow(1)}),block('p_wait_until',{TIMEOUT:shadow(10)}),block('controls_if'),...(level!='beginner'?[block('p_print',{VALUE:{shadow:{type:'text',fields:{TEXT:'完成'}}}})]:[]),...(level=='advanced'?[block('p_disable')]:[])]},
+ {kind:'category',name:'基础',colour:colours.base,contents:[block('p_enable'),block('p_home'),block('p_zero'),block('p_speed',{VALUE:shadow(30)}),block('p_wait',{SECONDS:shadow(1)}),block('p_wait_until',{TIMEOUT:shadow(10)}),block('controls_if'),...(level!='beginner'?[block('p_print',{VALUE:{shadow:{type:'text',fields:{TEXT:'完成'}}}})]:[]),...(level=='advanced'?[block('p_disable')]:[])]},
  {kind:'category',name:'关节',colour:colours.joint,contents:[block('p_pose'),block('p_joint',{ANGLE:shadow(30)}),block('p_relative',{ANGLE:shadow(10)}),...(level!='beginner'?[block('p_movej',Object.fromEntries(initialQ.map((v,i)=>['Q'+(i+1),shadow(v)])))]:[])]},
- {kind:'category',name:'末端',colour:colours.cart,contents:[block('p_direction',{DIST:shadow(10)}),...(level!='beginner'?[block('p_linear_pose'),block('p_xyz',{X:shadow(250),Y:shadow(0),Z:shadow(300)})]:[]),...(level=='advanced'?[block('p_shift',{X:shadow(10),Y:shadow(0),Z:shadow(0)}),block('p_rotate',{ANGLE:shadow(5)}),block('p_pose6'),block('p_offset_pose',{X:shadow(0),Y:shadow(0),Z:shadow(10)})]:[])]},
- {kind:'category',name:'夹爪',colour:colours.gripper,contents:[block('p_open'),block('p_close'),...(robotKey==='midi'?[]:[block('p_grasp_check')]),...(level!='beginner'?[block('p_gripper',{WIDTH:shadow(35),EFFORT:shadow(.3)})]:[])]},
- ...(level!='beginner'?[{kind:'category',name:'感知',colour:colours.sensor,contents:[block('p_record'),block('p_sensor'),block('p_pose_value'),block('p_pose_offset_value',{X:shadow(0),Y:shadow(0),Z:shadow(10)}),block('p_move_value')]}]:[]),
+ {kind:'category',name:'末端',colour:colours.cart,contents:[block('p_direction',{DIST:shadow(10)}),...(level!='beginner'?[block('p_linear_pose'),block('p_offset_pose',{X:shadow(0),Y:shadow(0),Z:shadow(10)}),block('p_xyz',{X:shadow(250),Y:shadow(0),Z:shadow(300)})]:[]),...(level=='advanced'?[block('p_shift',{X:shadow(10),Y:shadow(0),Z:shadow(0)}),block('p_rotate',{ANGLE:shadow(5)}),block('p_pose6')]:[])]},
+ {kind:'category',name:'夹爪',colour:colours.gripper,contents:[block('p_open'),block('p_close'),...(robotKey==='midi'?[]:[block('p_grasp_check')]),...(level!='beginner'?[block('p_gripper',{WIDTH:shadow(Math.min(35,gripperMax)),EFFORT:shadow(.3)})]:[])]},
+ ...(level!='beginner'?[{kind:'category',name:'感知',colour:colours.sensor,contents:[
+  label('读取数值 · 插入打印或算式'),block('p_sensor'),
+  label('记录姿态 · 在动作积木中选择'),block('p_record'),
+ ]}]:[]),
  {kind:'category',name:'循环',colour:colours.loop,contents:[block('controls_repeat_ext',{TIMES:shadow(2)}),block('controls_whileUntil'),...(level!='beginner'?[block('controls_for',{FROM:shadow(1),TO:shadow(9),BY:shadow(1)})]:[])]},
  {kind:'category',name:'条件',colour:colours.logic,contents:[
    ...conditionChoices.map(([, ,type])=>block(type)),
@@ -183,9 +263,14 @@ export function expression(b:B.Block|null):any{
  case 'p_sensor':{const s=f('SENSOR');return s[0]=='j'?{get:'joint',index:+s[1]}:s[0]=='e'?{get:'ee',index:+s[1]}:{get:s};}
  case 'lists_create_with':return Array.from({length:(b as any).itemCount_},(_,i)=>v('ADD'+i));case 'lists_length':return calc('length',[v('VALUE')]);case 'lists_isEmpty':return calc('empty',[v('VALUE')]);
  case 'lists_getIndex':return calc('list_get',[v('VALUE'),f('MODE'),storedListWhere(f('WHERE')),b.getInput('AT')?.connection?v('AT'):1]);
+ case 'p_read_list':return calc('list_get',[{var:variableName(b)},'GET','FROM_START_ZERO',v('INDEX')]);
  case 'lists_repeat':return calc('list_repeat',[v('ITEM'),v('NUM')]);case 'lists_reverse':return calc('list_reverse',[v('LIST')]);case 'lists_sort':return calc('list_sort',[v('LIST'),f('TYPE'),Number(f('DIRECTION'))]);case 'lists_split':return calc('list_split',[v('INPUT'),v('DELIM'),f('MODE')]);case 'lists_getSublist':return calc('list_sublist',[v('LIST'),storedListWhere(f('WHERE1')),b.getInput('AT1')?.connection?v('AT1'):1,storedListWhere(f('WHERE2')),b.getInput('AT2')?.connection?v('AT2'):1]);
  case 'procedures_callreturn':return {call:f('NAME'),args:((b as any).arguments_||[]).map((_:any,i:number)=>v('ARG'+i))};
- case 'p_pose_value':if(f('POSE')==='__none__')throw new Error('请选择姿态，或拖入姿态值积木。');return {pose_ref:f('POSE')};case 'p_pose_offset_value':return {pose_ref:f('POSE'),offset:['X','Y','Z'].map(v)};
+ case 'p_pose_value':case 'p_pose_offset_value':{
+  const name=f('POSE');
+  if(name==='__none__')throw new Error('请选择姿态，或先记录一个姿态。');
+  return {pose_ref:name,...(b.type==='p_pose_offset_value'?{offset:positionFields.map(v)}:{})};
+ }
  default:throw new Error('未支持的表达式：'+b.type);
  }
 }
@@ -197,7 +282,17 @@ function statements(b:B.Block|null):Instruction[]{
   switch(b.type){
    case 'p_start':continue;case 'p_enable':a.op='enable';break;case 'p_disable':a.op='disable';break;case 'p_home':a.op='home';break;case 'p_zero':a.op='zero';break;case 'p_rest':a.op='rest';break;
    case 'p_speed':a={...a,op:'speed',value:v('VALUE')};break;case 'p_wait':a={...a,op:'wait',seconds:v('SECONDS')};break;case 'p_wait_until':a={...a,op:'wait_until',condition:v('CONDITION'),timeout:v('TIMEOUT')};break;case 'p_print':a={...a,op:'print',value:v('VALUE')};break;
-   case 'p_move_value':a={...a,op:f('MODE'),pose:v('POSE')};break;case 'p_pose':a={...a,op:'movej',pose:f('POSE')};break;case 'p_linear_pose':case 'p_offset_pose':a={...a,op:'linear_pose',pose:f('POSE'),...(b.type=='p_offset_pose'?{offset:['X','Y','Z'].map(v)}:{})};break;
+   case 'p_move_value':a={...a,op:f('MODE'),pose:v('POSE')};break;
+   case 'p_pose':case 'p_linear_pose':case 'p_offset_pose':{
+    const pose=f('POSE');
+    if(pose==='__none__')throw new Error('请选择姿态，或先记录一个姿态。');
+    if(b.type!=='p_offset_pose')a={...a,op:b.type==='p_pose'?'movej':'linear_pose',pose};
+    else{
+     const offset=positionFields.map(v);
+     a=f('MODE')==='movej'?{...a,op:'movej',pose:{pose_ref:pose,offset}}:{...a,op:'linear_pose',pose,offset};
+    }
+    break;
+   }
    case 'p_joint':case 'p_relative':a={...a,op:b.type=='p_joint'?'joint':'relative_joint',joint:+f('J'),angle:v('ANGLE')};break;
    case 'p_movej':a={...a,op:'movej',q:jointNumbers().map(i=>v('Q'+i))};break;
    case 'p_direction':{const dir=f('DIR');let d:any[]=[0,0,0];d['xyz'.indexOf(dir[0])]=dir[1]=='+'?v('DIST'):calc('neg',[v('DIST')]);a={...a,op:'shift',delta:d,frame:'base'};break;}
@@ -211,9 +306,9 @@ function statements(b:B.Block|null):Instruction[]{
    case 'p_rotate':a={...a,op:'rotate',frame:f('FRAME'),axis:f('AXIS'),angle:v('ANGLE')};break;
    case 'p_rotate_quat':a={...a,op:'rotate',frame:f('FRAME'),quat:quaternionFields.map(v)};break;
    case 'p_grasp_check':a={...a,op:'grasp_check',kind:f('KIND')};break;
-   case 'p_open':a={...a,op:'gripper',width:gripperMax,effort:.3};break;case 'p_close':a={...a,op:'gripper',width:0,effort:+f('FORCE')};break;case 'p_gripper':a={...a,op:'gripper',width:v('WIDTH'),effort:v('EFFORT')};break;
+   case 'p_open':a={...a,op:'gripper',width:gripperMax,effort:.3};break;case 'p_close':a={...a,op:'gripper',width:gripperMin,effort:+f('FORCE')};break;case 'p_gripper':a={...a,op:'gripper',width:v('WIDTH'),effort:v('EFFORT')};break;
    case 'p_record':a={...a,op:'record',name:f('NAME')};break;
-   case 'variables_set':a={...a,op:'set',name:variableName(b),value:v('VALUE')};break;case 'math_change':a={...a,op:'change',name:variableName(b),value:v('DELTA')};break;
+   case 'variables_set':case 'p_save_list':a={...a,op:'set',name:variableName(b),value:v('VALUE')};break;case 'math_change':a={...a,op:'change',name:variableName(b),value:v('DELTA')};break;
    case 'lists_getIndex':a={...a,op:'list_remove',list:v('VALUE'),where:storedListWhere(f('WHERE')),index:b.getInput('AT')?.connection?v('AT'):1};break;
    case 'lists_setIndex':a={...a,op:'list_set',list:v('LIST'),where:storedListWhere(f('WHERE')),mode:f('MODE'),index:b.getInput('AT')?.connection?v('AT'):1,value:v('TO')};break;
    case 'controls_repeat_ext':a={...a,op:'repeat',count:v('TIMES'),body:body('DO')};break;
@@ -230,12 +325,16 @@ function statements(b:B.Block|null):Instruction[]{
 
 export class Editor{
  workspace:B.WorkspaceSvg;level='beginner';onChange=()=>{};themes!:{light:B.Theme;dark:B.Theme};
+ onListExample=()=>{};
  private selection:BlockSelection;
+ private importingPoseNames:string[]=[];
  setTheme(dark:boolean){this.workspace.setTheme(this.themes[dark?'dark':'light']);}
  minimap:HTMLCanvasElement;limits:number[][]=[];
  constructor(element:HTMLElement,names:()=>string[]){
-  poseNames=names;
-  setConditionPoseNames(names);
+  poseNames=()=>[...new Set([...names(),...this.importingPoseNames,
+   ...(this.workspace?.getBlocksByType('p_record',false).map(block=>block.getFieldValue('NAME').trim())||[]),
+  ])].filter(name=>name&&name!=='__none__');
+  setConditionPoseNames(poseNames);
   const blockStyles={loop_blocks:{colourPrimary:colours.loop},logic_blocks:{colourPrimary:colours.logic},math_blocks:{colourPrimary:colours.math},variable_blocks:{colourPrimary:colours.variable},procedure_blocks:{colourPrimary:colours.base},list_blocks:{colourPrimary:colours.variable},text_blocks:{colourPrimary:colours.base}};const fontStyle={family:'Inter, Noto Sans CJK SC, sans-serif',size:12,weight:'500'};
   // AgileX neutral greys. Dark theme is a real Blockly theme (block colours stay true) instead of a CSS invert filter.
   this.themes={light:B.Theme.defineTheme('piper',{name:'piper',base:B.Themes.Classic,blockStyles,componentStyles:{workspaceBackgroundColour:'#fafafb',toolboxBackgroundColour:'#ffffff',toolboxForegroundColour:'#3a3d42',flyoutBackgroundColour:'#f0f1f3',flyoutForegroundColour:'#3a3d42',flyoutOpacity:1,scrollbarColour:'#c3c6cb',insertionMarkerColour:'#2f6bff',insertionMarkerOpacity:.35},fontStyle}),
@@ -252,6 +351,7 @@ export class Editor{
    return {...item, inputs:{...inputs,...item.inputs}};
   };
   this.workspace.registerToolboxCategoryCallback('VARIABLE', w=>B.Variables.flyoutCategory(w,false).map(dynamicSlots));
+  this.workspace.registerButtonCallback('PIPER_LIST_INSPECTION',()=>this.onListExample());
   this.workspace.registerToolboxCategoryCallback('PIPER_FUNCTIONS',w=>{
    const calls=B.Procedures.flyoutCategory(w,false).filter(item=>'type' in item&&item.type?.startsWith('procedures_call'));
    return [
@@ -290,6 +390,36 @@ export class Editor{
   this.workspace.updateToolbox(toolbox(this.level));
  }
  setLevel(level:string){this.level=level;this.workspace.updateToolbox(toolbox(level));}
+ insertListExample(){
+  const starts=this.workspace.getTopBlocks(false).filter(block=>block.type==='p_start');
+  const connection=starts.length===1?starts[0].lastConnectionInStack(false):null;
+  if(!connection)throw new Error('请保留一个可接动作的「程序开始」。');
+  const unusedName=(name:string)=>{
+   let candidate=name;
+   for(let number=2;B.Variables.nameUsedWithAnyType(candidate,this.workspace);number++)candidate=name+number;
+   return candidate;
+  };
+  const angles=unusedName('巡检角度');
+  const index=unusedName('巡检下标');
+  let lastEnable: B.Block|null=connection.getSourceBlock();
+  while(lastEnable&&!['p_enable','p_disable'].includes(lastEnable.type))lastEnable=lastEnable.getPreviousBlock();
+  const actions:Instruction[]=[
+   ...(lastEnable?.type==='p_enable'?[]:[{op:'enable'}]),
+   {op:'set',name:angles,value:[-20,0,20,0]},
+   {op:'for',name:index,start:0,end:calc('-',[calc('length',[{var:angles}]),1]),step:1,body:[
+    {op:'joint',joint:1,angle:calc('list_get',[{var:angles},'GET','FROM_START_ZERO',{var:index}])},
+    {op:'wait',seconds:.5},
+   ]},
+  ];
+  const group=B.Events.getGroup();
+  B.Events.setGroup(true);
+  try{
+   const example=this.appendInstructions(actions)!;
+   connection.connect(example.previousConnection!);
+   this.workspace.getToolbox()?.clearSelection();
+   this.workspace.centerOnBlock(example.id);
+  }finally{B.Events.setGroup(group);}
+ }
  compile(project:Project):Project{
   const tops=this.workspace.getTopBlocks(true);const starts=tops.filter(b=>b.type=='p_start');
   if(starts.length!=1)throw new Error('请保留一个“程序开始”，把动作积木连接在它下方。');
@@ -300,6 +430,7 @@ export class Editor{
  }
  load(project:Project){
   this.selection.clear();
+  this.importingPoseNames=[...recordingNames(project.program),...Object.values(project.functions||{}).flatMap(fn=>recordingNames(fn.body||[]))];
   B.Events.disable();this.workspace.clear();functionDefinitions=project.functions||{};
   try{
    if(project.workspace)B.serialization.workspaces.load(migrateLiteralInputs(project.workspace),this.workspace);
@@ -308,7 +439,7 @@ export class Editor{
     const start=this.newBlock('p_start',{},'program-start');const first=this.appendInstructions(project.program);if(first)start.nextConnection!.connect(first.previousConnection!);start.moveBy(28,28);
    }
    for(const b of this.workspace.getAllBlocks(false)){fillValueSockets(b);syncConditionMenus(b);b.getField('EFFORT_UNIT')?.setValue(gripperUnit);}
-  }finally{B.Events.enable();this.resize();this.drawMinimap();this.validateNumbers();}
+  }finally{this.importingPoseNames=[];B.Events.enable();this.resize();this.drawMinimap();this.validateNumbers();}
  }
  newBlock(type:string,fields:Record<string,any>={},id?:string){const b=this.workspace.newBlock(type,id);for(const [key,value] of Object.entries(fields))b.setFieldValue(String(value),key);b.initSvg();b.render();return b;}
  attach(b:B.Block,name:string,x:any){const connection=b.getInput(name)?.connection;if(!connection)return;if(typeof x==='number'||typeof x==='string'||typeof x==='boolean'){
@@ -335,6 +466,10 @@ export class Editor{
   else if(op=='%'){b=this.newBlock('math_modulo');ins=['DIVIDEND','DIVISOR'];}
   else if(['length','empty'].includes(op)){b=this.newBlock(op=='length'?'lists_length':'lists_isEmpty');ins=['VALUE'];}
   else if(op=='item'){b=this.newBlock('lists_getIndex',{MODE:'GET',WHERE:'FROM_START'});this.attach(b,'VALUE',a[0]);this.attach(b,'AT',blockListIndex('FROM_START',a[1]));return b;}
+  else if(op=='list_get'&&a[0]?.var&&a[1]==='GET'&&a[2]==='FROM_START_ZERO'){
+   const variable=this.workspace.getVariable(a[0].var)||this.workspace.createVariable(a[0].var);
+   b=this.newBlock('p_read_list',{VAR:variable.getId()});this.attach(b,'INDEX',a[3]??0);return b;
+  }
   else if(op=='list_get'){b=this.newBlock('lists_getIndex',{MODE:a[1],WHERE:blockListWhere(a[2])});this.attach(b,'VALUE',a[0]);if(b.getInput('AT')?.connection)this.attach(b,'AT',blockListIndex(a[2],a[3]));return b;}
   else if(op=='list_repeat'){b=this.newBlock('lists_repeat');ins=['ITEM','NUM'];}
   else if(op=='list_reverse'){b=this.newBlock('lists_reverse');ins=['LIST'];}
@@ -354,8 +489,25 @@ export class Editor{
     case 'wait_until':b=create('p_wait_until');input('CONDITION',a.condition);input('TIMEOUT',a.timeout||10);break;
     case 'print':b=create('p_print');input('VALUE',a.value);break;
     case 'joint':case 'relative_joint':b=create(a.op=='joint'?'p_joint':'p_relative',{J:a.joint});input('ANGLE',a.angle);break;
-    case 'movej':if(typeof a.pose=='object'){b=create('p_move_value',{MODE:'movej'});input('POSE',a.pose);}else if(a.pose)b=create('p_pose',{POSE:a.pose});else{b=create('p_movej');a.q.forEach((v:any,i:number)=>input('Q'+(i+1),v));}break;
-    case 'linear_pose':if(typeof a.pose=='object'){b=create('p_move_value',{MODE:'linear_pose'});input('POSE',a.pose);break;}b=create(a.offset?'p_offset_pose':'p_linear_pose',{POSE:a.pose});if(a.offset)a.offset.forEach((v:any,i:number)=>input('XYZ'[i],v));break;
+    case 'movej':case 'linear_pose':{
+     const name=typeof a.pose==='string'?a.pose:a.pose?.pose_ref;
+     const explicitOffset=a.op==='linear_pose'?a.offset:undefined;
+     const poseOffset=a.pose?.offset;
+     const offset=poseOffset&&explicitOffset
+      ?positionFields.map((_,i)=>calc('+',[poseOffset[i],explicitOffset[i]]))
+      :poseOffset??explicitOffset;
+     if(typeof name==='string'){
+      if(offset){
+       b=create('p_offset_pose',{POSE:name,MODE:a.op});
+       positionFields.forEach((axis,i)=>input(axis,offset[i]));
+      }else b=create(a.op==='movej'?'p_pose':'p_linear_pose',{POSE:name});
+     }else if(a.pose&&typeof a.pose==='object'){
+      b=create('p_move_value',{MODE:a.op});input('POSE',a.pose);
+     }else{
+      b=create('p_movej');a.q.forEach((v:any,i:number)=>input('Q'+(i+1),v));
+     }
+     break;
+    }
     case 'shift':b=create('p_shift',{FRAME:a.frame||'base'});a.delta.forEach((v:any,i:number)=>input('XYZ'[i],v));break;
     case 'movel':
      b=create(a.quat?'p_pose_quat':a.tool_z?'p_pose_direction':a.rpy?'p_pose6':'p_xyz');
@@ -376,7 +528,7 @@ export class Editor{
     case 'grasp_check':b=create('p_grasp_check',{KIND:a.kind});break;
     case 'gripper':b=create('p_gripper');input('WIDTH',a.width);input('EFFORT',a.effort??.3);break;
     case 'record':b=create('p_record',{NAME:a.name});break;
-    case 'set':case 'change':{const variable=this.workspace.getVariable(a.name)||this.workspace.createVariable(a.name);b=create(a.op=='set'?'variables_set':'math_change',{VAR:variable!.getId()});input(a.op=='set'?'VALUE':'DELTA',a.value);break;}
+    case 'set':case 'change':{const variable=this.workspace.getVariable(a.name)||this.workspace.createVariable(a.name);b=create(a.op==='change'?'math_change':Array.isArray(a.value)?'p_save_list':'variables_set',{VAR:variable.getId()});input(a.op==='set'?'VALUE':'DELTA',a.value);break;}
     case 'repeat':b=create('controls_repeat_ext');input('TIMES',a.count);break;
     case 'for':{const variable=this.workspace.getVariable(a.name)||this.workspace.createVariable(a.name);b=create('controls_for',{VAR:variable!.getId()});input('FROM',a.start);input('TO',a.end);input('BY',a.step);break;}
     case 'while':b=create('controls_whileUntil',{MODE:a.until?'UNTIL':'WHILE'});input('BOOL',a.condition);break;
@@ -399,6 +551,29 @@ export class Editor{
  undo(redo=false){this.workspace.undo(redo);}
  arrange(){this.workspace.cleanUp();}
  search(text:string){const hits=this.workspace.getAllBlocks(false).filter(b=>b.toString().includes(text));if(hits[0]){this.workspace.centerOnBlock(hits[0].id);this.highlight(hits[0].id);}return hits.length;}
- validateNumbers(){if(!this.limits.length)return;for(const b of this.workspace.getAllBlocks(false)){let msg:string|null=null;if(b.type=='p_joint'){const child=b.getInputTargetBlock('ANGLE');if(child?.type=='math_number'){const j=Number(b.getFieldValue('J'))-1,v=Number(child.getFieldValue('NUM')),[lo,hi]=this.limits[j];if(v<lo||v>hi)msg=`J${j+1} 范围 ${lo.toFixed(1)}°～${hi.toFixed(1)}°。`;}}if(b.type=='p_movej'){for(let j=0;j<jointCount;j++){const c=b.getInputTargetBlock('Q'+(j+1));if(c?.type=='math_number'){const v=Number(c.getFieldValue('NUM')),[lo,hi]=this.limits[j];if(v<lo||v>hi)msg=`J${j+1} 范围 ${lo.toFixed(1)}°～${hi.toFixed(1)}°。`;}}}b.setWarningText(msg,'input-limit');b.getSvgRoot()?.classList.toggle('piper-invalid',!!msg);}}
+ validateNumbers(){
+  for(const block of this.workspace.getAllBlocks(false)){
+   let warning:string|null=null;
+   if(block.type==='p_gripper'){
+    const width=block.getInputTargetBlock('WIDTH');
+    if(width?.type==='math_number'){
+     const value=Number(width.getFieldValue('NUM'));
+     if(value<gripperMin||value>gripperMax)warning=`夹爪开度 ${gripperMin}～${gripperMax} mm`;
+    }
+   }
+   if(this.limits.length&&['p_joint','p_movej'].includes(block.type)){
+    const single=block.type==='p_joint';
+    const joints=single?[Number(block.getFieldValue('J'))]:jointNumbers();
+    for(const joint of joints){
+     const angle=block.getInputTargetBlock(single?'ANGLE':'Q'+joint);
+     if(angle?.type!=='math_number')continue;
+     const value=Number(angle.getFieldValue('NUM')),[low,high]=this.limits[joint-1];
+     if(value<low||value>high)warning=`J${joint} 范围 ${low.toFixed(1)}°～${high.toFixed(1)}°。`;
+    }
+   }
+   block.setWarningText(warning,'input-limit');
+   block.getSvgRoot()?.classList.toggle('piper-invalid',!!warning);
+  }
+ }
  drawMinimap(){const blocks=this.workspace.getAllBlocks(false),ctx=this.minimap.getContext('2d')!;ctx.clearRect(0,0,112,74);if(!blocks.length)return;const rects=blocks.map(b=>({b,p:b.getRelativeToSurfaceXY(),s:b.getHeightWidth()}));const minx=Math.min(...rects.map(r=>r.p.x)),miny=Math.min(...rects.map(r=>r.p.y)),maxx=Math.max(...rects.map(r=>r.p.x+r.s.width)),maxy=Math.max(...rects.map(r=>r.p.y+r.s.height));const scale=Math.min(102/Math.max(1,maxx-minx),64/Math.max(1,maxy-miny));for(const r of rects){ctx.fillStyle=r.b.getColour();ctx.globalAlpha=.65;ctx.fillRect(5+(r.p.x-minx)*scale,5+(r.p.y-miny)*scale,Math.max(1,r.s.width*scale),Math.max(1,Math.min(r.s.height,28)*scale));}ctx.globalAlpha=1;this.minimap.onclick=e=>{const x=(e.offsetX-5)/scale+minx,y=(e.offsetY-5)/scale+miny;const nearest=[...rects].sort((a,b)=>Math.hypot(a.p.x-x,a.p.y-y)-Math.hypot(b.p.x-x,b.p.y-y))[0];this.workspace.centerOnBlock(nearest.b.id);this.highlight(nearest.b.id);};}
 }

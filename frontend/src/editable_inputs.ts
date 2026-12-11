@@ -143,6 +143,17 @@ export function migrateLiteralInputs(state:any) {
 
   function visit(block:any) {
     if (!block) return;
+    if(block.type==='p_move_value'){
+      const source=block.inputs?.POSE;
+      const pose=source?.block??source?.shadow;
+      const mode=block.fields?.MODE??'movej';
+      if(pose?.type==='p_pose_value'||pose?.type==='p_pose_offset_value'){
+        const offset=pose.type==='p_pose_offset_value';
+        block.type=offset?'p_offset_pose':mode==='linear_pose'?'p_linear_pose':'p_pose';
+        block.fields={POSE:pose.fields?.POSE??'__none__',...(offset?{MODE:mode}:{})};
+        block.inputs=offset?pose.inputs:{};
+      }
+    }
     for (const [name, entry] of Object.entries(block.inputs ?? {}) as [string,any][]) {
       const child = entry.block;
       if (child && !entry.shadow && ['math_number','text','logic_boolean'].includes(child.type)
@@ -168,6 +179,10 @@ export function migrateLiteralInputs(state:any) {
     }
     visit(block.next?.block);
   }
-  for (const block of copy.blocks?.blocks ?? []) visit(block);
+  if(copy.blocks?.blocks){
+    // A detached named-pose value has no executable parent.
+    copy.blocks.blocks=copy.blocks.blocks.filter((block:any)=>block.type!=='p_pose_value');
+    for(const block of copy.blocks.blocks)visit(block);
+  }
   return copy;
 }

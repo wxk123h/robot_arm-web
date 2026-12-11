@@ -22,9 +22,7 @@ async function switchRobot(id){
 async function verify(robot,variation,engine){
  let req;
  const event=page.waitForRequest(r=>r.url().endsWith(engine==='mujoco'?'/api/classroom/grasp/mujoco':'/api/classroom/grasp/trajectory'));
- if(variation==='normal'){
-  await page.locator('#run').click(); // normal classroom F5/run entry point.
- }else await page.locator('#grasp-verify').click();
+ await page.locator('#grasp-verify').click();
  const request=await event;req=request.postDataJSON();
  const payload=await (await request.response()).json();
  if(engine==='mujoco'){assert.equal(payload.result.engine,'mujoco');assert.equal(payload.result.engine_version,'3.10.0');assert.equal(payload.result.solver_hz,480);assert.ok(payload.result.native_steps>100);}

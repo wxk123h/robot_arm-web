@@ -21,7 +21,7 @@ def test_class_compiles_model_geometry_and_exact_checkpoint_times(robot):
     assert all(a['t']<b['t'] for a,b in zip(data['samples'],data['samples'][1:]))
     assert [c['kind'] for c in data['checks']]==['held','lifted','placed']
     assert all(c['block'] for c in data['checks'])
-    assert [c['width'] for c in data['commands']]==[65,0,65]
+    assert [c['width'] for c in data['commands']]==[65,3 if robot=='piper' else 0,65]
 
 
 def test_static_midi_gripper_and_feedback_branches_are_explicit():

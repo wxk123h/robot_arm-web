@@ -38,13 +38,144 @@ async def test_manual_gripper_moves_mock_jaw_only_and_gives_reached_feedback(rob
     assert rt.sim.gripper_enabled and not rt.sim.enabled and arm.commands==0
 
 
-async def test_real_jaw_only_requires_rehearsal_one_time_unlock_and_fresh_measured_start():
+@pytest.mark.parametrize('mode', ['sim', 'real'])
+@pytest.mark.parametrize('robot', ['piper', 'piper_x', 'nero', 'midi'])
+async def test_direct_gripper_retargets_only_the_jaw(mode,robot,monkeypatch):
+    rt,arm=rig(mode, robot)
+    driver=rt.driver
+    original=driver.send_gripper_only
+    joints=driver.q.copy()
+    writes=[]
+    first=asyncio.Event()
+
+    def send(width,effort):
+        writes.append((width,effort))
+        original(width,effort)
+        first.set()
+
+    monkeypatch.setattr(driver,'send_gripper_only',send)
+    command={'type':'gripper_move','mode':mode,'width':8,'effort':.2}
+    async def beat():
+        while True:
+            await rt.command('operator',{'type':'heartbeat'})
+            await asyncio.sleep(.05)
+    heartbeat=asyncio.create_task(beat())
+    try:
+        await rt.command('operator',command)
+        await asyncio.wait_for(first.wait(),1)
+        task=rt.task
+        await rt.command('operator',{**command,'width':22})
+        await rt.command('operator',{**command,'width':48,'effort':.24})
+        assert rt.task is task
+        await asyncio.wait_for(task,3)
+        assert writes==[(8,.2),(48,.24)]
+        assert rt.run['status']=='completed'
+        assert abs(driver.read_state().gripper-48)<=.5
+        np.testing.assert_array_equal(joints,driver.q)
+        assert not driver.enabled and arm.enables==0
+    finally:
+        heartbeat.cancel()
+        await asyncio.gather(heartbeat,return_exceptions=True)
+        await rt.shutdown()
+
+
+async def test_direct_gripper_rejects_stale_feedback_and_invalid_effort(monkeypatch):
+    rt,arm=rig('real')
+    command={'type':'gripper_move','mode':'real','width':8,'effort':.2}
+    with pytest.raises(ProgramError,match='力度'):
+        await rt.command('operator',{**command,'effort':999})
+    read=arm.read_state
+    def stale():
+        state=read()
+        state.gripper_feedback_age_ms=150
+        return state
+    monkeypatch.setattr(arm,'read_state',stale)
+    with pytest.raises(ProgramError,match='夹爪反馈'):
+        await rt.command('operator',command)
+    assert not arm.commands and not arm.enables and rt.task is None
+    await rt.shutdown()
+
+
+async def test_piper_manual_torque_limit_only_in_real_mode():
+    from backend.drivers.piper_x import PiperXDriver
+
+    rt, arm = rig('real', 'piper')
+    adapter = PiperXDriver(profile={'robot_id': 'piper'})
+    arm.manual_gripper_effort_limit = adapter.manual_gripper_effort_limit
+    arm.manual_gripper_effort_default = adapter.manual_gripper_effort_default
+    try:
+        default = rt.settings.gripper_effort
+        assert default == .5 and rt.state()['direct_gripper_effort_max'] == 3
+        assert rt.state()['direct_gripper_effort_default'] == 1
+        assert rt.safety.gripper_width_limits() == (3, 65)
+        cmd = {'type': 'gripper_move', 'mode': 'real', 'width': 35}
+        with pytest.raises(ProgramError, match='力度'):
+            await rt.command('operator', {**cmd, 'effort': 3.01})
+        for width in (2.99, 65.01):
+            with pytest.raises(ProgramError, match='3～65 mm'):
+                await rt.command('operator', {**cmd, 'width': width, 'effort': 3})
+        for width in (3, 65):
+            assert rt.safety.gripper(width, .3)[0] == width
+        for width in (0, 70):
+            rt.safety.gripper_feedback(width)
+            with pytest.raises(ProgramError, match='3～65 mm'):
+                rt.safety.gripper(width, .3)
+        with pytest.raises(ProgramError, match='力度'):
+            await preview(rt, 35, 3)
+        await rt.command('operator', {**cmd, 'effort': 3})
+        await asyncio.wait_for(rt.task, 1)
+        assert rt.run['status'] == 'completed'
+        assert rt.state()['gripper_action']['effort'] == 3 and arm.enables == 0
+
+        rt.mode = 'sim'
+        assert rt.state()['direct_gripper_effort_max'] == default
+        assert rt.state()['direct_gripper_effort_default'] == default
+        with pytest.raises(ProgramError, match='力度'):
+            await rt.command('operator', {**cmd, 'mode': 'sim', 'effort': 3})
+    finally:
+        await rt.shutdown()
+
+
+async def test_opening_timeout_holds_measured_position_without_an_error_notice(monkeypatch):
+    rt, arm = rig('real', 'piper')
+    rt.settings.arrival_timeout = 1
+    arm.manual_gripper_effort_limit = 3.0
+    goal = rt.safety.gripper_width_limits()[1]
+    arm.gripper = arm.gripper_target = goal - 5
+    arm.gripper_enabled = True
+    events = []
+    hold = arm.hold
+
+    async def collect(event):
+        events.append(event.copy())
+
+    def hold_position():
+        events.append({'type': 'hold'})
+        hold()
+
+    monkeypatch.setattr(rt, 'emit', collect)
+    monkeypatch.setattr(arm, 'hold', hold_position)
+    monkeypatch.setattr(arm, 'send_gripper_only', lambda width, effort: None)
+    try:
+        await rt.command('operator', {'type': 'gripper_move', 'mode': 'real', 'width': goal, 'effort': 1})
+        while not rt.task.done():
+            await rt.command('operator', {'type': 'heartbeat'})
+            await asyncio.sleep(.025)
+        assert rt.run['status'] == 'stopped' and not rt.run['completed']
+        assert arm.gripper_target == goal - 5
+        assert [event['type'] for event in events].count('hold') == 1
+        assert not any(event['type'] == 'error' for event in events)
+    finally:
+        await rt.shutdown()
+
+
+async def test_real_jaw_only_requires_rehearsal_confirmation_and_fresh_measured_start():
     rt,arm=rig('real')
     token=await preview(rt,32)
-    cmd={'type':'gripper_execute','mode':'real','confirmed':True,'id':token}
-    with pytest.raises(ProgramError,match='解锁'):await rt.command('operator',cmd)
+    cmd={'type':'gripper_execute','mode':'real','id':token}
+    with pytest.raises(ProgramError,match='确认'):await rt.command('operator',cmd)
     assert arm.commands==arm.enables==0
-    cmd.update(id=await preview(rt,32),unlock_code=MOTION_UNLOCK_CODE)
+    cmd.update(id=await preview(rt,32),confirmed=True)
     arm.gripper=arm.gripper_target=29.
     with pytest.raises(ProgramError,match='起点'):await rt.command('operator',cmd)
     assert arm.commands==arm.enables==0
@@ -56,6 +187,7 @@ async def test_real_jaw_only_requires_rehearsal_one_time_unlock_and_fresh_measur
     assert arm.commands==1 and arm.enables==0
     assert list(arm.q)==[0]*6 and not arm.enabled and abs(arm.gripper-31)<=.5
     with pytest.raises(ProgramError,match='预演'):await rt.command('operator',cmd)
+    await rt.shutdown()
 
 
 async def test_read_only_cannot_preview_or_send_real_jaw_and_stale_width_is_unavailable():

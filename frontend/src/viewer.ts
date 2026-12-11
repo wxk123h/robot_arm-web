@@ -12,7 +12,7 @@ import type {Pose,RobotProfile} from './types';
 import {previewJoints,positionServoStep,poseServoStep,rotationError,poseRotationWeight} from './pose-preview';
 
 type ElbowGeometry={angle:number;xyz:number[];center:number[];axis:number[];u:number[];v:number[];radius:number};
-const DEFAULT_PROFILE:RobotProfile={id:'piper',name:'PiPER',dof:6,urdf:'/urdf/piper/piper.urdf',joint_names:Array.from({length:6},(_,i)=>'joint'+(i+1)),link_names:Array.from({length:6},(_,i)=>'link'+(i+1)),flange_link:'link6',gripper_joints:[{name:'joint7',multiplier:.0005},{name:'joint8',multiplier:-.0005}],initial_q:[0,0,0,0,0,0],home_q:[0,2,-2,0,0,0],zero_q:[0,0,0,0,0,0],tcp_mm:[0,0,135.8]};
+const DEFAULT_PROFILE:RobotProfile={id:'piper',name:'PiPER',dof:6,urdf:'/urdf/piper/piper.urdf',joint_names:Array.from({length:6},(_,i)=>'joint'+(i+1)),link_names:Array.from({length:6},(_,i)=>'link'+(i+1)),flange_link:'link6',gripper_max:70,gripper_joints:[{name:'joint7',multiplier:.0005},{name:'joint8',multiplier:-.0005}],initial_q:[0,0,0,0,0,0],home_q:[0,2,-2,0,0,0],zero_q:[0,0,0,0,0,0],tcp_mm:[0,0,135.8]};
 type TeachingTargetView={id:string;source:string;seq:number;solved_seq:number;solution_seq:number;continuation_step?:number;input_kind?:'pose'|'elbow'|'joints';status:string;q:number[];gripper:number;xyz:number[];quat:number[];reason?:string;elbow?:ElbowGeometry|null};
 type RenderedRobot={q:number[];xyz:number[];quat:number[];gripper:number;visible:boolean;alpha:number;depthWrite:boolean;role:string};
 type RealDragConstraint='position'|'locked'|'rotate';
@@ -43,8 +43,7 @@ export class Viewer{
  private qaJointPoints=new WeakMap<URDFRobot,Map<number,{mesh:T.Mesh;point:T.Vector3}>>();
  private solidForMaterial=new WeakMap<T.Material,T.MeshStandardMaterial>();
  private armMaterials=new WeakMap<T.Mesh,{solid:T.MeshStandardMaterial;reference:T.MeshBasicMaterial}>();
- private running=false;private renderFrame=0;private renderedState:RenderedState|null=null;
- private simulationPaused=false;
+ private running=false;private gripperMoving=false;private renderFrame=0;private renderedState:RenderedState|null=null;
  private inputSerial=0;private inputSeq=0;private inputAt=0;private inputKind:string|null=null;private solutionReceivedAt=0;private gestureStartSerial=0;
  private gestureStartedAt=0;private predictedPose=false;
  onPositionCommit=(_q:number[],_errorMm:number,_errorDeg?:number)=>{};
@@ -246,9 +245,11 @@ export class Viewer{
  }
  get teachingActive(){return !!this.teaching||this.markerInitialized;}
  setState(state:any){
-  const running=['running','paused'].includes(state.run.status),executionChanged=this.running!==running;this.running=running;
+  const running=['running','paused'].includes(state.run.status);
+  const gripperMoving=running&&state.run.operation==='gripper';
+  const executionChanged=this.running!==running||this.gripperMoving!==gripperMoving;
+  this.running=running;this.gripperMoving=gripperMoving;
   const modeChanged=this.mode!==state.mode;this.mode=state.mode;this.simQ=state.sim.q.slice();this.simGrip=state.sim.gripper;
-  this.simulationPaused=state.mode==='sim'&&state.run.status==='paused';
   if(this.realDrag){
    if(this.mode!=='real'||running||state.estop||!state.motion_allowed)this.finishRealDrag();
    else if(!state.real?.connected||state.real.error||!fresh(state.real.feedback_age_ms)){
@@ -258,10 +259,8 @@ export class Viewer{
   }
   if(this.positionDrag&&(state.mode!=='sim'||running))this.finishPositionDrag(false);
   if(!this.teaching){
-   const commanded=state.comparison?.reference==='real_command'?state.comparison.target_q:state.ghost_target;
    const realQ=Array.isArray(state.real?.q)&&state.real.q.length===this.profile.dof?state.real.q:null;
-   // 真机模式：蓝色手臂改为显示真实 FK 反馈，而不再显示规划目标。
-   this.targetQ=(state.mode==='real'?(realQ||state.sim.q):(commanded?commanded:state.sim.q)).slice();
+   this.targetQ=(state.mode==='real'&&realQ?realQ:state.sim.q).slice();
    this.targetGrip=state.mode==='real'&&state.gripper_setpoint!=null?state.gripper_setpoint:state.sim.gripper;
   }
   const visible=!!state.real&&fresh(state.real.feedback_age_ms)&&state.real.q?.length===this.profile.dof&&state.real.q.every(Number.isFinite);
@@ -525,7 +524,7 @@ export class Viewer{
   * Execution reverses that emphasis to the moving actual feedback/current arm.
   */
  styleArms(){
-  const editing=!!this.poseReference||this.teachingActive&&!this.running;
+  const editing=!!this.poseReference||this.teachingActive&&(!this.running||this.gripperMoving);
   const hardwareView=!!this.real?.visible&&this.mode!=='sim'&&!this.poseReference;
   const paint=(arm:URDFRobot|undefined,primary:boolean)=>{if(!arm)return;const casts=primary&&!(editing&&this.dragging);arm.userData.castsShadow=casts;arm.userData.visualRole=primary?'primary':'reference';
    arm.traverse(o=>{if(!(o instanceof T.Mesh))return;const materials=this.armMaterials.get(o);if(!materials)return;
@@ -769,7 +768,8 @@ export class Viewer{
   if(this.positionDrag)this.advancePositionDrag(now,dt);
   if(this.realDrag)this.advanceRealDrag(now);
   if(this.resizePending&&!this.dragging)this.resize();
-  let alpha=this.playbackQ!==null||this.teachingActive&&!this.running?1:reduce?1:1-Math.exp(-dt/.065);
+  const armExecuting=this.running&&!this.gripperMoving;
+  let alpha=this.playbackQ!==null||this.teachingActive&&!armExecuting?1:reduce?1:1-Math.exp(-dt/.065);
   const predicted=this.pointerPreview(now);
   this.predictedPose=!!predicted;
   const referenceAlpha=reduce?1:1-Math.exp(-dt/.065),displayQ=this.positionDrag?this.q:(this.previewQ||this.playbackQ||predicted||this.targetQ);
@@ -777,14 +777,17 @@ export class Viewer{
   // only the virtual Cartesian goal at a bounded rate, preserving the joint
   // vector's direction. Driver feedback, replay and joint editing keep their
   // own display semantics.
-  if((this.cartesianGoal||predicted)&&!this.running&&!this.poseReference&&!this.previewQ&&!this.playbackQ&&!this.localJointQ){
+  if((this.cartesianGoal||predicted)&&!armExecuting&&!this.poseReference&&!this.previewQ&&!this.playbackQ&&!this.localJointQ){
    const span=Math.max(...displayQ.map((v,i)=>Math.abs(v-this.q[i])));
    if(span>0)alpha=Math.min(1,6/span,150*dt/span);
   }
   const displayGrip=this.previewQ?this.previewGrip??this.targetGrip:this.playbackQ?this.playbackGrip??this.targetGrip:this.targetGrip;
   const blend=(from:number,to:number,k:number)=>Math.abs(from-to)<.00001?to:T.MathUtils.lerp(from,to,k);
-  this.q=this.simulationPaused?this.simQ.slice():this.q.map((q,i)=>blend(q,displayQ[i],alpha));
-  this.realQ=this.targetReal.slice();this.grip=this.simulationPaused?this.simGrip:blend(this.grip,displayGrip,alpha);
+  // An executing program uses the same simulated feedback as the joint panel.
+  const simExecuting=this.mode==='sim'&&armExecuting;
+  const simJawMoving=this.mode==='sim'&&this.gripperMoving;
+  this.q=simExecuting?this.simQ.slice():this.q.map((q,i)=>blend(q,displayQ[i],alpha));
+  this.realQ=this.targetReal.slice();this.grip=simExecuting||simJawMoving?this.simGrip:blend(this.grip,displayGrip,alpha);
   this.referenceQ=this.referenceQ.map((q,i)=>blend(q,this.simQ[i],referenceAlpha));this.referenceGrip=blend(this.referenceGrip,this.simGrip,referenceAlpha);
   if(this.ghost){this.apply(this.ghost,this.poseReference?.q||this.q,this.poseReference?.gripper??this.grip);if(this.real?.visible)this.apply(this.real,this.realQ,this.realGrip);if(this.reference?.visible)this.apply(this.reference,this.referenceQ,this.referenceGrip);
    const arm=this.poseReference?this.ghost:this.mode==='real'&&this.real?.visible?this.real:this.running&&this.reference?.visible?this.reference:!this.teachingActive&&this.mode=='observe'&&this.real?.visible?this.real:this.ghost;

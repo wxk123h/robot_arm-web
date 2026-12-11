@@ -6,7 +6,7 @@ from .config import load_settings,load_student_settings,Settings,save_student_se
 from .models import robot_profile
 from .kinematics import Kinematics,cartesian_drag_step
 from .safety import Safety,ProgramError,finite,sdk_speed_percent
-from .planner import Planner
+from .planner import Planner,simulation_motion_samples
 from .interpreter import Context,MOTION_OPS,motion_target,preflight,digest,validate_project,CONDITION_POLL_SECONDS
 from .drivers.mock import MockDriver
 from .interaction import Interaction
@@ -109,7 +109,10 @@ class Runtime:
             'estop':self.estop,'speed':self.settings.speed*self.speed_override,'sdk_speed':self.sdk_speed,
             'active_sdk_speed':getattr(self.hardware,'joint_speed',self.sdk_speed),
             'motion_allowed':bool(self.hardware and self.hardware.allow_motion),'ghost_target':self.ghost_target,
-            'protocol_info':self.protocol_info(),'gripper_command_unit':station_effort_unit(self),'comparison':compare_state(self,sim,real),'gripper_setpoint':self.gripper_setpoint,'gripper_action':self.grip_control.last,
+            'protocol_info':self.protocol_info(),'gripper_command_unit':station_effort_unit(self),'direct_gripper_available':True,
+            'direct_gripper_effort_max':self.grip_control.direct_effort_limit(self.mode),
+            'direct_gripper_effort_default':self.grip_control.direct_effort_default(self.mode),
+            'comparison':compare_state(self,sim,real),'gripper_setpoint':self.gripper_setpoint,'gripper_action':self.grip_control.last,
             'motion_unlocked':self.motion_lock.unlocked(self.owner,self.robot_id),'joint_trajectory':self.joint_trajectories.state(),**self.interaction.state()}
     async def start_services(self):
         async def broadcast():
@@ -392,7 +395,8 @@ class Runtime:
             for cycle in range(cycles):
                 if time.perf_counter()>deadline:raise ProgramError('PREVIEW_CANCELLED','循环预演超过计算预算，请减少次数。')
                 part=preflight(project,planner,settings,current,lambda:generation!=self.generation,
-                               elapsed_start=result['duration'] if result is not None else 0,sdk_speed=sdk_speed)
+                               elapsed_start=result['duration'] if result is not None else 0,sdk_speed=sdk_speed,
+                               fast_simulation=mode=='sim')
                 if result is None:result=part
                 else:
                     offset=result['duration'];result['trace'].extend({**f,'t':f['t']+offset} for f in part['trace'])
@@ -716,7 +720,7 @@ class Runtime:
                             if 'speed' in action and slider_speed==self.sdk_speed:
                                 sdk_driver.joint_speed=previous_speed
                         else:
-                            await self.move(qs,ctx,sim_zero=exact_zero)
+                            await self.move(simulation_motion_samples(qs),ctx,sim_zero=exact_zero)
                     elif op=='enable':
                         self.safety.feedback(self.driver.read_state().q)
                         self.driver.enable();deadline=time.monotonic()+3
@@ -816,6 +820,12 @@ class Runtime:
                         except Exception as error:await self.log(f'保持位置命令失败：{error}。','error')
                     raise
             return
+        if typ=='gripper_move':
+            if self.command_lock.locked() or self.tcp_drag:
+                raise ProgramError('RUN_BUSY','请先结束当前机械臂操作，再调整夹爪。')
+            async with self.command_lock:
+                await self.grip_control.move(client,msg)
+            return
         if typ in ('run','plan_execute','return_zero','sync_real','gripper_preview','robot_select','settings'):
             self.grip_control.ticket=None
         if typ in ('target_begin','target_update','target_joints','target_clear','target_elbow'):
@@ -832,7 +842,7 @@ class Runtime:
             elif typ=='pause':
                 self.end_tcp_drag()
                 if self.busy and self.run.get('operation') in ('gripper','joint-trajectory'):
-                    reason='已停止单次夹爪操作，再次动作需重新预演。' if self.run['operation']=='gripper' else '已停止关节轨迹回放。'
+                    reason='已停止夹爪操作。' if self.run['operation']=='gripper' else '已停止关节轨迹回放。'
                     await self.hard_stop(reason)
                     return
                 self.motion_lock.clear()
@@ -941,7 +951,7 @@ class Runtime:
                 save_student_settings(self.robot_id,updated)
                 self.settings=updated;self.reconfigure();self.receipts.clear()
                 self.interaction.invalidate('安全设置已改变，请重新创建目标')
-                await self.emit({'type':'settings','settings':self.settings.model_dump()})
+                await self.emit({'type':'settings','settings':self.settings.model_dump(),'gripper_width_limits':self.safety.gripper_width_limits()})
             elif typ=='disable':
                 if self.busy:raise ProgramError('RUN_BUSY','先停止程序。')
                 if msg.get('confirmed') is not True:raise ProgramError('CONFIRM_REQUIRED','失能可能下落，请先扶住机械臂。')

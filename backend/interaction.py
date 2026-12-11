@@ -100,7 +100,7 @@ class Interaction:
         else:
             state = copy.deepcopy(self.rt.sim.read_state())
         self.rt.safety.feedback(state.q)
-        self.rt.safety.gripper(state.gripper, 0)
+        self.rt.safety.gripper_feedback(state.gripper)
         return {'q': list(state.q), 'gripper': float(state.gripper)}
 
     def matches(self, client, target_id, epoch, config):

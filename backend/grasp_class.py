@@ -9,6 +9,7 @@ from scipy.spatial.transform import Rotation
 from .drivers.base import ArmState
 from .interpreter import preflight, without_pose_images
 from .kinematics import Kinematics
+from .models import robot_profile
 from . import grasp_mujoco
 from .planner import Planner
 from .safety import ProgramError, Safety
@@ -36,8 +37,9 @@ def example(robot):
     move = lambda pose: {'op':'movej','pose':pose}
     grip = lambda width: {'op':'gripper','width':width,'effort':.45}
     check = lambda kind: {'op':'grasp_check','kind':kind}
+    min_width=robot_profile(robot).get('gripper_command_limits',(0,65))[0]
     actions = [{'op':'enable'},{'op':'speed','value':100},grip(65),move('取物上方'),move('取物'),
-               grip(0),check('held'),move('取物上方'),check('lifted'),move('放物上方'),
+               grip(min_width),check('held'),move('取物上方'),check('lifted'),move('放物上方'),
                move('放物'),grip(65),move('放物上方'),{'op':'wait','seconds':.4},check('placed')]
     for i,action in enumerate(actions):action['id']=f'grasp-{i+1}'
     return {'schema':1,'name':'桌面方块抓放实验','robot_id':robot,'level':2,'simulation_scene':SCENE_ID,

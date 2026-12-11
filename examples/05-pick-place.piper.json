@@ -55,7 +55,7 @@
     },
     {
       "op": "gripper",
-      "width": 70,
+      "width": 65,
       "effort": 0.3,
       "id": "05-pick-place-4"
     },
@@ -71,7 +71,7 @@
     },
     {
       "op": "gripper",
-      "width": 0,
+      "width": 3,
       "effort": 0.3,
       "id": "05-pick-place-6"
     },
@@ -102,7 +102,7 @@
     },
     {
       "op": "gripper",
-      "width": 70,
+      "width": 65,
       "effort": 0.3,
       "id": "05-pick-place-10"
     },

@@ -127,9 +127,10 @@ def test_commissioning_requires_x_model_and_matching_sdk_firmware_profile():
         with pytest.raises(RuntimeError):validate_profile({**p,**changes})
 
 
-def test_future_sdk_motion_and_independent_gripper_via_memory_only():
+@pytest.mark.parametrize('robot', ['piper', 'piper_x'])
+def test_future_sdk_motion_and_independent_gripper_via_memory_only(robot):
     calls=[]
-    d=PiperXDriver('memory',True,{'commissioned':True,'firmware_version':'S-V1.8-9','firmware_speed':15})
+    d=PiperXDriver('memory',True,{'robot_id':robot,'commissioned':True,'firmware_version':'S-V1.8-9','firmware_speed':15})
     # Official decoder first establishes the arm, gripper and status independently.
     d._make_sdk();data,q,_=sample()
     for i,payload in data.items():d.ingest(frame(i,payload))
@@ -140,16 +141,20 @@ def test_future_sdk_motion_and_independent_gripper_via_memory_only():
     d.gripper_sdk=SimpleNamespace(move_gripper_m=lambda *args:calls.append(('gripper',args)))
     d.sdk.get_driver_states=lambda i:SimpleNamespace(msg=SimpleNamespace(foc_status=SimpleNamespace(driver_enable_status=False)))
     d.commanded_joints=True
-    d.send_gripper_only(26,.4);d.hold()
-    assert calls==[('gripper',(.026,.4)),('gripper',(.0455,.4))]
+    manual_limit = 3 if robot == 'piper' else 1
+    with pytest.raises(ProgramError,match='力度'):
+        d.send_gripper_only(26,manual_limit+.01)
+    d.send_gripper_only(26,manual_limit);d.hold()
+    assert calls==[('gripper',(.026,manual_limit)),('gripper',(.0455,manual_limit))]
     with pytest.raises(ProgramError):d.send_joints(q)
     calls.clear();d.enable()
     assert [name for name,_ in calls]==['set_speed_percent','move_j','enable']
     np.testing.assert_allclose(calls[1][1][0],np.radians(q))
     d.snapshot.enabled=True
     d.send_joints([0,30,-35,42,60,119])
-    d.send_joints([0,30,-35,42,60,122])
-    with pytest.raises(ProgramError):d.send_joints([0,30,-35,42,60,122.01])
+    upper=d._upper[-1]
+    d.send_joints([0,30,-35,42,60,upper])
+    with pytest.raises(ProgramError):d.send_joints([0,30,-35,42,60,upper+.01])
     d.disable();calls.clear()
     for i in (0x151,0x155,0x156,0x157,0x159):d.receipts[i]=time.monotonic()
     d.active=d.commanded_joints=True

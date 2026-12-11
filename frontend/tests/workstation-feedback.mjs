@@ -21,19 +21,28 @@ try{
  page.on('websocket',socket=>{socket.on('framereceived',ev=>{
    const m=JSON.parse(ev.payload);if(m.type==='error'||m.type==='run') (report.events??=[]).push({type:m.type,status:m.status,msg:m.msg});
  });socket.on('framesent',ev=>{
-   const m=JSON.parse(ev.payload);if(m.type!=='heartbeat')report.requests.push({type:m.type,mode:m.mode});
+   const m=JSON.parse(ev.payload);if(m.type!=='heartbeat')report.requests.push({type:m.type,mode:m.mode,width:m.width,effort:m.effort});
  });});
  await page.addInitScript(()=>localStorage.setItem('piper-onboarded','1'));await page.goto(site+'/?qa=1');
  await page.locator('#model-loading').waitFor({state:'hidden'});await page.waitForFunction(()=>window.__piperQA.getState());
  report.asset=await page.locator('script[src]').first().getAttribute('src');
+ assert.equal(await page.locator('.axis-legend').innerText().then(s=>s.replace(/\s+/g,' ')),'坐标轴 X 红 Y 绿 Z 蓝');
  const state=()=>page.evaluate(()=>window.__piperQA.getState());
- const original=await state();
+ if(variant==='mock'){
+   const basic=page.locator('.blocklyToolboxCategory').filter({has:page.getByText('基础',{exact:true})});
+   await basic.click();
+   const flyout=page.locator('.blocklyFlyout');
+   await flyout.getByText('回到起始位',{exact:true}).waitFor({state:'visible'});
+   assert.equal(await flyout.getByText('回到参考休息位',{exact:true}).count(),0);
+   await basic.click();
+   assert.deepEqual(cfg.settings.workspace_max,[800,800,920]);
+ }
  if(variant==='observe'){
    assert.equal(await page.locator('#takeover').isVisible(),false,'Use a dedicated receive-only fixture for this test.');
    await page.waitForFunction(()=>window.__piperQA.getState().real?.connected);
    await page.locator('button[data-mode="observe"]').click();
    await page.waitForFunction(()=>window.__piperQA.getState().mode==='observe'&&document.querySelector('[data-f="jaw-source"]')?.textContent==='真机反馈');
-   assert.equal(await page.locator('#jaw-apply').isDisabled(),true);
+   assert.equal(await page.locator('#jaw-slider').isDisabled(),true);
    assert.equal(await page.locator('button[data-mode="real"]').isDisabled(),true);
    await page.waitForFunction(()=>document.querySelector('[data-f="health"]').textContent.includes('0x')&&document.querySelector('[data-f="flange"]').textContent.includes('法兰'));
    const real=(await state()).real, shown=Number(await page.locator('#gripper-value').innerText());
@@ -50,35 +59,104 @@ try{
  }else{
    if(variant==='station'){
       await page.locator('button[data-mode="real"]').click();await page.waitForFunction(()=>window.__piperQA.getState().mode==='real');
+   }else{
+     await page.waitForFunction(()=>window.__piperQA.getTarget()?.status==='valid');
+     await page.locator('#joint-1').evaluate(slider=>{
+       slider.value='15';
+       slider.dispatchEvent(new Event('input',{bubbles:true}));
+     });
+     await page.waitForFunction(()=>{
+       const qa=window.__piperQA,arm=qa.getRenderedState()?.ghost;
+       return Math.abs(qa.getTarget()?.q[0]-15)<.01&&Math.abs(arm?.q[0]-15)<.01&&Math.abs(qa.getState().sim.q[0]-15)>1;
+     });
+   }
+   const power=page.locator('#jaw-effort');
+   const slider=page.locator('#jaw-slider'),input=page.locator('#jaw-width');
+   for(const field of [slider,input]){
+     assert.equal(await field.getAttribute('min'),'3');
+     assert.equal(await field.getAttribute('max'),'65');
+   }
+   if(variant==='station'){
+     await page.waitForFunction(()=>document.querySelector('#jaw-effort')?.max==='3');
+     assert.equal(await power.inputValue(),'1');
+     await power.fill('3.01');
+     assert.equal(await power.evaluate(input=>input.validity.rangeOverflow),true);
    }
    const before=await state();
-   await page.locator('#jaw-close').click();assert.equal(await page.locator('#jaw-width').inputValue(),'0');
-   await page.locator('#jaw-open').click();assert.equal(Number(await page.locator('#jaw-width').inputValue()),cfg.settings.gripper_max);
    const goal=variant==='station'?29:52;
-   await page.locator('#jaw-width').fill(String(goal));await page.locator('#jaw-effort').fill('0.2');
-   assert.deepEqual(report.requests.filter(m=>m.type==='gripper_preview'||m.type==='gripper_execute'),[]);
-   await page.locator('#jaw-apply').click();
-   if(variant==='station'){
-     await page.locator('#jaw-confirm').waitFor();
-     assert.equal(await page.locator('#jaw-confirm').isDisabled(),true);
-     const mid=(await state()).real;assert.deepEqual(mid.q,before.real.q);assert.equal(mid.gripper,before.real.gripper);
-     const text=await fs.readFile(new URL('../../README.md',import.meta.url),'utf8');const pin=text.match(/真机固定解锁码为 `([^`]+)`/)?.[1];assert.ok(pin);
-     await page.locator('#jaw-area').check();await page.locator('#motion-pin').fill(pin);
-     await page.screenshot({path:new URL('fixture-confirm.png',out).pathname});
-     await page.locator('#jaw-confirm').click();
-   }
+   const effort=variant==='station'?3:.2;
+   await power.fill(String(effort));
+   await page.locator('#jaw-slider').fill('6');
+   await page.waitForFunction(()=>window.__piperQA.getState().gripper_setpoint===6);
+   await page.locator('#jaw-slider').fill(String(goal));
    await page.waitForFunction(goal=>{
       const s=window.__piperQA.getState();
       return s.run.operation==='gripper'&&s.run.status==='completed'&&Math.abs((s.mode==='real'?s.real:s.sim).gripper-goal)<=.5;
    },goal);
    const end=await state(),src=variant==='station'?'real':'sim';assert.deepEqual(end[src].q,before[src].q);
-   assert.equal(end[src].enabled,before[src].enabled);assert.equal(end.motion_unlocked,false);
+   assert.equal(end[src].enabled,before[src].enabled);
    const target=await page.evaluate(()=>window.__piperQA.getTarget());
    if(target&&target.source===src)assert.ok(Math.abs(target.gripper-goal)<=.5);
-   assert.equal(report.requests.filter(m=>m.type==='gripper_execute').length,1);
+   assert.deepEqual(report.requests.filter(m=>m.type==='gripper_move').map(m=>[m.width,m.effort]),[[6,effort],[goal,effort]]);
+   assert.equal(report.requests.some(m=>m.type==='gripper_preview'||m.type==='gripper_execute'),false);
+   const box=await slider.boundingBox();
+   assert.ok(box);
+   const y=box.y+box.height/2;
+   const model=variant==='station'?'real':'ghost';
+   const rendered=await page.evaluate(()=>window.__piperQA.getRenderedState());
+   await page.evaluate(()=>window.__piperQA.startRenderCapture());
+   await page.mouse.move(box.x+box.width*.3,y);
+   await page.mouse.down();
+   await page.waitForFunction(goal=>window.__piperQA.getState().gripper_setpoint!==goal,goal);
+   const first=await slider.inputValue().then(Number);
+   await page.mouse.move(box.x+box.width*.7,y,{steps:4});
+   const last=await slider.inputValue().then(Number);
+   assert.ok(last>first);
+   await page.waitForFunction(last=>window.__piperQA.getState().gripper_setpoint===last,last);
+   await page.mouse.up();
+   await page.waitForFunction(last=>{
+     const s=window.__piperQA.getState();
+     return s.run.status==='completed'&&Math.abs((s.mode==='real'?s.real:s.sim).gripper-last)<=.5;
+   },last);
+   assert.ok(report.requests.filter(m=>m.type==='gripper_move').every(m=>m.effort===effort));
+   assert.deepEqual((await state())[src].q,before[src].q);
+   const frames=await page.evaluate(()=>window.__piperQA.stopRenderCapture());
+   assert.ok(frames.some(f=>Math.abs(f[model].gripper-goal)>2));
+   for(const frame of frames){
+     const arm=frame[model];
+     assert.ok(arm.visible&&arm.alpha>=.98&&arm.role==='primary','夹爪拖动期间机械臂应保持实心');
+     assert.ok(arm.q.every((q,i)=>Math.abs(q-rendered[model].q[i])<.01),'夹爪拖动期间显示的关节角不应跳变');
+     assert.ok(frame.tcpAxes.xyz.every((v,i)=>Math.abs(v-rendered.tcpAxes.xyz[i])<.1),'夹爪拖动期间 TCP 不应跳变');
+   }
+   for(const [button,width] of [['#jaw-close',3],['#jaw-open',65]]){
+     await page.locator(button).click();
+     await page.waitForFunction(width=>{
+       const s=window.__piperQA.getState();
+       return s.gripper_setpoint===width&&s.run.status==='completed';
+     },width);
+   }
+   assert.deepEqual(report.requests.filter(m=>m.type==='gripper_move').slice(-2).map(m=>m.width),[3,65]);
    await page.screenshot({path:new URL(variant+'-reached.png',out).pathname});
-   report.display={before_mm:before[src].gripper,end_mm:end[src].gripper,target_mm:goal,joints_unchanged:true};
-   report.checks.push('preset editing sends nothing, verified target, one jaw-only operation and measured arrival');
+   report.display={before_mm:before[src].gripper,end_mm:(await state())[src].gripper,target_mm:65,joints_unchanged:true};
+   report.checks.push('mouse drag updates the jaw before release, preserves effort and reports the latest measured width');
+   report.checks.push('the arm stays opaque at its current pose and TCP throughout the jaw drag');
+   if(variant==='mock'){
+     const custom={type:'p_gripper',inputs:{WIDTH:{shadow:{type:'math_number',fields:{NUM:70}}},
+       EFFORT:{shadow:{type:'math_number',fields:{NUM:.3}}}}};
+     const close={type:'p_close',fields:{FORCE:'0.2'},next:{block:custom}};
+     const open={type:'p_open',next:{block:close}};
+     const start={type:'p_start',x:30,y:30,next:{block:open}};
+     const project={schema:1,robot_id:'piper',name:'夹爪边界回归',poses:{},program:[],
+       workspace:{blocks:{languageVersion:0,blocks:[start]}}};
+     await page.locator('#import-file').setInputFiles({
+       name:'jaw-limit.piper.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(project)),
+     });
+     await page.locator('.piper-invalid').waitFor({state:'visible'});
+     await page.locator('#json-editor').click();
+     const compiled=JSON.parse(await page.locator('#json-content').inputValue());
+     assert.deepEqual(compiled.program.filter(node=>node.op==='gripper').map(node=>node.width),[65,3,70]);
+     report.checks.push('Blockly opens to 65 mm, closes to 3 mm and flags an out-of-range literal');
+   }
  }
  assert.deepEqual(report.errors,[]);report.pass=true;
 }catch(error){report.failure=String(error);report.stack=error.stack;process.exitCode=1;console.error(error);}

@@ -5,18 +5,8 @@
   "tolerance": 0.5,
   "arrival_timeout": 10.0,
   "margin": 2.0,
-  "workspace_min": [
-    -600.0,
-    -600.0,
-    -100.0
-  ],
-  "workspace_max": [
-    600.0,
-    600.0,
-    700.0
-  ],
   "table_z": -100.0,
-  "gripper_max": 70.0,
+  "gripper_max": 65.0,
   "gripper_effort": 0.5,
   "require_simulation": true,
   "confirm_every_run": true,

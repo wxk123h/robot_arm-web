@@ -4,6 +4,21 @@ from scipy.spatial.transform import Rotation as R, Slerp
 from .safety import ProgramError,finite
 
 DT=.02
+SIM_MOTION_RATE=40
+SIM_MIN_MOTION_TICKS=8
+
+
+def simulation_motion_samples(points):
+    """Play an already planned motion on the faster Blockly simulation timeline."""
+    intervals=len(points)-1
+    ticks=max(SIM_MIN_MOTION_TICKS,int(np.ceil(intervals/SIM_MOTION_RATE)))
+    if ticks>=intervals:
+        return points
+    positions=np.linspace(0,intervals,ticks+1)
+    left=positions.astype(int)
+    right=np.minimum(left+1,intervals)
+    fraction=(positions-left)[:,None]
+    return points[left]*(1-fraction)+points[right]*fraction
 
 class Planner:
     def __init__(self,kin,safety,*,model_zero=False):

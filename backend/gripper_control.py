@@ -1,4 +1,4 @@
-"""One jaw-only operation with a local rehearsal and independent measured feedback."""
+"""Jaw-only movement with independent measured feedback."""
 import asyncio
 import math
 import secrets
@@ -44,17 +44,19 @@ class GripperControl:
         self.rt=runtime
         self.ticket=None
         self.last=None
+        self.live_target=None
 
     def reset(self):
         self.ticket=None
         self.last=None
+        self.live_target=None
 
-    def _source(self,client,mode):
+    def _source(self,client,mode,*,retarget=False):
         rt=self.rt
         rt.require_owner(client)
         if mode!=rt.mode or mode not in ('sim','real'):
             raise ProgramError('READ_ONLY','观察模式只读。请在仿真或已开放的真机模式操作。')
-        if rt.estop or rt.busy or rt.interaction.rehearsing or (rt.interaction.target or {}).get('status')=='solving':
+        if rt.estop or (rt.busy and not retarget) or rt.interaction.rehearsing or (rt.interaction.target or {}).get('status')=='solving':
             raise ProgramError('RUN_BUSY','请先停止当前执行或预演，并确认急停状态。')
         if mode=='real':
             if not rt.hardware or not rt.hardware.allow_motion:
@@ -65,13 +67,50 @@ class GripperControl:
             raise ProgramError('GRIPPER_FEEDBACK','夹爪反馈缺失、超过 100 ms 或报告故障。')
         return state
 
+    def direct_effort_limit(self,mode):
+        hardware = self.rt.hardware
+        if mode == 'real' and hardware and hardware.allow_motion:
+            limit = getattr(hardware, 'manual_gripper_effort_limit', None)
+            if limit is not None:
+                return limit
+        return self.rt.settings.gripper_effort
+
+    def direct_effort_default(self,mode):
+        hardware = self.rt.hardware
+        if mode == 'real' and hardware and hardware.allow_motion:
+            default = getattr(hardware, 'manual_gripper_effort_default', None)
+            if default is not None:
+                return default
+        return self.rt.settings.gripper_effort
+
+    def _target(self,msg,*,effort_limit=None):
+        if any(isinstance(msg.get(key),bool) for key in ('width','effort')):
+            raise ProgramError('GRIPPER_LIMIT','开度和力度需要填写有限数值。')
+        width,effort=self.rt.safety.gripper(msg.get('width'),msg.get('effort'),effort_limit=effort_limit)
+        return float(width),float(effort)
+
+    async def move(self,client,msg):
+        rt=self.rt
+        mode=msg.get('mode')
+        live=self.live_target if rt.busy and rt.run.get('direct_gripper') and rt.run['status']=='running' else None
+        self._source(client,mode,retarget=live is not None)
+        width,effort=self._target(msg,effort_limit=self.direct_effort_limit(mode))
+        if mode=='real':
+            protocol=rt.protocol_info() or {}
+            if protocol.get('protocol')=='V3':
+                raise ProgramError('GRIPPER_MODE','当前夹爪协议不支持直接下发毫米开度。')
+            rt.hardware._guard(False)
+        self.ticket=None
+        if live is not None:
+            live.update(width=width,effort=effort)
+            return
+        await self._launch(client,{'mode':mode,'width':width,'effort':effort,'unit':station_effort_unit(rt)},direct=True)
+
     async def preview(self,client,msg):
         self.ticket=None
         rt=self.rt;mode=msg.get('mode')
         start=self._source(client,mode)
-        if any(isinstance(msg.get(key),bool) for key in ('width','effort')):
-            raise ProgramError('GRIPPER_LIMIT','开度和力度需要填写有限数值。')
-        width,effort=rt.safety.gripper(msg.get('width'),msg.get('effort'))
+        width,effort=self._target(msg)
         # The mock jaw follows the request without enabling or moving any arm joints.
         sim=MockDriver(start.q,start.gripper)
         sim.send_gripper_only(width,effort)
@@ -104,42 +143,51 @@ class GripperControl:
             if msg.get('confirmed') is not True:raise ProgramError('CONFIRM_REQUIRED','请确认夹爪附近和负载均已检查。')
             rt.motion_lock.consume(client,rt.robot_id,msg.get('unlock_code'))
             rt.hardware._guard(False)
+        await self._launch(client,receipt)
+
+    async def _launch(self,client,receipt,*,direct=False):
+        rt=self.rt
         rt.interaction.invalidate_plan()
         rt.receipts.clear()
         rt.stop_requested=False;rt.pause_requested=False;rt.in_motion=False;rt.soft_stop=False;rt.soft_pause=False
-        rt.deadline=time.monotonic()+min(10.,rt.settings.arrival_timeout)
-        self.last={'mode':mode,'width':receipt['width'],'effort':receipt['effort'],'unit':receipt['unit']}
+        rt.deadline=time.monotonic()+(rt.settings.max_runtime if direct else min(10.,rt.settings.arrival_timeout))
+        self.live_target=receipt if direct else None
         rt.command_q=None
         rt.run={'status':'running','operation':'gripper','block':'gripper-only','elapsed':0.,'completed':[],'cycle':1}
+        if direct:rt.run['direct_gripper']=True
         rt.task=asyncio.create_task(self._run(receipt,client,rt.generation,rt.driver))
         await rt.interaction.emit_plan()
         await rt.emit({'type':'run',**rt.run})
 
     async def _run(self,receipt,owner,generation,driver):
-        rt=self.rt;start=time.monotonic();sent=False
+        rt=self.rt;start=time.monotonic();sent=None;issued_at=start
         teaching=rt.interaction.target
         try:
             await rt.checkpoint()
             if rt.owner!=owner or rt.generation!=generation or rt.mode!=receipt['mode'] or rt.driver is not driver:
                 raise ProgramError('CANCELLED','控制权或运行模式已变化，夹爪操作已取消。')
             was_enabled=driver.read_state().gripper_enabled is True
-            driver.send_gripper_only(receipt['width'],receipt['effort'])
-            issued_at=time.monotonic()
-            sent=True
-            rt.gripper_setpoint=receipt['width']
             while True:
                 await rt.checkpoint()
                 state=driver.read_state()
                 if not fresh_width(state) or state.gripper_fault or state.error:
                     raise ProgramError('GRIPPER_FEEDBACK','夹爪反馈中断或故障，操作已停止。')
                 fresh_after=state.gripper_received_at is not None and state.gripper_received_at>issued_at
-                if fresh_after and was_enabled and state.gripper_enabled is False:
+                if sent is not None and fresh_after and was_enabled and state.gripper_enabled is False:
                     raise ProgramError('GRIPPER_DISABLED','夹爪已失能，本次操作已结束。')
-                if fresh_after and state.gripper_enabled is True:
-                    was_enabled=True
-                    if abs(state.gripper-receipt['width'])<=.5:break
-                if time.monotonic()-start>=min(4.,rt.settings.arrival_timeout*.9):
-                    raise ProgramError('GRIPPER_ARRIVAL',f'反馈开度 {state.gripper:.1f} mm，尚未达到 {receipt["width"]:.1f} mm。请核对夹持物或阻碍。')
+                if sent is not None and fresh_after and state.gripper_enabled is True:was_enabled=True
+                target=(receipt['width'],receipt['effort'])
+                if target!=sent:
+                    driver.send_gripper_only(*target)
+                    issued_at=time.monotonic()
+                    sent=target
+                    self.last={key:receipt[key] for key in ('mode','width','effort','unit')}
+                    rt.gripper_setpoint=target[0]
+                elif fresh_after and state.gripper_enabled is True:
+                    if abs(state.gripper-target[0])<=.5:break
+                if time.monotonic()-issued_at>=min(4.,rt.settings.arrival_timeout*.9):
+                    rt.run.update(status='stopped',elapsed=round(time.monotonic()-start,3))
+                    return
                 rt.run['elapsed']=round(time.monotonic()-start,3)
                 await asyncio.sleep(.02)
             rt.run.update(status='completed',completed=['gripper-only'])
@@ -151,6 +199,7 @@ class GripperControl:
             rt.run['status']='error'
             await rt.emit(err.payload());await rt.log(err.msg,'error')
         finally:
+            if self.live_target is receipt:self.live_target=None
             try:
                 if sent:
                     driver.hold()

@@ -106,6 +106,27 @@ def test_motion_settings_canonical_priority_and_legacy_fallback(tmp_path, monkey
     assert cfg.settings_path('nero') == tmp_path/'config/robots/nero.json'
 
 
+def test_legacy_sim_workspace_expands_and_custom_bounds_are_preserved(tmp_path, monkeypatch):
+    import backend.config as cfg
+    monkeypatch.setattr(cfg, 'ROOT', tmp_path)
+    path = cfg.student_settings_path('piper')
+    path.parent.mkdir(parents=True)
+    data = {'speed': 44, 'table_z': -85, 'workspace_min': [-600, -600, -100], 'workspace_max': [600, 600, 700]}
+    path.write_text(json.dumps(data))
+    loaded = cfg.load_student_settings('piper')
+    assert loaded.workspace_min == [-800, -800, -680] and loaded.workspace_max == [800, 800, 920]
+    assert loaded.table_z == -85 and loaded.speed == 44 and json.loads(path.read_text()) == data
+
+    data['workspace_max'] = [500, 510, 650]
+    path.write_text(json.dumps(data))
+    loaded = cfg.load_student_settings('piper')
+    assert loaded.workspace_min == data['workspace_min'] and loaded.workspace_max == data['workspace_max']
+    data.pop('workspace_min')
+    path.write_text(json.dumps(data))
+    loaded = cfg.load_student_settings('piper')
+    assert loaded.workspace_min == [-800, -800, -680] and loaded.workspace_max == data['workspace_max']
+
+
 def test_metadata_keeps_startup_hardware_identity_and_hides_profile_contents(tmp_path, monkeypatch):
     write_connections(tmp_path, interface='can_piper', match={'serial':'fixture-serial'})
     path = tmp_path/'config/hardware/piper.json'
