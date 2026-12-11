@@ -116,7 +116,31 @@ export function toolboxSockets(type:string) {
 }
 // Previously, imported literal parameters were stored as standalone child blocks.
 // Preserve their value as an editable fallback so replacing one leaves no orphan.
+const frontIndexFields:Record<string,Record<string,string>> = {
+  lists_getIndex:{AT:'WHERE'},lists_setIndex:{AT:'WHERE'},lists_getSublist:{AT1:'WHERE1',AT2:'WHERE2'},
+};
+
 export function migrateLiteralInputs(state:any) {
+  const copy=structuredClone(state);
+  const legacyListIndices=copy.listIndexBase!==0;
+  delete copy.listIndexBase;
+
+  function zeroBasedIndex(source:any, shadow:boolean) {
+    const number=source.type==='math_number'?source.fields?.NUM:source.type==='p_input_number'?source.fields?.VALUE:undefined;
+    if ((typeof number==='number'||typeof number==='string'&&number.trim())&&Number.isFinite(Number(number))) {
+      const shifted=Number(number)-1;
+      return source.type==='math_number'
+        ? {...source,fields:{...source.fields,NUM:shifted}}
+        : {...source,fields:{...source.fields,VALUE:String(shifted)}};
+    }
+    if(source.type==='p_input_number')return source;
+    // A saved index can be a variable or expression. Subtract one when it is evaluated.
+    return {type:'math_arithmetic',fields:{OP:'MINUS'},inputs:{
+      A:shadow?{shadow:source}:{block:source},
+      B:{shadow:{type:'math_number',fields:{NUM:1}}},
+    }};
+  }
+
   function visit(block:any) {
     if (!block) return;
     for (const [name, entry] of Object.entries(block.inputs ?? {}) as [string,any][]) {
@@ -126,6 +150,12 @@ export function migrateLiteralInputs(state:any) {
         entry.shadow = {type:child.type,fields:child.fields};
         delete entry.block;
       } else visit(child);
+      if(entry.shadow&&entry.shadow!==child)visit(entry.shadow);
+      const where=frontIndexFields[block.type]?.[name];
+      if(legacyListIndices&&where&&(block.fields?.[where]??'FROM_START')==='FROM_START'){
+        if(entry.block)entry.block=zeroBasedIndex(entry.block,false);
+        if(entry.shadow)entry.shadow=zeroBasedIndex(entry.shadow,true);
+      }
       // Older projects saved fixed truth values in control-flow slots. Keep
       // the chosen truth value and give that same slot the condition picker.
       const controlSlots:Record<string,RegExp> = {
@@ -138,7 +168,6 @@ export function migrateLiteralInputs(state:any) {
     }
     visit(block.next?.block);
   }
-  const copy = structuredClone(state);
   for (const block of copy.blocks?.blocks ?? []) visit(block);
   return copy;
 }

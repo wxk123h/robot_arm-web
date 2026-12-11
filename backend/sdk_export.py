@@ -205,6 +205,10 @@ class Compiler:
             return f'({code})' if grouping else code
         if op == 'neg' and len(args) == 1:
             return f'(-{args[0]})'
+        raw = value.get('args', [])
+        if (op=='list_get' and len(raw)==4 and raw[1:3]==['GET','FROM_START_ZERO']
+                and isinstance(raw[0],list) and type(raw[3]) is int and 0<=raw[3]<len(raw[0])):
+            return f'{args[0]}[{raw[3]}]'
         return 'arm.calculate(' + ', '.join([repr(op), *args]) + ')'
 
     def statements(self, nodes, indent=4, assigned=None):

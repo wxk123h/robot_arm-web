@@ -16,6 +16,51 @@ Object.assign(B.Msg,{
  CONTROLS_FOR_INPUT_DO:'每轮执行',
  CONTROLS_WHILEUNTIL_TOOLTIP_WHILE:'每轮开始先判断。条件成立才执行，开始时不成立则一次也不执行。',
  CONTROLS_WHILEUNTIL_TOOLTIP_UNTIL:'每轮开始先判断。条件尚未成立才执行，成立后退出。',
+ MATH_NUMBER_TOOLTIP:'一个可修改的数字。可以接到角度、速度、等待时间或算式的数字输入口。',
+ TEXT_TEXT_TOOLTIP:'引号内是文字。可以接到「打印」，在日志中显示这段文字。',
+ LISTS_CREATE_WITH_INPUT_WITH:'把这些值排成一个列表',
+ LISTS_CREATE_WITH_TOOLTIP:'按从上到下的顺序收集数据。例如 10、20、30 排成 [10, 20, 30]。点齿轮可增减项。',
+ LISTS_CREATE_WITH_CONTAINER_TITLE_ADD:'列表中的项',
+ LISTS_CREATE_WITH_ITEM_TITLE:'一项',
+ LISTS_LENGTH_TITLE:'%1 有几项',
+ LISTS_LENGTH_TOOLTIP:'数出列表中的项数。例如 [10, 20, 30] 有 3 项。接到数字输入口或「打印」查看结果。',
+ LISTS_ISEMPTY_TITLE:'%1 一项也没有吗',
+ LISTS_ISEMPTY_TOOLTIP:'列表没有任何值时，判断为真。可以接到「如果」。',
+ LISTS_GET_INDEX_INPUT_IN_LIST:'从列表',
+ LISTS_GET_INDEX_GET:'读出',
+ LISTS_GET_INDEX_GET_REMOVE:'取出并删除',
+ LISTS_GET_INDEX_REMOVE:'删除',
+ LISTS_GET_INDEX_FROM_START:'下标',
+ LISTS_GET_INDEX_FROM_END:'从尾数第几项',
+ LISTS_GET_INDEX_TOOLTIP_GET_FROM:'例：[10, 20, 30] 的下标 0 对应 10。',
+ LISTS_INDEX_FROM_START_TOOLTIP:'正向下标从 0 开始，倒数序号从 1 开始。',
+ LISTS_GET_SUBLIST_START_FROM_START:'从下标',
+ LISTS_GET_SUBLIST_END_FROM_START:'到下标',
+ LISTS_GET_SUBLIST_TOOLTIP:'截取列表的一段，包含两端。正向下标从 0 开始，倒数从 1 开始。',
+ LISTS_SET_INDEX_INPUT_IN_LIST:'在列表',
+ LISTS_SET_INDEX_SET:'改写',
+ LISTS_SET_INDEX_INSERT:'插入到',
+ LISTS_SET_INDEX_INPUT_TO:'填入',
+ LISTS_SET_INDEX_TOOLTIP_SET_FROM:'接入保存列表的变量，再填写下标和新值。例如把下标 0 的值改为 25。',
+ LISTS_SET_INDEX_TOOLTIP_INSERT_FROM:'接入保存列表的变量，在指定位置插入新值。原来那项和后面的各项依次后移。',
+ LISTS_REPEAT_TITLE:'把 %1 重复 %2 项，组成列表',
+ LISTS_REVERSE_MESSAGE0:'把 %1 的顺序倒过来',
+ LISTS_SORT_ORDER_ASCENDING:'从小到大',
+ LISTS_SORT_ORDER_DESCENDING:'从大到小',
+ LISTS_SPLIT_LIST_FROM_TEXT:'把文字拆成列表',
+ LISTS_SPLIT_TEXT_FROM_LIST:'把列表拼成文字',
+ PROCEDURES_DEFNORETURN_TITLE:'定义动作函数',
+ PROCEDURES_DEFNORETURN_DO:'调用时执行',
+ PROCEDURES_DEFRETURN_TITLE:'定义计算函数',
+ PROCEDURES_DEFNORETURN_TOOLTIP:'把一组动作收进一个有名字的函数。把动作放进函数，在主程序接上「调用」后才执行。',
+ PROCEDURES_DEFRETURN_TOOLTIP:'把算式接到「交回结果」。调用时会得到一个值，可以接到角度、条件或「打印」。',
+ PROCEDURES_DEFRETURN_RETURN:'交回结果',
+ PROCEDURES_CALLNORETURN_TOOLTIP:'执行「%1」里的动作。像其他动作积木一样，接在主程序下方。',
+ PROCEDURES_CALLRETURN_TOOLTIP:'计算「%1」的结果。把这块插进需要结果的输入口，例如角度或「打印」。',
+ PROCEDURES_CALL_BEFORE_PARAMS:'输入',
+ PROCEDURES_CREATE_DO:'创建调用「%1」积木',
+ PROCEDURES_MUTATORARG_TITLE:'输入的名字',
+ PROCEDURES_MUTATORARG_TOOLTIP:'给传入函数的值起一个名字，例如“角度”。调用时会出现同名输入口。',
 });
 let poseNames:()=>string[]=()=>[];
 let gripperUnit='N·m',gripperMax=70,robotKey='piper';
@@ -65,7 +110,35 @@ for(const [type,text,colour,offset] of [['p_pose','移动到姿态',colours.join
  B.Blocks[type]={init:function(this:B.Block){this.appendDummyInput().appendField(text).appendField(new B.FieldDropdown(()=>{const names=poseNames();return names.length?names.map(x=>[x,x]):[['请先记录姿态','__none__']];}),'POSE');if(offset)for(const n of ['X','Y','Z'])this.appendValueInput(n).setCheck('Number').appendField('偏移 '+n+' mm');this.setPreviousStatement(true);this.setNextStatement(true);this.setColour(colour);this.setTooltip('从右侧姿态库选择已记录的位置。');}};
 }
 const shadow=(v:number)=>({shadow:{type:'math_number',fields:{NUM:v}}});
-const block=(type:string,inputs?:any)=>({kind:'block',type,inputs:{...toolboxSockets(type),...inputs}});
+const block=(type:string,inputs?:any,fields?:Record<string,string|number>)=>({kind:'block',type,inputs:{...toolboxSockets(type),...inputs},...fields&&{fields}});
+const label=(text:string)=>({kind:'label',text});
+const textShadow=(value:string)=>({shadow:{type:'text',fields:{TEXT:value}}});
+const angleList={
+ type:'lists_create_with',
+ extraState:{itemCount:3},
+ inputs:{ADD0:shadow(10),ADD1:shadow(20),ADD2:shadow(30)},
+};
+const sampleList={shadow:{type:'p_input_list',fields:{VALUE:'[10, 20, 30]'}}};
+const mathExamples=()=>[
+ label('数字和算式'),block('math_number',undefined,{NUM:5}),block('math_arithmetic',{A:shadow(5),B:shadow(10)}),
+ block('math_single',{NUM:shadow(25)}),block('math_trig',{NUM:shadow(30)}),block('math_round',{NUM:shadow(3.6)}),
+ block('math_modulo',{DIVIDEND:shadow(7),DIVISOR:shadow(3)}),block('math_random_int',{FROM:shadow(1),TO:shadow(5)}),block('math_random_float'),
+ label('文字'),block('text',undefined,{TEXT:'完成'}),
+];
+const listExamples=()=>[
+ label('创建和读取'),
+ {kind:'block',...angleList},
+ block('lists_getIndex',{VALUE:sampleList,AT:shadow(0)}),
+ block('lists_length',{VALUE:sampleList}),
+ block('lists_isEmpty',{VALUE:sampleList}),
+ label('修改和整理'),
+ block('lists_setIndex',{AT:shadow(0),TO:shadow(25)}),
+ block('lists_repeat',{ITEM:shadow(10),NUM:shadow(3)}),
+ block('lists_getSublist',{LIST:sampleList,AT1:shadow(0),AT2:shadow(1)}),
+ block('lists_reverse',{LIST:sampleList}),
+ block('lists_sort',{LIST:sampleList}),
+ block('lists_split',{INPUT:textShadow('10,20,30'),DELIM:textShadow(',')}),
+];
 const toolbox=(level:string):any=>({kind:'categoryToolbox',contents:[
  {kind:'category',name:'基础',colour:colours.base,contents:[block('p_enable'),block('p_home'),block('p_zero'),block('p_rest'),block('p_speed',{VALUE:shadow(30)}),block('p_wait',{SECONDS:shadow(1)}),block('p_wait_until',{TIMEOUT:shadow(10)}),block('controls_if'),...(level!='beginner'?[block('p_print',{VALUE:{shadow:{type:'text',fields:{TEXT:'完成'}}}})]:[]),...(level=='advanced'?[block('p_disable')]:[])]},
  {kind:'category',name:'关节',colour:colours.joint,contents:[block('p_pose'),block('p_joint',{ANGLE:shadow(30)}),block('p_relative',{ANGLE:shadow(10)}),...(level!='beginner'?[block('p_movej',Object.fromEntries(initialQ.map((v,i)=>['Q'+(i+1),shadow(v)])))]:[])]},
@@ -80,14 +153,20 @@ const toolbox=(level:string):any=>({kind:'categoryToolbox',contents:[
  ]},
  ...(level==='beginner'?[{kind:'category',name:'数值',colour:colours.math,contents:[block('math_number'),block('math_arithmetic')]}]:[]),
  ...(level!='beginner'?[
- {kind:'category',name:'数学',colour:colours.math,contents:['math_number','text','math_arithmetic','math_single','math_trig','math_round','math_modulo','math_random_int','math_random_float'].map(t=>block(t))}]:[]),
+ {kind:'category',name:'数学',colour:colours.math,contents:mathExamples()}]:[]),
  ...(level=='advanced'?[
  {kind:'category',name:'变量',colour:colours.variable,custom:'VARIABLE'},
- {kind:'category',name:'列表',colour:colours.variable,contents:['lists_create_with','lists_length','lists_isEmpty','lists_getIndex','lists_setIndex','lists_repeat','lists_getSublist','lists_reverse','lists_sort','lists_split'].map(t=>block(t))},
+ {kind:'category',name:'列表',colour:colours.variable,contents:listExamples()},
  {kind:'category',name:'函数',colour:colours.base,custom:'PIPER_FUNCTIONS'}]:[])
 ]});
 
 const calc=(op:string,args:any[])=>({calc:op,args});
+const storedListWhere=(where:string)=>where==='FROM_START'?'FROM_START_ZERO':where;
+const blockListWhere=(where:string)=>where==='FROM_START_ZERO'?'FROM_START':where;
+function blockListIndex(where:string,index:any){
+ if(where!=='FROM_START')return index??(where==='FROM_START_ZERO'?0:1);
+ return typeof index==='number'?index-1:index==null?0:calc('-',[index,1]);
+}
 function variableName(b:B.Block,field='VAR'){return b.workspace.getVariableById(b.getFieldValue(field))?.getName()||b.getFieldValue(field);}
 export function expression(b:B.Block|null):any{
  if(!b)throw new Error('有积木输入尚未连接，请补全参数。');const v=(n:string)=>expression(b.getInputTargetBlock(n));const f=(n:string)=>b.getFieldValue(n);
@@ -103,8 +182,8 @@ export function expression(b:B.Block|null):any{
  case 'math_random_int':return calc('random',[v('FROM'),v('TO')]);case 'math_random_float':return calc('random_float',[]);
  case 'p_sensor':{const s=f('SENSOR');return s[0]=='j'?{get:'joint',index:+s[1]}:s[0]=='e'?{get:'ee',index:+s[1]}:{get:s};}
  case 'lists_create_with':return Array.from({length:(b as any).itemCount_},(_,i)=>v('ADD'+i));case 'lists_length':return calc('length',[v('VALUE')]);case 'lists_isEmpty':return calc('empty',[v('VALUE')]);
- case 'lists_getIndex':return calc('list_get',[v('VALUE'),f('MODE'),f('WHERE'),b.getInputTargetBlock('AT')?v('AT'):1]);
- case 'lists_repeat':return calc('list_repeat',[v('ITEM'),v('NUM')]);case 'lists_reverse':return calc('list_reverse',[v('LIST')]);case 'lists_sort':return calc('list_sort',[v('LIST'),f('TYPE'),Number(f('DIRECTION'))]);case 'lists_split':return calc('list_split',[v('INPUT'),v('DELIM'),f('MODE')]);case 'lists_getSublist':return calc('list_sublist',[v('LIST'),f('WHERE1'),b.getInputTargetBlock('AT1')?v('AT1'):1,f('WHERE2'),b.getInputTargetBlock('AT2')?v('AT2'):1]);
+ case 'lists_getIndex':return calc('list_get',[v('VALUE'),f('MODE'),storedListWhere(f('WHERE')),b.getInput('AT')?.connection?v('AT'):1]);
+ case 'lists_repeat':return calc('list_repeat',[v('ITEM'),v('NUM')]);case 'lists_reverse':return calc('list_reverse',[v('LIST')]);case 'lists_sort':return calc('list_sort',[v('LIST'),f('TYPE'),Number(f('DIRECTION'))]);case 'lists_split':return calc('list_split',[v('INPUT'),v('DELIM'),f('MODE')]);case 'lists_getSublist':return calc('list_sublist',[v('LIST'),storedListWhere(f('WHERE1')),b.getInput('AT1')?.connection?v('AT1'):1,storedListWhere(f('WHERE2')),b.getInput('AT2')?.connection?v('AT2'):1]);
  case 'procedures_callreturn':return {call:f('NAME'),args:((b as any).arguments_||[]).map((_:any,i:number)=>v('ARG'+i))};
  case 'p_pose_value':if(f('POSE')==='__none__')throw new Error('请选择姿态，或拖入姿态值积木。');return {pose_ref:f('POSE')};case 'p_pose_offset_value':return {pose_ref:f('POSE'),offset:['X','Y','Z'].map(v)};
  default:throw new Error('未支持的表达式：'+b.type);
@@ -135,8 +214,8 @@ function statements(b:B.Block|null):Instruction[]{
    case 'p_open':a={...a,op:'gripper',width:gripperMax,effort:.3};break;case 'p_close':a={...a,op:'gripper',width:0,effort:+f('FORCE')};break;case 'p_gripper':a={...a,op:'gripper',width:v('WIDTH'),effort:v('EFFORT')};break;
    case 'p_record':a={...a,op:'record',name:f('NAME')};break;
    case 'variables_set':a={...a,op:'set',name:variableName(b),value:v('VALUE')};break;case 'math_change':a={...a,op:'change',name:variableName(b),value:v('DELTA')};break;
-   case 'lists_getIndex':a={...a,op:'list_remove',list:v('VALUE'),where:f('WHERE'),index:b.getInputTargetBlock('AT')?v('AT'):1};break;
-   case 'lists_setIndex':a={...a,op:'list_set',list:v('LIST'),where:f('WHERE'),mode:f('MODE'),index:b.getInputTargetBlock('AT')?v('AT'):1,value:v('TO')};break;
+   case 'lists_getIndex':a={...a,op:'list_remove',list:v('VALUE'),where:storedListWhere(f('WHERE')),index:b.getInput('AT')?.connection?v('AT'):1};break;
+   case 'lists_setIndex':a={...a,op:'list_set',list:v('LIST'),where:storedListWhere(f('WHERE')),mode:f('MODE'),index:b.getInput('AT')?.connection?v('AT'):1,value:v('TO')};break;
    case 'controls_repeat_ext':a={...a,op:'repeat',count:v('TIMES'),body:body('DO')};break;
    case 'controls_whileUntil':a={...a,op:'while',condition:v('BOOL'),until:f('MODE')=='UNTIL',body:body('DO')};break;
    case 'controls_for':a={...a,op:'for',name:variableName(b),start:v('FROM'),end:v('TO'),step:v('BY'),body:body('DO')};break;
@@ -173,8 +252,17 @@ export class Editor{
    return {...item, inputs:{...inputs,...item.inputs}};
   };
   this.workspace.registerToolboxCategoryCallback('VARIABLE', w=>B.Variables.flyoutCategory(w,false).map(dynamicSlots));
-  this.workspace.registerToolboxCategoryCallback('PIPER_FUNCTIONS',w=>B.Procedures.flyoutCategory(w,false)
-   .filter(item=>!('type' in item) || item.type !== 'procedures_ifreturn').map(dynamicSlots));
+  this.workspace.registerToolboxCategoryCallback('PIPER_FUNCTIONS',w=>{
+   const calls=B.Procedures.flyoutCategory(w,false).filter(item=>'type' in item&&item.type?.startsWith('procedures_call'));
+   return [
+    label('封装动作'),
+    block('procedures_defnoreturn',{STACK:{block:{type:'p_wait',inputs:{SECONDS:shadow(1)}}}},{NAME:'暂停一下'}),
+    label('计算并交回结果'),
+    {...block('procedures_defreturn',{RETURN:{shadow:{type:'math_arithmetic',inputs:{A:shadow(5),B:shadow(10)}}}},{NAME:'计算结果'}),
+     extraState:{hasStatements:false}},
+    ...(calls.length?[label('调用已定义的函数'),...calls.map(dynamicSlots)]:[]),
+   ];
+  });
   this.minimap=document.createElement('canvas');this.minimap.className='workspace-minimap';this.minimap.width=112;this.minimap.height=74;this.minimap.title='积木概览 · 点击定位';this.minimap.tabIndex=0;this.minimap.setAttribute('aria-label','积木迷你地图，按 Enter 整理积木');element.append(this.minimap);this.minimap.onkeydown=e=>{if(e.key=='Enter')this.arrange();};
   this.workspace.addChangeListener(event => {
    if (event instanceof B.Events.BlockMove) {
@@ -208,7 +296,7 @@ export class Editor{
   const orphans=tops.filter(b=>b.type!='p_start'&&!['procedures_defnoreturn','procedures_defreturn'].includes(b.type)&&b.isEnabled());
   if(orphans.length)throw new Error('有 '+orphans.length+' 组积木未连接到程序开始。');
   const functions:Record<string,any>={};for(const b of tops.filter(b=>['procedures_defnoreturn','procedures_defreturn'].includes(b.type))){functions[b.getFieldValue('NAME')]={args:(b as any).arguments_||[],body:statements(b.getInputTargetBlock('STACK')),...(b.type=='procedures_defreturn'?{return:expression(b.getInputTargetBlock('RETURN'))}:{})};}
-  return {...project,program:statements(starts[0]),functions,workspace:B.serialization.workspaces.save(this.workspace)};
+  return {...project,program:statements(starts[0]),functions,workspace:this.serialize()};
  }
  load(project:Project){
   this.selection.clear();
@@ -246,13 +334,13 @@ export class Editor{
   else if(op=='random_float'){b=this.newBlock('math_random_float');}
   else if(op=='%'){b=this.newBlock('math_modulo');ins=['DIVIDEND','DIVISOR'];}
   else if(['length','empty'].includes(op)){b=this.newBlock(op=='length'?'lists_length':'lists_isEmpty');ins=['VALUE'];}
-  else if(op=='item'){b=this.newBlock('lists_getIndex',{MODE:'GET',WHERE:'FROM_START'});ins=['VALUE','AT'];}
-  else if(op=='list_get'){b=this.newBlock('lists_getIndex',{MODE:a[1],WHERE:a[2]});this.attach(b,'VALUE',a[0]);if(b.getInput('AT'))this.attach(b,'AT',a[3]);return b;}
+  else if(op=='item'){b=this.newBlock('lists_getIndex',{MODE:'GET',WHERE:'FROM_START'});this.attach(b,'VALUE',a[0]);this.attach(b,'AT',blockListIndex('FROM_START',a[1]));return b;}
+  else if(op=='list_get'){b=this.newBlock('lists_getIndex',{MODE:a[1],WHERE:blockListWhere(a[2])});this.attach(b,'VALUE',a[0]);if(b.getInput('AT')?.connection)this.attach(b,'AT',blockListIndex(a[2],a[3]));return b;}
   else if(op=='list_repeat'){b=this.newBlock('lists_repeat');ins=['ITEM','NUM'];}
   else if(op=='list_reverse'){b=this.newBlock('lists_reverse');ins=['LIST'];}
   else if(op=='list_sort'){b=this.newBlock('lists_sort',{TYPE:a[1],DIRECTION:a[2]});this.attach(b,'LIST',a[0]);return b;}
   else if(op=='list_split'){b=this.newBlock('lists_split',{MODE:a[2]});this.attach(b,'INPUT',a[0]);this.attach(b,'DELIM',a[1]);return b;}
-  else if(op=='list_sublist'){b=this.newBlock('lists_getSublist',{WHERE1:a[1],WHERE2:a[3]});this.attach(b,'LIST',a[0]);if(b.getInput('AT1'))this.attach(b,'AT1',a[2]);if(b.getInput('AT2'))this.attach(b,'AT2',a[4]);return b;}
+  else if(op=='list_sublist'){b=this.newBlock('lists_getSublist',{WHERE1:blockListWhere(a[1]),WHERE2:blockListWhere(a[3])});this.attach(b,'LIST',a[0]);if(b.getInput('AT1')?.connection)this.attach(b,'AT1',blockListIndex(a[1],a[2]));if(b.getInput('AT2')?.connection)this.attach(b,'AT2',blockListIndex(a[3],a[4]));return b;}
   else if(['round','ceil','floor'].includes(op)){b=this.newBlock('math_round',{OP:({round:'ROUND',ceil:'ROUNDUP',floor:'ROUNDDOWN'} as any)[op]});ins=['NUM'];}
   else{const single=({sqrt:'ROOT',abs:'ABS',neg:'NEG',ln:'LN',log10:'LOG10',exp:'EXP'} as any)[op];if(!single)throw new Error('表达式暂不能显示为积木：'+op);b=this.newBlock('math_single',{OP:single});ins=['NUM'];}
   ins.forEach((key,i)=>this.attach(b,key,a[i]??0));return b;
@@ -294,8 +382,8 @@ export class Editor{
     case 'while':b=create('controls_whileUntil',{MODE:a.until?'UNTIL':'WHILE'});input('BOOL',a.condition);break;
     case 'if':b=create('controls_if');(b as any).loadExtraState({hasElse:true});input('IF0',a.condition);for(const [key,nodes] of [['DO0',a.then],['ELSE',a.else]] as any){const head=this.appendInstructions(nodes||[]);if(head)b.getInput(key)!.connection!.connect(head.previousConnection!);}break;
     case 'call':b=create('procedures_callnoreturn');(b as any).loadExtraState({name:a.name,params:functionDefinitions[a.name]?.args||[]});(a.args||[]).forEach((v:any,i:number)=>input('ARG'+i,v));break;
-    case 'list_remove':b=create('lists_getIndex',{MODE:'REMOVE',WHERE:a.where||'FROM_START'});input('VALUE',a.list);if(b.getInput('AT'))input('AT',a.index||1);break;
-    case 'list_set':b=create('lists_setIndex',{MODE:a.mode||'SET',WHERE:a.where||'FROM_START'});input('LIST',a.list||{var:a.name});input('TO',a.value);if(b.getInput('AT'))input('AT',a.index||1);break;
+    case 'list_remove':{const where=a.where||'FROM_START';b=create('lists_getIndex',{MODE:'REMOVE',WHERE:blockListWhere(where)});input('VALUE',a.list);if(b.getInput('AT')?.connection)input('AT',blockListIndex(where,a.index));break;}
+    case 'list_set':{const where=a.where||'FROM_START';b=create('lists_setIndex',{MODE:a.mode||'SET',WHERE:blockListWhere(where)});input('LIST',a.list||{var:a.name});input('TO',a.value);if(b.getInput('AT')?.connection)input('AT',blockListIndex(where,a.index));break;}
     default:throw new Error('导入指令不支持：'+a.op);
    }
    if(a.body){const head=this.appendInstructions(a.body);if(head)b.getInput('DO')!.connection!.connect(head.previousConnection!);}
@@ -307,7 +395,7 @@ export class Editor{
  highlight(id:string|null){this.workspace.highlightBlock(id);}
  error(id:string,msg:string){const b=this.workspace.getBlockById(id);b?.setWarningText(msg,'runtime');this.highlight(id);if(b)this.workspace.centerOnBlock(id);}
  resize(){B.svgResize(this.workspace);}
- serialize(){return B.serialization.workspaces.save(this.workspace);}
+ serialize(){return {...B.serialization.workspaces.save(this.workspace),listIndexBase:0};}
  undo(redo=false){this.workspace.undo(redo);}
  arrange(){this.workspace.cleanUp();}
  search(text:string){const hits=this.workspace.getAllBlocks(false).filter(b=>b.toString().includes(text));if(hits[0]){this.workspace.centerOnBlock(hits[0].id);this.highlight(hits[0].id);}return hits.length;}

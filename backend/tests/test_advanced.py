@@ -18,6 +18,21 @@ def test_return_function_scope_and_motion_rejection():
 @pytest.mark.parametrize('where,index,expected',[('FROM_START',2,20),('FROM_END',1,30),('FIRST',1,10),('LAST',1,30)])
 def test_list_get_modes(where,index,expected):
     c=context();c.vars['a']=[10,20,30];assert c.value({'calc':'list_get','args':[{'var':'a'},'GET',where,index]})==expected
+
+def test_zero_based_list_access_and_mutation_preserve_legacy_indices():
+    c=context()
+    c.vars['a']=[10,20,30]
+    where='FROM_START_ZERO'
+    assert c.value({'calc':'list_get','args':[{'var':'a'},'GET',where,0]})==10
+    assert c.value({'calc':'list_get','args':[{'var':'a'},'GET','FROM_START',1]})==10
+    assert c.value({'calc':'list_sublist','args':[{'var':'a'},where,0,where,1]})==[10,20]
+    list(c.walk([{'op':'list_set','list':{'var':'a'},'where':where,'index':0,'mode':'SET','value':40}]))
+    list(c.walk([{'op':'list_set','list':{'var':'a'},'where':where,'index':3,'mode':'INSERT','value':50}]))
+    list(c.walk([{'op':'list_remove','list':{'var':'a'},'where':where,'index':0}]))
+    assert c.vars['a']==[20,30,50]
+    for index in (-1,3,0.5,True):
+        with pytest.raises(ProgramError,match='从 0 开始'):
+            c.list_get(c.vars['a'],'GET',where,index)
 def test_list_mutation_and_sublist():
     c=context();c.vars['a']=[1,2,3]
     list(c.walk([{'op':'list_set','list':{'var':'a'},'where':'LAST','mode':'INSERT','value':4}]))

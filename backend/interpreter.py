@@ -176,6 +176,10 @@ class Context:
         elif where=='LAST':i=size if insert else size-1
         elif where=='RANDOM':i=self.rng.randrange(size+int(insert)) if size or insert else -1
         elif where=='FROM_START':i=self.index(index,size+int(insert))
+        elif where=='FROM_START_ZERO':
+            if isinstance(index,bool) or not isinstance(index,(int,float)) or not 0<=index<size+int(insert) or int(index)!=index:
+                raise ProgramError('INDEX','列表下标从 0 开始，必须是范围内的整数。')
+            i=int(index)
         elif where=='FROM_END':i=size-self.index(index,size+int(insert))-1+int(insert)
         else:raise ProgramError('LIST_INDEX','列表索引方式无效。')
         if not 0<=i<size+int(insert):raise ProgramError('INDEX','列表索引超出范围。')
