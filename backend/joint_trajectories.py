@@ -1,4 +1,4 @@
-"""Capture actual joint feedback and replay its timestamps through the station driver."""
+"""Record joint trajectories from the workbench and replay measured hardware tracks."""
 
 import asyncio
 from datetime import datetime
@@ -17,7 +17,10 @@ from .config import ROOT
 from .safety import ProgramError
 
 
-SUPPORTED = {'piper': 6, 'piper_x': 6, 'nero': 7}
+SUPPORTED = {'piper': 6, 'piper_x': 6, 'nero': 7, 'midi': 6}
+MEASURED = 'joint_feedback'
+SIMULATED = 'simulated_joints'
+MUJOCO = 'mujoco_joint_feedback'
 PERIOD = .01
 FRESH_SECONDS = .1
 MAX_SAMPLES = 180001
@@ -39,7 +42,7 @@ class JointTrajectories:
         return {'recording': self.capture is not None, 'saving': self.saving,
                 'unsaved': self.unsaved is not None, 'sample_count': len(points),
                 'sample_hz': round((len(points) - 1) / duration, 2) if duration else 0,
-                'revision': self.revision}
+                'revision': self.revision, 'source': self.capture['source'] if self.capture else None}
 
     @staticmethod
     def _sample(driver, dof):
@@ -50,6 +53,30 @@ class JointTrajectories:
                 or len(state.q) != dof or not all(math.isfinite(q) for q in state.q)):
             raise ProgramError('JOINT_FEEDBACK', '完整关节反馈缺失或超过 100 ms。')
         return state, stamp
+
+    def _source(self):
+        rt = self.rt
+        if rt.mode == 'sim':
+            return (MUJOCO if rt.vision else SIMULATED), rt.sim
+        return MEASURED, rt.hardware
+
+    def _capture_sample(self, source, driver, dof):
+        if source == MEASURED:
+            state,stamp = self._sample(driver,dof)
+            return list(state.q),stamp
+        rt = self.rt
+        state = driver.read_state()
+        if not state.connected or state.error:
+            raise ProgramError('JOINT_FEEDBACK',state.error or '仿真关节反馈不可用。')
+        angles = state.q
+        target = rt.interaction.target
+        if source == SIMULATED and not rt.busy and target and target['source'] == 'sim':
+            # During teaching, record the latest solution shown on the workbench.
+            # While a program runs, use its simulated joint feedback instead.
+            angles = target['q']
+        if len(angles)!=dof or not all(math.isfinite(angle) for angle in angles):
+            raise ProgramError('JOINT_FEEDBACK','仿真关节数据无效。')
+        return list(angles),time.monotonic()
 
     def _folder(self, robot):
         if robot not in SUPPORTED:
@@ -86,7 +113,7 @@ class JointTrajectories:
         duration = points[-1][0] - first
         header = {'schema': 1, 'id': secrets.token_hex(12), 'robot_id': record['robot'],
                   'dof': SUPPORTED[record['robot']], 'angle_unit': 'deg', 'time_unit': 's',
-                  'source': 'joint_feedback', 'name': '关节轨迹 ' + record['created'],
+                  'source': record.get('source',MEASURED), 'name': '关节轨迹 ' + record['created'],
                   'created': record['created'], 'sample_count': len(points), 'duration': duration,
                   'sample_hz': (len(points) - 1) / duration}
         self._write(self._path(record['robot'], header['id']), header,
@@ -97,14 +124,19 @@ class JointTrajectories:
         rt = self.rt
         rt.require_owner(owner)
         self._folder(rt.robot_id)
-        if self.capture or self.saving or self.unsaved or rt.busy or rt.estop or rt.interaction.rehearsing:
-            raise ProgramError('JOINT_BUSY', '请先结束当前运行、录制或待保存轨迹。')
-        if rt.hardware is None:
+        source,driver = self._source()
+        if (self.capture or self.saving or self.unsaved or rt.estop or rt.interaction.rehearsing
+                or (source == MEASURED and rt.busy)):
+            raise ProgramError('JOINT_BUSY', '请先结束当前录制、预演或待保存轨迹。')
+        if source == MEASURED and rt.robot_id == 'midi':
+            raise ProgramError('JOINT_ROBOT','MIDI 的关节轨迹录制仅在普通仿真中开放。')
+        if driver is None:
             raise ProgramError('JOINT_FEEDBACK', '录制需要连接真机械臂。')
-        state, stamp = self._sample(rt.hardware, SUPPORTED[rt.robot_id])
-        record = {'robot': rt.robot_id, 'driver': rt.hardware, 'owner': owner,
-                  'created': datetime.now().astimezone().isoformat(timespec='seconds'),
-                  'points': [(stamp, list(state.q))]}
+        q,stamp = self._capture_sample(source,driver,SUPPORTED[rt.robot_id])
+        record = {'robot':rt.robot_id, 'driver':driver, 'source':source,
+                  'generation':rt.generation, 'owner':owner,
+                  'created':datetime.now().astimezone().isoformat(timespec='seconds'),
+                  'points':[(stamp,q)]}
         self.capture = record
         record['task'] = asyncio.create_task(self._capture(record, rt.settings.max_runtime))
 
@@ -118,20 +150,24 @@ class JointTrajectories:
                 deadline = max(deadline + PERIOD, loop.time())
                 await asyncio.sleep(max(0, deadline - loop.time()))
                 rt = self.rt
-                if (rt.owner != record['owner'] or rt.hardware is not record['driver'] or rt.estop
-                        or time.monotonic() - rt.heartbeats.get(record['owner'], -math.inf) > .3):
+                source,driver = self._source()
+                simulated = source != MEASURED
+                if (rt.owner != record['owner'] or rt.robot_id != record['robot']
+                        or driver is not record['driver'] or source != record['source'] or rt.estop
+                        or (simulated and (rt.generation != record['generation'] or rt.interaction.rehearsing))
+                        or time.monotonic()-rt.heartbeats.get(record['owner'],-math.inf) > (.8 if simulated else .3)):
                     reason = '控制窗口或工位已变化，录制已停止。'
                     break
                 if loop.time() >= stop_at or len(record['points']) >= MAX_SAMPLES:
                     reason = '已达到录制上限。'
                     break
-                state, stamp = self._sample(record['driver'], SUPPORTED[record['robot']])
+                q,stamp = self._capture_sample(source,driver,SUPPORTED[record['robot']])
                 last = record['points'][-1][0]
                 if stamp < last:
                     reason = '反馈时间戳回退，录制已停止。'
                     break
                 if stamp > last:
-                    record['points'].append((stamp, list(state.q)))
+                    record['points'].append((stamp,q))
         except (ProgramError, OSError, RuntimeError) as error:
             reason = str(error)
         if reason is not None and self.capture is record:
@@ -169,7 +205,7 @@ class JointTrajectories:
         if (not isinstance(header, dict) or header.get('schema') != 1 or header.get('id') != ident
                 or header.get('robot_id') != robot or header.get('dof') != SUPPORTED[robot]
                 or header.get('angle_unit') != 'deg' or header.get('time_unit') != 's'
-                or header.get('source') != 'joint_feedback'):
+                or header.get('source') not in (MEASURED,SIMULATED,MUJOCO)):
             raise ValueError('轨迹格式、机型、轴数或单位不匹配。')
         return header
 
@@ -247,7 +283,7 @@ class JointTrajectories:
         rt = self.rt
         if rt.estop or rt.busy or rt.interaction.rehearsing or self.capture or self.saving:
             raise ProgramError('JOINT_BUSY', '请先停止录制或运行，并确认急停状态。')
-        if rt.mode != 'real' or rt.hardware is None or not rt.hardware.allow_motion:
+        if rt.mode != 'real' or rt.robot_id == 'midi' or rt.hardware is None or not rt.hardware.allow_motion:
             raise ProgramError('MOTION_LOCKED', '请先进入已开放运动的真机模式。')
         if msg.get('confirmed') is not True:
             raise ProgramError('CONFIRM_REQUIRED', '请确认回放轨迹与现场条件。')
@@ -255,6 +291,8 @@ class JointTrajectories:
         token = (rt.robot_id, rt.generation, rt.config_revision, rt.motion_lock.revision)
         header, points = await asyncio.to_thread(self.load, rt.robot_id, msg.get('id'), rt.safety,
                                                  rt.settings.max_runtime)
+        if header['source'] != MEASURED:
+            raise ProgramError('JOINT_SOURCE','真机回放需要真实关节反馈录制的轨迹。')
         rt.require_owner(owner)
         if (token != (rt.robot_id, rt.generation, rt.config_revision, rt.motion_lock.revision)
                 or rt.mode != 'real' or rt.estop or rt.busy or driver is not rt.hardware or self.capture):

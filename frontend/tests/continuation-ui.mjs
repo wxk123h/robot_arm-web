@@ -56,7 +56,7 @@ try{
  await page.evaluate(()=>window.__piperQA.startRenderCapture(400));
  publish(message(1,4));
  await page.waitForFunction(()=>window.__piperQA.getTarget().q[0]===4);
- assert.equal(await page.locator('#target-plan').isDisabled(),true);
+ assert.equal(await page.locator('#target-execute').isDisabled(),true);
  publish(message(2,8));
  await page.waitForFunction(()=>window.__piperQA.getTarget().q[0]===8);
  publish(message(1,4),{stale:true});
@@ -67,7 +67,7 @@ try{
  publish(message(11,56,'valid',[2]));
  await page.waitForFunction(()=>window.__piperQA.getTarget().status==='valid'&&window.__piperQA.getTarget().q[0]===56);
  await page.waitForFunction(()=>document.querySelector('#target-plan-info').textContent.includes('J2'));
- assert.equal(await page.locator('#target-plan').isDisabled(),true);
+ assert.equal(await page.locator('#target-execute').isDisabled(),true);
  publish(message(3,12),{stale:true});
  await page.waitForFunction(()=>Math.abs(window.__piperQA.getRenderedState().ghost.q[0]-56)<.001);
  const frames=await page.evaluate(()=>window.__piperQA.stopRenderCapture());
@@ -77,7 +77,7 @@ try{
  assert.ok(report.max_render_step_deg<=6.00001,'A coalesced target jumped in one rendered frame');
  assert.ok(report.intermediate_frames>5&&Math.min(...diff)>-.00001,'Goal must advance monotonically through real render frames');
  publish({...message(12,57,'valid'),seq:seq+1,solved_seq:seq+1,solution_seq:seq+1});
- await page.waitForFunction(()=>!document.querySelector('#target-plan').disabled);
+ await page.waitForFunction(()=>!document.querySelector('#target-add-block').disabled);
  await page.waitForFunction(()=>Math.abs(window.__piperQA.getRenderedState().ghost.q[0]-57)<.001);
  // Make a late, coalesced IK result fail at the marker after it reached an
  // intermediate q. The real recovery button resubmits that q as target_joints.

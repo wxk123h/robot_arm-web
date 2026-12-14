@@ -473,7 +473,7 @@ export class Viewer{
   const actual=tcp(),actualRotation=rotation();
   this.positionErrorMm=actual.distanceTo(this.target.position)*1000;
   this.positionErrorDeg=constrainRotation?T.MathUtils.radToDeg(rotationError(actualRotation,goalRotation).length()):undefined;
-  if(this.visionActive&&this.q!==before)this.onPositionSample(this.q);
+  if(this.q!==before)this.onPositionSample(this.q);
   this.onPositionProgress(this.positionErrorMm,this.positionErrorDeg);
   if(!constrainRotation)this.target.quaternion.copy(actualRotation);
   const reached=actual.distanceTo(goal)<=.0005&&(this.positionErrorDeg??0)<=.1;

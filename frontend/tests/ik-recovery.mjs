@@ -9,7 +9,7 @@ assert.equal(new URL(base).port,'8013','Only isolated Mock port 8013 is authoriz
 const stage=process.env.PIPER_IK_STAGE||'fixed';assert.ok(['baseline','fixed'].includes(stage));
 const out=path.join(root,'reports/ik-recovery');await fs.mkdir(out,{recursive:true});
 const report={stage,started_at:new Date().toISOString(),url:base,cases:[],errors:[],external_requests:[],hardware_tested:false};
-const records=[],timers=new Set();let feedbackDelay=0,heldInvalidFrames=null;
+const records=[],timers=new Set();let feedbackDelay=0,heldInvalidFrames=null,backendSocket;
 const browser=await chromium.launch({headless:true,executablePath:process.env.PIPER_CHROMIUM||'/home/agilex/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome',args:['--no-sandbox','--enable-unsafe-swiftshader']});
 const context=await browser.newContext({viewport:{width:1440,height:900}}),page=await context.newPage();
 page.setDefaultTimeout(12000);
@@ -20,7 +20,7 @@ page.on('pageerror',e=>report.errors.push(String(e)));
 page.on('console',m=>{if(m.type()==='error')report.errors.push(m.text());});
 page.on('request',r=>{if(!r.url().startsWith(base)&&!r.url().startsWith('data:')&&!r.url().startsWith('blob:'))report.external_requests.push(r.url());});
 await page.routeWebSocket(url=>new URL(url).pathname==='/ws',client=>{
- const server=client.connectToServer();
+ const server=client.connectToServer();backendSocket=server;
  const pass=(direction,raw,destination)=>{
   let message;try{message=JSON.parse(String(raw));}catch{return destination.send(raw);}
   if(['heartbeat','pong'].includes(message.type))return destination.send(raw);
@@ -113,13 +113,13 @@ try{
  if(stage==='fixed'){
   await check('failed_release_recovers_same_target_and_allows_gripper_and_ball_regrab',async()=>{
    await reset();await smallDrag('tx',.75);const before=await snapshot();
-   await page.locator('#target-plan').click();
-   const oldPlan=await until(async()=>{const p=await qa('getPlan');return p?.status==='rehearsed'&&p;},'independent Mock planning/rehearsal',20000);
+   backendSocket.send(JSON.stringify({type:'target_plan',target_id:before.target.id,seq:before.target.seq}));
+   const oldPlan=await until(async()=>{const p=await qa('getPlan');return p?.status==='ready'&&p;},'cached goal plan',20000);
    const gesture=await invalidGesture({waitInvalid:true,outside:true});assert.equal(gesture.held.target.status,'invalid');assert.equal(gesture.release_outside_canvas,true);
    const recovered=await alignedRecovery(before,gesture.held.target.q);
    const recoveries=sent('target_joints',gesture.released-30);assert.equal(recoveries.length,1,'One failed release should cause one virtual recovery');
    assert.equal(recoveries[0].message.target_id,before.target.id);assert.ok(maxDiff(recoveries[0].message.q,gesture.held.target.q)<.00001);
-   const nowPlan=await qa('getPlan');assert.ok(!nowPlan||nowPlan.id!==oldPlan.id||nowPlan.status==='invalid');assert.ok(await page.locator('#target-execute').isDisabled());
+   const nowPlan=await qa('getPlan');assert.ok(!nowPlan||nowPlan.id!==oldPlan.id||nowPlan.status==='invalid');assert.ok(await page.locator('#target-rehearse').isDisabled());
    assert.equal(point(await qa('getHandleScreenPositions'),'effector').hit,true);
    const gripper=await smallDrag('effector',-.25);assert.equal(gripper.target.status,'valid');assert.equal(gripper.held.rendered.dragging,true);
    const gripperMotion=distance(recovered.rendered.ghost.xyz,gripper.held.rendered.ghost.xyz);assert.ok(gripperMotion>.5,'Actual gripper failed to follow during the new gesture');

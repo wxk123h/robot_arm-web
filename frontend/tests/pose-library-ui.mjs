@@ -71,7 +71,7 @@ try{
   assert.deepEqual(targetShape(await read('getTarget')),referenceBaseline.target);const state=await read('getState');
   assert.deepEqual(state.sim.q,referenceBaseline.state.sim.q);assert.equal(state.sim.gripper,referenceBaseline.state.sim.gripper);
   const commands=sent.slice(offset).map(x=>x.message.type).filter(x=>x!=='heartbeat');assert.deepEqual(commands,[]);
-  assert.equal(await page.locator('#target-plan').isDisabled(),true);await page.screenshot({path:path.join(output,'pose-a-reference.png')});
+  assert.equal(await page.locator('#target-execute').isDisabled(),true);await page.screenshot({path:path.join(output,'pose-a-reference.png')});
   return {sequence:['A','B','A'],sent_non_heartbeat_commands:commands,target_unchanged:true,mock_unchanged:true};
  });
 

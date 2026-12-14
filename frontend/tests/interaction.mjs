@@ -288,45 +288,14 @@ try {
     return {goal_q: goal.q, current_mock_q: current, recorded_q: saved.poses['QA交互目标'].q};
   });
 
-  await check('single_click_plans_and_completes_full_rehearsal', async () => {
-    await settled({valid: true}); const current = (await state()).sim.q, started = Date.now();
-    await page.locator('#target-plan').click();
-    const complete = await until(async () => {const p = await plan(); return p?.status === 'rehearsed' && p;}, 'complete independent Mock rehearsal', 45000);
-    const planned = messages('sent', 'target_plan', started), rehearsed = messages('sent', 'plan_rehearse', started);
-    assert.equal(planned.length, 1); assert.equal(rehearsed.length, 1, 'One plan click must start complete rehearsal');
-    const previews = messages('received', 'target_preview', started).filter(f => f.message.plan_id === complete.id);
-    assert.ok(previews.length >= 2); assert.ok(previews.some(f => f.message.done === true), 'No completed trajectory receipt');
-    assert.ok(Date.now() - started >= complete.duration * 1000 * 0.7, 'Rehearsal receipt arrived before full trajectory duration');
-    assert.ok(maxDiff(current, (await state()).sim.q) < 1e-6, 'Rehearsal mutated the current Mock driver');
-    assert.equal(messages('sent', 'plan_execute', started).length, 0, 'Plan click implicitly executed');
-    assert.ok(!(await page.locator('#target-execute').isDisabled()));
-    await page.screenshot({path: path.join(output, 'rehearsal-completed.png')});
-    return {plan_id: complete.id, duration_s: complete.duration, elapsed_ms: Date.now() - started, preview_frames: previews.length};
-  });
-
-  await check('explicit_rehearse_then_execute_sim', async () => {
-    const previous = await plan(); assert.equal(previous?.status, 'rehearsed');
-    const current = (await state()).sim.q, started = Date.now();
-    await page.locator('#target-rehearse').click();
-    await until(() => messages('received', 'target_preview', started).some(f => f.message.plan_id === previous.id && f.message.done), 'second explicit rehearsal', 45000);
-    await until(async () => (await plan())?.status === 'rehearsed', 'second rehearsal receipt');
-    assert.ok(maxDiff(current, (await state()).sim.q) < 1e-6);
-    const executeStarted = Date.now(); await page.locator('#target-execute').click();
-    if (await page.locator('#confirm-dialog').isVisible()) await page.locator('#confirm-dialog').click();
-    await until(() => messages('sent', 'plan_execute', executeStarted).length > 0, 'explicit sim execution request');
-    const command = messages('sent', 'plan_execute', executeStarted).at(-1).message; assert.equal(command.mode, 'sim');
-    await until(async () => {const s = await state(); return maxDiff(s.sim.q, previous.goal.q) < 0.1 && !['running', 'paused'].includes(s.run.status) && s;}, 'cached plan reaches Mock goal', 45000);
-    return {plan_id: previous.id, goal_q: previous.goal.q, final_mock_q: (await state()).sim.q};
-  });
-
-  await check('editing_goal_invalidates_old_plan', async () => {
-    await resetTarget(); await drag('tx', {scale: 0.3}); await settled({valid: true});
-    await page.locator('#target-plan').click();
-    const old = await until(async () => {const p = await plan(); return p?.status === 'rehearsed' && p;}, 'new rehearsal for stale-plan test', 45000);
-    const movement = await drag('ty', {scale: 0.3}); await settled({afterSeq: movement.before.seq});
-    const after = await plan(); assert.ok(!after || after.id !== old.id || after.status === 'invalid', 'Old plan still valid after new goal');
-    assert.ok(await page.locator('#target-execute').isDisabled(), 'Old plan execute button still enabled');
-    return {old_plan_id: old.id, replacement_plan: after?.id || null, replacement_status: after?.status || null};
+  await check('sim_teaching_has_readonly_joint_data_and_no_execute_action', async () => {
+    await settled({valid: true});
+    assert.equal(await page.locator('#target-plan').isVisible(), false);
+    assert.equal(await page.locator('#target-execute').isVisible(), false);
+    assert.match(await page.locator('#record-ghost').innerText(), /记录姿态/);
+    await page.locator('[data-tab="state"]').click();
+    assert.equal(await page.locator('.joint-list input').count(), 0);
+    assert.equal(await page.locator('.joint-list output').count(), 6);
   });
 
   await check('readonly_tab_disables_goal_controls_and_pointer', async () => {

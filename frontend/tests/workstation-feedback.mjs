@@ -61,7 +61,8 @@ try{
       await page.locator('button[data-mode="real"]').click();await page.waitForFunction(()=>window.__piperQA.getState().mode==='real');
    }else{
      await page.waitForFunction(()=>window.__piperQA.getTarget()?.status==='valid');
-     await page.locator('#joint-1').evaluate(slider=>{
+     await page.locator('#target-joint-index').selectOption('1');
+     await page.locator('#target-joint-slider').evaluate(slider=>{
        slider.value='15';
        slider.dispatchEvent(new Event('input',{bubbles:true}));
      });

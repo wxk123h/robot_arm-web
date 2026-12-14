@@ -69,6 +69,7 @@ def setup_runtime(tmp_path, robot):
 @pytest.mark.parametrize('robot', ('piper','piper_x','nero'))
 async def test_capture_holds_measured_timestamps_and_names_file(tmp_path, robot):
     rt, fake = setup_runtime(tmp_path, robot)
+    rt.mode = 'observe'
     initial = time.monotonic()
     fake.stamp = initial
     auth = {'X-Piper-Session': 'token'}
@@ -99,6 +100,37 @@ async def test_capture_holds_measured_timestamps_and_names_file(tmp_path, robot)
         listed = (await client.get('/api/joint-trajectories', headers=auth)).json()
         assert listed[0]['name'] == '离线示教'
     assert fake.writes == [] and not fake.enabled
+
+
+@pytest.mark.parametrize('mujoco', [False, True])
+async def test_sim_capture_records_selected_source_and_blocks_real_replay(tmp_path,mujoco):
+    rt,fake = setup_runtime(tmp_path,'piper')
+    recorder = rt.joint_trajectories
+    if mujoco:
+        rt._vision_previous = object()
+    await rt.command('owner',{'type':'target_begin','source':'sim'})
+    target = rt.interaction.target
+    recorder.start('owner')
+    if mujoco:
+        rt.sim.q[0] = 3.
+    else:
+        command = {'type':'target_joints','target_id':target['id'],'seq':1,'q':[3.,0.,0.,0.,0.,0.]}
+        await rt.command('owner',command)
+        await rt.interaction.worker
+    for _ in range(25):
+        if recorder.capture['points'][-1][1][0] == 3.:
+            break
+        await asyncio.sleep(.01)
+    header = await recorder.stop()
+    assert header['source'] == ('mujoco_joint_feedback' if mujoco else 'simulated_joints')
+    with recorder._path(rt.robot_id,header['id']).open(encoding='utf-8') as stream:
+        rows = [json.loads(line) for line in stream][1:]
+    assert rows[0]['q'][0] == 0. and rows[-1]['q'][0] == 3.
+    assert all(a['t']<b['t'] for a,b in zip(rows,rows[1:]))
+    rt.mode = 'real'
+    with pytest.raises(ProgramError,match='真实关节反馈'):
+        await rt.command('owner',{'type':'joint_trajectory_play','id':header['id'],'confirmed':True})
+    assert not fake.writes
 
 
 def saved_fixture(rt, fake):
