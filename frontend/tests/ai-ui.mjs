@@ -10,7 +10,7 @@ const browser=await chromium.launch({headless:true,executablePath:process.env.PI
 const report={method:'Actual Blockly/Mock UI with AI API and display-only mode fixtures',checks:[],errors:[]};
 const context=await browser.newContext({viewport:{width:1540,height:1000},acceptDownloads:true});
 await context.addInitScript(()=>localStorage.setItem('piper-onboarded','1'));
-let config={base_url:'https://model-api.invalid/v1',model:'gpt-6-luna',reasoning_effort:'max',has_key:false,masked_key:''};
+let config={base_url:'',model:'',reasoning_effort:'max',has_key:false,masked_key:''};
 let delayed=null,pretendReal=false,switches=0,malformed=false;
 const sent=[],requests=[];
 await context.routeWebSocket(u=>new URL(u).pathname==='/ws',client=>{
@@ -34,7 +34,7 @@ await context.route('**/api/ai/**',async route=>{
  if(pathname.endsWith('/config')){
   if(data){if('api_key' in data){config.has_key=true;config.masked_key='••••test';}if(data.clear_key){config.has_key=false;config.masked_key='';}config={...config,base_url:data.base_url,model:data.model,reasoning_effort:data.reasoning_effort||config.reasoning_effort};}
   body=config;
- }else if(pathname.endsWith('/models'))body={models:[{id:'gpt-6-luna'},{id:'gpt-6.2-sol'}]};
+ }else if(pathname.endsWith('/models'))body={models:[{id:'deepseek-flash'},{id:'gpt-6.2-sol'}]};
  else{
   body=result();
   if(delayed)await delayed.promise;
@@ -69,18 +69,29 @@ try{
  assert.equal(await page.locator('#ai-menu').inputValue(),'blockly');
  assert.ok(await page.locator('#blockly').isVisible());assert.equal(await page.locator('#ai-open-settings').isVisible(),false);
  await menu('settings');
- await page.locator('#ai-base-url').fill('https://model-api.invalid/v1');
+ await page.waitForFunction(()=>!document.querySelector('#ai-base-url').disabled);
+ assert.equal(await page.locator('#ai-base-url').inputValue(),'');
+ assert.equal(await page.locator('#ai-model').inputValue(),'');
+ await page.locator('#ai-base-url').fill('https://api.deepseek.com');
  await page.locator('#ai-key').fill('synthetic-ui-test-key');
- assert.deepEqual(await page.locator('#ai-model option').allTextContents(),['gpt-6-luna','gpt-6.2-sol']);
- assert.deepEqual(await page.locator('#ai-effort option').allTextContents(),['low','medium','high','xhigh','max']);
- await page.locator('#ai-model').selectOption('gpt-6.2-sol');assert.equal(await page.locator('#ai-effort').inputValue(),'max');await page.locator('#ai-effort').selectOption('low');await page.locator('#ai-models').click();
+ await page.locator('#ai-model').fill('deepseek-flash');
+ assert.equal(await page.locator('#ai-effort').isVisible(),false);
+ await page.locator('#ai-models').click();
  await page.waitForFunction(()=>document.querySelector('#ai-status').textContent.includes('连接成功'));
  assert.equal(await page.locator('#ai-key').inputValue(),'');
- assert.ok((await page.locator('#ai-status').textContent()).includes('gpt-6.2-sol'));
+ assert.ok((await page.locator('#ai-status').textContent()).includes('deepseek-flash'));
+ assert.deepEqual(await page.locator('#ai-model-list option').allTextContents(),['deepseek-flash','gpt-6.2-sol']);
+ await page.locator('#ai-model').fill('gpt-6.2-sol');
+ assert.equal(await page.locator('#ai-effort').isVisible(),true);
+ assert.equal(await page.locator('#ai-effort').inputValue(),'max');
+ await page.locator('#ai-effort').selectOption('low');
+ await page.locator('#ai-model').fill('deepseek-flash');
  await page.locator('#ai-save').click();await page.waitForFunction(()=>document.querySelector('#ai-status').textContent.includes('已保存'));
  const storage=await page.evaluate(()=>JSON.stringify(localStorage)+JSON.stringify(sessionStorage));
  assert.equal(storage.includes('synthetic-ui-test-key'),false);await close();
- await menu('settings');await page.waitForFunction(()=>document.querySelector('#ai-key').placeholder.includes('已保存'));assert.equal(await page.locator('#ai-effort').inputValue(),'low');await close();
+ await menu('settings');await page.waitForFunction(()=>document.querySelector('#ai-key').placeholder.includes('已保存'));
+ assert.equal(await page.locator('#ai-model').inputValue(),'deepseek-flash');
+ assert.equal(await page.locator('#ai-base-url').inputValue(),'https://api.deepseek.com');await close();
  report.checks.push('repeatable_api_menu_config_models_and_key_storage');
 
  await generate();await page.locator('#ai-apply').waitFor();

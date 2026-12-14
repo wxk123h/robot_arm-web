@@ -26,7 +26,7 @@ def response(data):
 
 def service(tmp_path,transport):
     s=AIService(tmp_path,transport=transport)
-    s.save_config({'base_url':'https://provider.example','api_key':'test-private-secret-1234','model':'mock-model'})
+    s.save_config({'base_url':'https://provider.example/v1','api_key':'test-private-secret-1234','model':'mock-model'})
     return s
 
 
@@ -102,15 +102,22 @@ def test_explicit_defaults_preserve_blockly_import_semantics():
     assert p['program'][4]['timeout']==10
 
 
-@pytest.mark.parametrize('robot',['piper','nero','midi'])
-async def test_generation_preflight_has_no_runtime_side_effects(tmp_path,robot):
+@pytest.mark.parametrize(('robot','base_url','model'),[
+    ('piper','https://api.deepseek.com','deepseek-flash'),
+    ('nero','https://provider.example/v1','vendor/model'),
+    ('midi','https://provider.example/gateway/v1','custom-model'),
+])
+async def test_generation_preflight_has_no_runtime_side_effects(tmp_path,robot,base_url,model):
     rt=Runtime(robot_id=robot)
     captured=[]
     def transport(url,key,payload):
         captured.append(payload)
-        assert url.endswith('/v1/chat/completions')
+        assert url==base_url+'/chat/completions'
+        assert payload['model']==model
+        assert 'reasoning_effort' not in payload
         return response(valid_output(rt.kin.dof))
-    s=service(tmp_path,transport)
+    s=AIService(tmp_path,transport=transport)
+    s.save_config({'base_url':base_url,'api_key':'test-private-secret-1234','model':model})
     original={'schema':1,'robot_id':robot,'name':'original','poses':{},'program':[],
               'workspace':{'sensitive':'browser-only'},'functions':{},'settings':{'operator':'private'}}
     before=(rt.mode,rt.generation,rt.sim.commands,dict(rt.receipts),rt.motion_lock.revision)

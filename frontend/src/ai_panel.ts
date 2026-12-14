@@ -17,7 +17,8 @@ type Options={
 
 const $=<T extends HTMLElement=HTMLElement>(selector:string)=>document.querySelector<T>(selector)!;
 const escapeHTML=(value:unknown)=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
-const AI_MODELS=['gpt-6-luna','gpt-6.2-sol'];
+const REASONING_MODELS=['gpt-6-luna','gpt-6.2-sol'];
+const supportsReasoningEffort=(model:string)=>REASONING_MODELS.includes(model.trim().split('/').pop()?.toLowerCase()||'');
 const AI_EFFORTS=['low','medium','high','xhigh','max'];
 
 /** Derivative images and Blockly view positions do not change the generation context. */
@@ -97,16 +98,24 @@ export class AIProgramming {
   this.draft=null;
   const epoch=this.open('AI API 设置',`
    <section class="ai-panel">
-    <p class="panel-caption">支持 OpenAI 兼容接口。密钥由本机服务保存，生成时会发送所选机型、运动参数与需求。</p>
-    <label class="form-field">API 地址<input id="ai-base-url" type="url" maxlength="512" autocomplete="off" placeholder="https://服务地址/v1"></label>
+    <p class="panel-caption">支持 DeepSeek 等提供 Chat Completions 的模型服务。生成时会把所选机型、运动参数和需求发给你配置的服务。</p>
+    <label class="form-field">API 地址<input id="ai-base-url" type="url" maxlength="512" autocomplete="off" placeholder="填写服务商提供的 Base URL"></label>
     <label class="form-field">API 密钥<input id="ai-key" type="password" autocomplete="new-password" spellcheck="false" placeholder="输入 API 密钥"></label>
-    <label class="form-field">模型<select id="ai-model">${AI_MODELS.map(model=>'<option>'+model+'</option>').join('')}</select></label>
-    <label class="form-field">推理强度<select id="ai-effort">${AI_EFFORTS.map(level=>'<option>'+level+'</option>').join('')}</select></label>
+    <label class="form-field">模型 ID<input id="ai-model" list="ai-model-list" maxlength="200" autocomplete="off" spellcheck="false" placeholder="填写模型 ID"></label>
+    <datalist id="ai-model-list"></datalist>
+    <label id="ai-effort-field" class="form-field hidden">推理强度<select id="ai-effort">${AI_EFFORTS.map(level=>'<option>'+level+'</option>').join('')}</select></label>
     <div id="ai-status" class="ai-status" role="status">正在读取配置…</div>
     <div class="ai-settings-actions"><button id="ai-models" type="button">测试模型连接</button><button id="ai-delete-key" type="button">删除密钥</button><button id="ai-save" type="button" class="primary">保存配置</button></div>
    </section>`);
   const busy=(value:boolean)=>document.querySelectorAll<HTMLInputElement|HTMLButtonElement>('.ai-settings-actions button,.ai-panel input,.ai-panel select').forEach(input=>input.disabled=value);
-  $<HTMLSelectElement>('#ai-effort').value='max';
+  const baseInput=$<HTMLInputElement>('#ai-base-url');
+  const modelInput=$<HTMLInputElement>('#ai-model');
+  const modelList=$<HTMLDataListElement>('#ai-model-list');
+  const effortInput=$<HTMLSelectElement>('#ai-effort');
+  const updateEffort=()=>$('#ai-effort-field').classList.toggle('hidden',!supportsReasoningEffort(modelInput.value));
+  baseInput.oninput=()=>modelList.replaceChildren();
+  modelInput.oninput=updateEffort;
+  effortInput.value='max';
   busy(true);
   if(!this.options.available()){
    $('#ai-status').textContent='请在持有控制权的窗口、程序停止时打开 API 设置。';
@@ -116,17 +125,18 @@ export class AIProgramming {
    const config=await this.request('/api/ai/config');
    if(epoch!==this.epoch)return;
    this.config=config;
-   $<HTMLInputElement>('#ai-base-url').value=config.base_url||'https://newapi.it-sys.mammotion.com/v1';
-   $<HTMLSelectElement>('#ai-model').value=AI_MODELS.includes(config.model)?config.model:AI_MODELS[0];
-   $<HTMLSelectElement>('#ai-effort').value=config.reasoning_effort||'max';
+   baseInput.value=config.base_url;
+   modelInput.value=config.model;
+   effortInput.value=config.reasoning_effort||'max';
+   updateEffort();
    this.paintKey();
-   $('#ai-status').textContent=config.has_key?'密钥已保存。':'请填写接口和密钥。';
+   $('#ai-status').textContent=config.has_key?'密钥已保存。':'请填写 API 地址、密钥和模型 ID。';
   }catch(error){if(epoch===this.epoch)this.error(error);}
   finally{if(epoch===this.epoch)busy(false);}
   if(epoch!==this.epoch)return;
   const save=async()=>{
    const key=$<HTMLInputElement>('#ai-key');
-   const payload={base_url:$<HTMLInputElement>('#ai-base-url').value.trim(),model:$<HTMLSelectElement>('#ai-model').value,reasoning_effort:$<HTMLSelectElement>('#ai-effort').value,...(key.value?{api_key:key.value}:{})};
+   const payload={base_url:baseInput.value.trim(),model:modelInput.value.trim(),reasoning_effort:effortInput.value,...(key.value?{api_key:key.value}:{})};
    const config=await this.request('/api/ai/config',payload);
    if(epoch!==this.epoch)return false;
    key.value='';this.config=config;this.paintKey();return true;
@@ -146,10 +156,11 @@ export class AIProgramming {
    const result=await this.request('/api/ai/models',{});
    if(epoch!==this.epoch)return;
    const models=(Array.isArray(result)?result:result.models||[]) as {id:string}[];
-   const model=$<HTMLSelectElement>('#ai-model').value;
-   $('#ai-status').textContent=models.some(entry=>entry.id===model)
+   modelList.replaceChildren(...models.map(({id})=>new Option(id,id)));
+   const model=modelInput.value.trim();
+   $('#ai-status').textContent=model&&models.some(entry=>entry.id===model)
     ?`连接成功，服务列出了 ${model}。`
-    :`连接成功，服务的模型列表里没有 ${model}。`;
+    :`连接成功，已获取 ${models.length} 个模型，可在模型 ID 栏选择或手动输入。`;
   });
   $('#ai-delete-key').onclick=()=>void operate(async()=>{
    if(!this.config)return;
@@ -189,9 +200,10 @@ export class AIProgramming {
    const config=await this.request('/api/ai/config');
    if(epoch!==this.epoch)return;
    this.config=config;
-   $('#ai-active-model').textContent=config.model?'模型 · '+config.model+(AI_MODELS.includes(config.model)?' · 推理强度 '+config.reasoning_effort:''):'尚未选择模型';
-   $<HTMLButtonElement>('#ai-generate').disabled=!config.has_key||!config.model;
-   if(!config.has_key||!config.model)$('#ai-status').textContent='请先在 API 设置中保存密钥和模型。';
+   $('#ai-active-model').textContent=config.model?'模型 · '+config.model+(supportsReasoningEffort(config.model)?' · 推理强度 '+config.reasoning_effort:''):'尚未选择模型';
+   const ready=config.has_key&&!!config.base_url&&!!config.model;
+   $<HTMLButtonElement>('#ai-generate').disabled=!ready;
+   if(!ready)$('#ai-status').textContent='请先在 API 设置中保存地址、密钥和模型 ID。';
   }catch(error){if(epoch===this.epoch)this.error(error);}
   if(epoch!==this.epoch)return;
   $('#ai-generate').onclick=()=>void this.runGeneration(epoch);

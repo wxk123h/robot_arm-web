@@ -1,4 +1,4 @@
-"""OpenAI-compatible code generation into the existing, bounded Blockly JSON AST."""
+"""Generate bounded Blockly programs through a configured chat completion service."""
 import asyncio
 import copy
 import ipaddress
@@ -56,8 +56,6 @@ def normalize_base_url(value):
     path = parsed.path.rstrip('/')
     if path.endswith(('/models', '/chat/completions')):
         raise ai_error('请填写 Base URL，不包含 models 或 chat/completions。', 'AI_CONFIG')
-    if not path:
-        path = '/v1'
     return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, path, '', ''))
 
 
