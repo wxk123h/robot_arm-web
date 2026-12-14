@@ -641,7 +641,7 @@ function renderPoseLibrary(panel:HTMLElement){
  updatePoseReferenceUI();void poseLibrary.ensureAll();
 }
 function nameJointTrajectory(file:JointTrajectoryFile){
- openDialog('命名关节轨迹',`<label class="form-field">轨迹名称<input id="joint-trajectory-name" maxlength="80" value="${esc(file.name)}"></label><div class="dialog-actions"><button id="joint-trajectory-name-cancel">保留默认名称</button><button id="joint-trajectory-name-save" class="primary">保存名称</button></div>`);
+ openDialog('命名关节轨迹',`<label class="form-field">轨迹名称<input id="joint-trajectory-name" maxlength="80" value="${esc(file.name.replace(/（(?:仿真|实机)）$/,''))}"></label><div class="dialog-actions"><button id="joint-trajectory-name-cancel">保留默认名称</button><button id="joint-trajectory-name-save" class="primary">保存名称</button></div>`);
  const input=$<HTMLInputElement>('#joint-trajectory-name'), save=$<HTMLButtonElement>('#joint-trajectory-name-save');
  $('#joint-trajectory-name-cancel').onclick=closeDialog;
  input.focus();input.select();

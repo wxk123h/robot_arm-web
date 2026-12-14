@@ -98,7 +98,7 @@ async def test_capture_holds_measured_timestamps_and_names_file(tmp_path, robot)
         after = path.read_text(encoding='utf-8').splitlines()
         assert after[1:] == before[1:]
         listed = (await client.get('/api/joint-trajectories', headers=auth)).json()
-        assert listed[0]['name'] == '离线示教'
+        assert listed[0]['name'] == '离线示教（实机）'
     assert fake.writes == [] and not fake.enabled
 
 
@@ -106,23 +106,29 @@ async def test_capture_holds_measured_timestamps_and_names_file(tmp_path, robot)
 async def test_sim_capture_records_selected_source_and_blocks_real_replay(tmp_path,mujoco):
     rt,fake = setup_runtime(tmp_path,'piper')
     recorder = rt.joint_trajectories
+    measured_file,_ = saved_fixture(rt,fake)
     if mujoco:
         rt._vision_previous = object()
     await rt.command('owner',{'type':'target_begin','source':'sim'})
     target = rt.interaction.target
-    recorder.start('owner')
-    if mujoco:
-        rt.sim.q[0] = 3.
-    else:
-        command = {'type':'target_joints','target_id':target['id'],'seq':1,'q':[3.,0.,0.,0.,0.,0.]}
-        await rt.command('owner',command)
-        await rt.interaction.worker
+    recorder.start('owner','sim')
+    await asyncio.sleep(.025)
+    assert recorder.state()['sample_count'] == 1
+    command = {'type':'target_joints','target_id':target['id'],'seq':1,'q':[3.,0.,0.,0.,0.,0.]}
+    await rt.command('owner',command)
+    await rt.interaction.worker
     for _ in range(25):
         if recorder.capture['points'][-1][1][0] == 3.:
             break
         await asyncio.sleep(.01)
     header = await recorder.stop()
-    assert header['source'] == ('mujoco_joint_feedback' if mujoco else 'simulated_joints')
+    assert header['source'] == 'simulated_joints'
+    assert header['sample_count'] == 2
+    assert header['name'].endswith('（仿真）')
+    recorder.rename(rt.robot_id,header['id'],'桌面拖动（实机）')
+    listed = {item['id']:item['name'] for item in recorder.list(rt.robot_id)}
+    assert listed[header['id']] == '桌面拖动（仿真）'
+    assert listed[measured_file['id']].endswith('（实机）')
     with recorder._path(rt.robot_id,header['id']).open(encoding='utf-8') as stream:
         rows = [json.loads(line) for line in stream][1:]
     assert rows[0]['q'][0] == 0. and rows[-1]['q'][0] == 3.

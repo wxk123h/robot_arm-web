@@ -234,8 +234,11 @@ def create_app(runtime=None):
     @app.post('/api/joint-trajectories/start')
     async def joint_trajectory_start(request: Request):
         owner = authorize(request)
+        data = await body(request) if await request.body() else {}
+        if not isinstance(data,dict) or ('mode' in data and data['mode'] not in ('sim','real')):
+            raise ProgramError('JOINT_MODE','轨迹录制模式无效。')
         async with rt.command_lock:
-            rt.joint_trajectories.start(owner)
+            rt.joint_trajectories.start(owner,data.get('mode'))
         return rt.joint_trajectories.state()
 
     @app.post('/api/joint-trajectories/stop')
