@@ -69,7 +69,7 @@ class Planner:
         if duration>cfg.max_runtime:raise ProgramError('RUNTIME_LIMIT','单段运动预计超过总时长上限，请提高速度或缩短距离。')
         n=int(np.ceil(duration/DT));u=np.linspace(0,1,n+1);s=10*u**3-15*u**4+6*u**5
         return start+(target-start)*s[:,None]
-    def linear(self,start,target,speed=30,*,geometry=False):
+    def linear(self,start,target,speed=30,*,geometry=False,ik_margin=0):
         start=self.safety.feedback(start);t0=self.kin.fk(start)
         length=np.linalg.norm(target[:3,3]-t0[:3,3])
         angle=np.linalg.norm(R.from_matrix(target[:3,:3]@t0[:3,:3].T).as_rotvec())
@@ -79,7 +79,7 @@ class Planner:
         waypoints=[np.asarray(start)];q=start
         for u in np.linspace(0,1,n+1)[1:]:
             t=np.eye(4);t[:3,3]=(1-u)*t0[:3,3]+u*target[:3,3];t[:3,:3]=rotations(u).as_matrix()
-            try:qnext=self.kin.ik(t,q,multi=False);self.safety.joints(qnext)
+            try:qnext=self.kin.ik(t,q,multi=False,margin=ik_margin);self.safety.joints(qnext)
             except ProgramError as e:e.segment_start=(self.kin.fk(q)[:3,3]*1000).tolist();e.target=(t[:3,3]*1000).tolist();raise
             if np.max(np.abs(qnext-q))>12: raise ProgramError('IK_JUMP','直线经过奇异位形，关节解跳变超过 12°。请调整路径。')
             waypoints.append(qnext);q=qnext

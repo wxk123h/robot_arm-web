@@ -27,3 +27,5 @@ reports/
 /交接.md
 /.env
 /.env.*
+
+MUJOCO_LOG.TXT

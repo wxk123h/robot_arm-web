@@ -6,7 +6,7 @@ from .safety import ProgramError,finite,sdk_speed_percent
 from .models import robot_profile
 from .planner import simulation_motion_samples
 
-OPS={'enable','disable','home','zero','rest','speed','wait','wait_until','print','movej','joint','relative_joint','movel','linear_pose','shift','rotate','gripper','grasp_check','record','set','change','repeat','while','for','if','call','checkpoint','list_set','list_remove'}
+OPS={'enable','disable','home','zero','rest','speed','wait','wait_until','print','movej','joint','relative_joint','movel','linear_pose','shift','rotate','gripper','record','set','change','repeat','while','for','if','call','checkpoint','list_set','list_remove'}
 CONDITION_POLL_SECONDS=.02
 
 def without_pose_images(project):
@@ -27,10 +27,10 @@ def digest(project,settings):
     data['safety']=settings.model_dump()
     return hashlib.sha256(json.dumps(data,sort_keys=True,ensure_ascii=False,allow_nan=False).encode()).hexdigest()
 
-def validate_project(project,robot_id=None,*,allow_grasp=True):
+def validate_project(project,robot_id=None):
     if not isinstance(project,dict) or project.get('schema',1)!=1:raise ProgramError('PROJECT_FORMAT','不支持的工程格式。')
-    if not allow_grasp and project.get('simulation_scene')=='grasp-table-v1':
-        raise ProgramError('CLASSROOM_ONLY','这是桌面抓放实验，请在仿真模式使用「抓放实验」验证。')
+    if project.get('simulation_scene')=='grasp-table-v1':
+        raise ProgramError('CLASSROOM_ONLY','此工程使用已移除的桌面方块核验实验。')
     declared=project.get('robot_id','piper');profile=robot_profile(declared)
     if robot_id is not None and declared!=robot_id:raise ProgramError('ROBOT_MISMATCH','工程所属机械臂与当前型号不匹配，请切换型号后打开。')
     if len(json.dumps(project,ensure_ascii=False,allow_nan=False))>1_500_000:raise ProgramError('PROJECT_SIZE','工程超过 1.5 MB 限制。')
@@ -45,10 +45,9 @@ def validate_project(project,robot_id=None,*,allow_grasp=True):
         for n in nodes:
             count+=1
             if count>2000:raise ProgramError('PROGRAM_SIZE','积木超过 2000 个。')
+            if isinstance(n,dict) and n.get('op')=='grasp_check':
+                raise ProgramError('CLASSROOM_ONLY','工程包含已移除的方块核验积木。',n.get('id'))
             if not isinstance(n,dict) or n.get('op') not in OPS:raise ProgramError('UNKNOWN_OPERATION','工程包含不支持的指令。',n.get('id') if isinstance(n,dict) else None)
-            if n.get('op')=='grasp_check':
-                if not allow_grasp:raise ProgramError('CLASSROOM_ONLY','方块核验积木只能在桌面接触仿真中运行。',n.get('id'))
-                if n.get('kind') not in ('held','lifted','placed'):raise ProgramError('GRASP_CHECK','未知的方块核验条件。',n.get('id'))
             if 'id' in n and (not isinstance(n['id'],str) or len(n['id'])>200):raise ProgramError('BLOCK_ID','积木标识无效。')
             for key in ('body','then','else'):
                 if key in n:visit(n[key],depth+1)
@@ -319,8 +318,8 @@ def motion_target(action,context,state,planner,*,geometry=False,sdk_speed=None):
 
 MOTION_OPS={'home','zero','rest','movej','joint','relative_joint','movel','linear_pose','shift','rotate'}
 
-def preflight(project,planner,settings,start,cancelled=None,elapsed_start=0,*,grasp_class=False,sdk_speed=None,fast_simulation=False):
-    validate_project(project,planner.kin.robot_id,allow_grasp=grasp_class);state=copy.deepcopy(start);ctx=Context(project,planner.kin,lambda:state,settings)
+def preflight(project,planner,settings,start,cancelled=None,elapsed_start=0,*,sdk_speed=None,fast_simulation=False):
+    validate_project(project,planner.kin.robot_id);state=copy.deepcopy(start);ctx=Context(project,planner.kin,lambda:state,settings)
     ctx.elapsed=elapsed_start
     trace=[];steps=[];enabled=False;total=0;bounds=np.array([state.q,state.q]);last_block=None;deadline=time.perf_counter()+15
     conditions=[];warnings=[]
@@ -333,7 +332,7 @@ def preflight(project,planner,settings,start,cancelled=None,elapsed_start=0,*,gr
         check_budget()
         bid=action.get('id');op=action['op'];last_block=bid
         try:
-            duration=0;qs=None;extra={}
+            duration=0;qs=None
             if op=='enable':enabled=True
             elif op=='disable':enabled=False
             elif op=='speed':
@@ -354,13 +353,6 @@ def preflight(project,planner,settings,start,cancelled=None,elapsed_start=0,*,gr
                 if not enabled:raise ProgramError('MISSING_ENABLE','夹爪运动前需要使能积木。')
                 effort=action.get('effort',planner.safety.gripper_effort_default())
                 planner.safety.gripper(action['width'],effort);state.gripper=action['width'];duration=.8
-                if grasp_class:
-                    limit=planner.safety.gripper_effort_limit()
-                    # The PiPER classroom contacts were calibrated at the original 0.5 N·m reference.
-                    reference=min(.5,limit) if planner.kin.robot_id=='piper' else limit
-                    extra={'width':state.gripper,'effort_fraction':min(1.,effort/reference)}
-            elif op=='grasp_check':
-                extra={'kind':action['kind']}
             elif op=='wait':
                 seconds=action['seconds']
                 if isinstance(seconds,bool) or not isinstance(seconds,(int,float)) or not math.isfinite(seconds) or not 0<=seconds<=300:raise ProgramError('WAIT_LIMIT','单次等待需为 0～300 秒内有限数值。')
@@ -387,7 +379,7 @@ def preflight(project,planner,settings,start,cancelled=None,elapsed_start=0,*,gr
             total=round(total+duration,12);ctx.elapsed=round(elapsed_start+total,12)
             if total>settings.max_runtime:raise ProgramError('RUNTIME_LIMIT','预计运行时间超过设置上限。请拆分程序。')
             if len(trace)>30000:raise ProgramError('TRACE_LIMIT','轨迹过大，请减少循环次数。')
-            if duration or op not in ('checkpoint',):steps.append({'block':bid,'op':'while' if op=='checkpoint' and action.get('condition_poll') is True else op,'start':round(total-duration,3),'duration':round(duration,3),**extra})
+            if duration or op not in ('checkpoint',):steps.append({'block':bid,'op':'while' if op=='checkpoint' and action.get('condition_poll') is True else op,'start':round(total-duration,3),'duration':round(duration,3)})
             if qs is None:trace.append({'t':total,'q':state.q.copy(),'gripper':state.gripper,'block':bid})
         except ProgramError as e:e.block=e.block or bid;raise
     if ctx.condition_evaluations:warnings.insert(0,'条件与分支按预演模型状态求值，不代表真实反馈会满足相同条件或采用相同分支；运行时会重新读取反馈判断。')

@@ -47,12 +47,14 @@ export class Viewer{
  private inputSerial=0;private inputSeq=0;private inputAt=0;private inputKind:string|null=null;private solutionReceivedAt=0;private gestureStartSerial=0;
  private gestureStartedAt=0;private predictedPose=false;
  onPositionCommit=(_q:number[],_errorMm:number,_errorDeg?:number)=>{};
+ onPositionSample=(_q:number[])=>{};
  onPositionProgress=(_errorMm:number,_errorDeg?:number)=>{};
  lockTranslationOrientation=false;
  onRealDragStep=(_request:RealDragRequest)=>false;
  onRealDragEnd=(_id:string)=>{};
  onRealDragInterrupted=(_message:string)=>{};
  private realDrag?:{id:string;constraint:RealDragConstraint;deadline:number;sentAt:number;sentInput:number;waiting:boolean;started:boolean};
+ private visionActive=false;
  private positionDrag?:{center:T.Vector3;radius:number;deadline:number;rotating:boolean;
   anchor:T.Vector3;lockedRotation?:T.Quaternion};
  private positionWorkspace?:T.Box3;
@@ -233,7 +235,16 @@ export class Viewer{
    }
    this.updateArmVisibility(true);
    this.apply(this.ghost,this.q,this.grip);this.apply(this.real,this.q,this.grip);this.apply(this.reference,this.q,this.grip);
-   if(profile.id!=='piper'){const box=new T.Box3().setFromObject(this.ghost),center=box.getCenter(new T.Vector3());this.controls.target.copy(center);this.camera.position.copy(center).add(new T.Vector3(.95,-1.05,.8).normalize().multiplyScalar(box.getSize(new T.Vector3()).length()*1.9));this.controls.update();}
+   if(profile.id==='nero'){
+    this.controls.target.set(-.20,.015,.43);
+    this.camera.position.set(.07,1.42,.76);
+    this.controls.update();
+   }else if(profile.id!=='piper'){
+    const box=new T.Box3().setFromObject(this.ghost),center=box.getCenter(new T.Vector3());
+    this.controls.target.copy(center);
+    this.camera.position.copy(center).add(new T.Vector3(.95,-1.05,.8).normalize().multiplyScalar(box.getSize(new T.Vector3()).length()*1.9));
+    this.controls.update();
+   }
    this.loaded=true;this.onReady();
   }catch(e){this.onError(String(e));}
  }
@@ -245,6 +256,8 @@ export class Viewer{
  }
  get teachingActive(){return !!this.teaching||this.markerInitialized;}
  setState(state:any){
+  const visionChanged=this.visionActive!==!!state.vision;
+  this.visionActive=!!state.vision;
   const running=['running','paused'].includes(state.run.status);
   const gripperMoving=running&&state.run.operation==='gripper';
   const executionChanged=this.running!==running||this.gripperMoving!==gripperMoving;
@@ -257,7 +270,7 @@ export class Viewer{
     this.onRealDragInterrupted(state.real?.error||'真机反馈中断，已结束拖动。请检查连接后重新拖动。');
    }
   }
-  if(this.positionDrag&&(state.mode!=='sim'||running))this.finishPositionDrag(false);
+  if(this.positionDrag&&(state.mode!=='sim'||running||visionChanged))this.finishPositionDrag(false);
   if(!this.teaching){
    const realQ=Array.isArray(state.real?.q)&&state.real.q.length===this.profile.dof?state.real.q:null;
    this.targetQ=(state.mode==='real'&&realQ?realQ:state.sim.q).slice();
@@ -276,7 +289,7 @@ export class Viewer{
   if(this.real)this.real.visible=visible;
   const mismatch=visible&&Math.max(...this.targetQ.map((q,i)=>Math.abs(q-state.real.q[i])))>5;
   const changedMismatch=this.mismatch!==mismatch;this.mismatch=mismatch;
-  this.playbackQ=null;this.updateArmVisibility(changed||changedMismatch||executionChanged||modeChanged);
+  this.playbackQ=null;this.updateArmVisibility(changed||changedMismatch||executionChanged||modeChanged||visionChanged);
  }
  setGhost(q:number[],gripper?:number){this.playbackQ=q.slice();this.playbackGrip=gripper??null;}
  setTarget(q:number[]){if(this.mode==='real'&&!this.teachingActive)this.targetQ=q.slice();}
@@ -371,6 +384,7 @@ export class Viewer{
    session.sentAt=now;session.sentInput=this.inputSerial;session.started=true;session.waiting=true;
   }else this.finishRealDrag();
  }
+ get positionDragActive(){return !!this.positionDrag;}
  /** Start the same local simulation used by a mouse gesture, including on the test page. */
  beginPositionDrag(rotating=false){
   const arm=this.ghost;
@@ -414,6 +428,7 @@ export class Viewer{
   if(this.mode!=='sim'||!this.allowInteraction||this.teaching?.source!=='sim'){
    this.finishPositionDrag(false);return;
   }
+  const before=this.q;
   const goal=session.rotating?session.anchor.clone():this.target.position.clone();
   const goalRotation=session.lockedRotation??this.target.quaternion;
   const constrainRotation=session.rotating||!!session.lockedRotation;
@@ -458,6 +473,7 @@ export class Viewer{
   const actual=tcp(),actualRotation=rotation();
   this.positionErrorMm=actual.distanceTo(this.target.position)*1000;
   this.positionErrorDeg=constrainRotation?T.MathUtils.radToDeg(rotationError(actualRotation,goalRotation).length()):undefined;
+  if(this.visionActive&&this.q!==before)this.onPositionSample(this.q);
   this.onPositionProgress(this.positionErrorMm,this.positionErrorDeg);
   if(!constrainRotation)this.target.quaternion.copy(actualRotation);
   const reached=actual.distanceTo(goal)<=.0005&&(this.positionErrorDeg??0)<=.1;
@@ -512,10 +528,10 @@ export class Viewer{
   this.ghost.links[this.profile.flange_link].getWorldQuaternion(this.target.quaternion).multiply(this.tcpRotation);this.markerInitialized=true;this.target.visible=true;
  }
  private updateArmVisibility(force=false){
-  // 只保留两套模型：实心仿真姿态 + 蓝色真机反馈。第三套参考臂不再显示。
-  const changed=!!this.reference?.visible;
-  if(this.reference)this.reference.visible=false;
-  if(this.ghost)this.ghost.visible=this.mode==='sim'||!!this.poseReference;
+  const showVisionFeedback=this.visionActive&&this.mode==='sim'&&!this.poseReference;
+  const changed=!!this.reference?.visible!==showVisionFeedback;
+  if(this.reference)this.reference.visible=showVisionFeedback;
+  if(this.ghost)this.ghost.visible=(this.mode==='sim'&&(!showVisionFeedback||this.teachingActive&&!this.running))||!!this.poseReference;
   if(force||changed)this.styleArms();
  }
  setModeColour(mode:string){const colour=mode=='real'?0xf07a1a:mode=='observe'?0x12a37f:0x2f6bff;if(colour==this.modeColour&&this.ghost?.userData.styled)return;this.modeColour=colour;this.styleArms();(this.target.material as T.MeshBasicMaterial).color.setHex(this.modeColour);if(this.trail)(this.trail.material as T.LineBasicMaterial).color.setHex(colour);}
@@ -526,21 +542,23 @@ export class Viewer{
  styleArms(){
   const editing=!!this.poseReference||this.teachingActive&&(!this.running||this.gripperMoving);
   const hardwareView=!!this.real?.visible&&this.mode!=='sim'&&!this.poseReference;
+  const localVisionDrag=this.visionActive&&!!this.positionDrag;
   const paint=(arm:URDFRobot|undefined,primary:boolean)=>{if(!arm)return;const casts=primary&&!(editing&&this.dragging);arm.userData.castsShadow=casts;arm.userData.visualRole=primary?'primary':'reference';
    arm.traverse(o=>{if(!(o instanceof T.Mesh))return;const materials=this.armMaterials.get(o);if(!materials)return;
     const goalOverlay=hardwareView&&arm===this.ghost;
+    const visionOverlay=this.visionActive&&(arm===this.ghost||arm===this.reference);
     // 仿真模式下真机反馈臂用蓝色半透明显示，和实心仿真姿态区分。
     const realOverlay=this.mode==='sim'&&arm===this.real;
     materials.reference.color.setHex(realOverlay?0x2f6bff:goalOverlay?0x397bff:0x8b99ac);
-    materials.reference.opacity=realOverlay?.55:(goalOverlay ? (this.mismatch ? .30 : .10) : .045);
+    materials.reference.opacity=realOverlay?.55:visionOverlay?.24:goalOverlay?(this.mismatch?.30:.10):.045;
     o.material=primary?materials.solid:materials.reference;let owner:T.Object3D|null=o;while(owner&&!['base_link','arm_base','gripper_base',...this.profile.link_names].includes(owner.name))owner=owner.parent;
     o.visible=owner?.name!=='base_link'||primary;
     o.castShadow=casts;o.receiveShadow=primary;
     for(const child of o.children)if(child instanceof T.LineSegments){child.visible=!primary;const material=child.material as T.LineBasicMaterial;material.color.setHex(this.dark?0x8797ad:0x697d99);material.opacity=.18;material.depthWrite=false;material.depthTest=true;}
    });
   };
-  paint(this.ghost,!hardwareView&&(editing||(!this.teachingActive&&this.mode==='sim')));
-  paint(this.reference,!editing&&this.teachingActive&&this.teaching?.source==='sim');
+  paint(this.ghost,!hardwareView&&(!this.visionActive||localVisionDrag||!!this.poseReference)&&(editing||(!this.teachingActive&&this.mode==='sim')));
+  paint(this.reference,!localVisionDrag&&(this.visionActive||(!editing&&this.teachingActive&&this.teaching?.source==='sim')));
   paint(this.real,hardwareView);
   if(this.ghost)this.ghost.userData.styled=true;this.renderer.shadowMap.needsUpdate=true;
  }
@@ -560,7 +578,16 @@ export class Viewer{
  ikResult(ok:boolean){(this.target.material as T.MeshBasicMaterial).color.set(ok?this.modeColour:0xe5484d);}
  showFailure(start:number[],end:number[]){if(this.teachingActive)return;this.clearFailure();const a=new T.Vector3(...start.map(v=>v/1000) as [number,number,number]),b=new T.Vector3(...end.map(v=>v/1000) as [number,number,number]);this.failure=new T.Line(new T.BufferGeometry().setFromPoints([a,b]),new T.LineBasicMaterial({color:0xe5484d,depthTest:false}));this.failure.renderOrder=10;this.scene.add(this.failure);this.target.visible=true;this.target.position.copy(b);this.ikResult(false);}
  clearFailure(){if(this.failure){this.scene.remove(this.failure);this.failure.geometry.dispose();(this.failure.material as T.Material).dispose();this.failure=undefined;}}
- view(name:string){if(this.dragging)this.transform.cancel();const target=this.controls.target;const p:Record<string,number[]>={front:[1,0,.35],side:[0,-1,.35],top:[0,0,1.4],iso:[.95,-1.05,.8]};this.camera.position.copy(target).add(new T.Vector3(...p[name] as [number,number,number]));this.controls.update();}
+ view(name:string){
+  if(this.dragging)this.transform.cancel();
+  const facing=this.profile.id==='nero'?-1:1;
+  const offsets:Record<string,[number,number,number]>={
+   front:[facing,0,.35],side:[0,-facing,.35],top:[0,0,1.4],
+   iso:facing<0?[.27,1.405,.33]:[.95,-1.05,.8]
+  };
+  this.camera.position.copy(this.controls.target).add(new T.Vector3(...offsets[name]));
+  this.controls.update();
+ }
  pick(e:MouseEvent,focus:boolean){if(this.dragging||performance.now()-this.lastDragEnd<300)return;const rect=this.renderer.domElement.getBoundingClientRect();this.pointer.set((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1);this.ray.setFromCamera(this.pointer,this.camera);const arm=this.jointArm();const hits=arm?this.ray.intersectObjects(this.robotMeshes(arm),false):[];if(!hits.length)return;let o:T.Object3D|null=hits[0].object;
   while(o){if(this.profile.link_names.includes(o.name)){this.selectJoint(this.profile.link_names.indexOf(o.name)+1);break;}o=o.parent;}
   if(focus){this.controls.target.copy(hits[0].point);this.camera.position.sub(hits[0].point).normalize().multiplyScalar(.5).add(hits[0].point);}
@@ -694,7 +721,6 @@ export class Viewer{
   this.captureActive=false;const frames=this.captureFrames.length===this.captureLimit?[...this.captureFrames.slice(this.captureIndex),...this.captureFrames.slice(0,this.captureIndex)]:this.captureFrames.slice();
   this.captureFrames=[];this.captureIndex=0;return structuredClone(frames);
  }
- classroomDraw?:()=>void;
  copyTeachingArm(){
   if(!this.ghost||!this.loaded)throw new Error('机械臂模型仍在加载。');
   const robot=this.ghost.clone() as URDFRobot;robot.visible=true;
@@ -763,7 +789,7 @@ export class Viewer{
   this.camera.aspect=w/h;
   this.camera.updateProjectionMatrix();
  }
- animate=()=>{this.frameHandle=requestAnimationFrame(this.animate);const now=performance.now(),elapsed=now-this.lastFrame,dt=Math.min(.1,Math.max(.001,elapsed/1000));this.lastFrame=now;if(this.classroomDraw){this.classroomDraw();return;}this.transform.flushInput();
+ animate=()=>{this.frameHandle=requestAnimationFrame(this.animate);const now=performance.now(),elapsed=now-this.lastFrame,dt=Math.min(.1,Math.max(.001,elapsed/1000));this.lastFrame=now;this.transform.flushInput();
   const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
   if(this.positionDrag)this.advancePositionDrag(now,dt);
   if(this.realDrag)this.advanceRealDrag(now);
@@ -790,7 +816,7 @@ export class Viewer{
   this.realQ=this.targetReal.slice();this.grip=simExecuting||simJawMoving?this.simGrip:blend(this.grip,displayGrip,alpha);
   this.referenceQ=this.referenceQ.map((q,i)=>blend(q,this.simQ[i],referenceAlpha));this.referenceGrip=blend(this.referenceGrip,this.simGrip,referenceAlpha);
   if(this.ghost){this.apply(this.ghost,this.poseReference?.q||this.q,this.poseReference?.gripper??this.grip);if(this.real?.visible)this.apply(this.real,this.realQ,this.realGrip);if(this.reference?.visible)this.apply(this.reference,this.referenceQ,this.referenceGrip);
-   const arm=this.poseReference?this.ghost:this.mode==='real'&&this.real?.visible?this.real:this.running&&this.reference?.visible?this.reference:!this.teachingActive&&this.mode=='observe'&&this.real?.visible?this.real:this.ghost;
+   const arm=this.poseReference?this.ghost:this.mode==='real'&&this.real?.visible?this.real:(this.visionActive||this.running)&&this.reference?.visible?this.reference:!this.teachingActive&&this.mode=='observe'&&this.real?.visible?this.real:this.ghost;
    const flange=arm.links[this.profile.flange_link].matrixWorld;
    const p=this.tcpAxes.position.fromArray(this.tcp).applyMatrix4(flange);
    this.tcpAxes.quaternion.setFromRotationMatrix(flange).multiply(this.tcpRotation).normalize();

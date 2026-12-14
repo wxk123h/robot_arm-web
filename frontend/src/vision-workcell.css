@@ -1,0 +1,10 @@
+.vision-workcell { display: grid; gap: .65rem; }
+.vision-workcell h3, .vision-workcell p { margin: 0; }
+.vision-workcell p { line-height: 1.45; }
+.vision-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.vision-actions select { min-width: 5.5rem; }
+#vision-output { display: grid; gap: .6rem; }
+.vision-workcell [hidden] { display: none !important; }
+#vision-checkpoints { display: flex; flex-wrap: wrap; list-style: none; gap: .35rem; padding: 0; margin: 0; }
+#vision-checkpoints li { border: 1px solid var(--line); border-radius: .4rem; padding: .17rem .35rem; font-size: .78rem; }
+#vision-checkpoints li[data-passed="true"] { color: #0e8556; border-color: #0e8556; }

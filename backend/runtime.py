@@ -28,6 +28,7 @@ class Runtime:
         self.sdk_speed=getattr(hardware,'joint_speed',20)
         self.reconfigure()
         self.sim=MockDriver(self.profile['initial_q'])
+        self._vision_previous=None
         self.hardware_registry={getattr(hardware,'robot_id',robot_id):hardware} if hardware is not None else {}
         self.model_sessions={};self.mode='sim';self.owner=None;self.clients={}
         self.heartbeats={};self.owner_lock=asyncio.Lock();self.command_lock=asyncio.Lock()
@@ -62,6 +63,8 @@ class Runtime:
         safety.feedback(sim.read_state().q)
         if self.hardware:self.hardware.hold()
         self.motion_lock.clear();self.generation+=1;self.interaction.invalidate('已切换机械臂',clear=True)
+        if self.vision:
+            self.set_vision_driver(None)
         self.model_sessions[self.robot_id]={'settings':self.settings,'sim':self.sim}
         self.robot_id=robot_id;self.profile=profile;self.settings=settings;self.kin=kin;self.safety=safety;self.planner=Planner(kin,safety,model_zero=not motion_requested(device))
         self.sim=sim;self.hardware=self.hardware_registry.get(robot_id);self.mode='sim';self.config_revision+=1
@@ -71,6 +74,29 @@ class Runtime:
         self.run={'status':'idle','block':None,'elapsed':0,'cycle':0}
         await self.emit({'type':'robot_selected','robot_id':robot_id})
         await self.emit(self.state())
+
+    @property
+    def vision(self):
+        return self.sim if self._vision_previous is not None else None
+
+    def set_vision_driver(self, driver):
+        old = self.vision
+        if driver:
+            if old is None:
+                self._vision_previous = self.sim
+            self.sim = driver
+        elif old is not None:
+            self.sim, self._vision_previous = self._vision_previous, None
+        if old is not None and old is not driver:
+            old.close()
+        self.generation += 1
+        self.stop_requested = False
+        self.pause_requested = False
+        self.grip_control.reset()
+        self.preview = self.ghost_target = self.command_q = self.gripper_setpoint = None
+        self.receipts.clear()
+        self.interaction.invalidate('仿真场景已切换', clear=True)
+        self.run = {'status':'idle','block':None,'elapsed':0,'cycle':0}
 
     @property
     def busy(self):return self.task is not None and not self.task.done()
@@ -112,6 +138,7 @@ class Runtime:
             'protocol_info':self.protocol_info(),'gripper_command_unit':station_effort_unit(self),'direct_gripper_available':True,
             'direct_gripper_effort_max':self.safety.gripper_effort_limit(),
             'direct_gripper_effort_default':self.safety.gripper_effort_default(),
+            'vision':self.vision.scene_state() if self.vision else None,
             'comparison':compare_state(self,sim,real),'gripper_setpoint':self.gripper_setpoint,'gripper_action':self.grip_control.last,
             'motion_unlocked':self.motion_lock.unlocked(self.owner,self.robot_id),'joint_trajectory':self.joint_trajectories.state(),**self.interaction.state()}
     async def start_services(self):
@@ -158,6 +185,9 @@ class Runtime:
                     continue
                 if self.busy and heartbeat_age>simulation_timeout and not self.pause_requested:
                     # Lost owner: immediate hold; no auto-resume on reconnection.
+                    if self.run.get('operation')=='vision-grasp':
+                        await self.hard_stop('控制心跳中断，已停止视觉抓放。',error=True)
+                        continue
                     self.pause_requested=True;self.driver.hold();self.run['status']='paused';await self.log('控制窗口心跳中断，程序已暂停。恢复连接后需明确继续。','warning')
                 if self.mode=='real' and self.hardware and self.hardware.halted and self.busy:
                     await self.hard_stop('驱动保护：'+str(self.hardware.halt_reason),error=True)
@@ -190,8 +220,11 @@ class Runtime:
             self.motion_lock.clear()
             if self.busy and self.mode=='real':
                 await self.hard_stop('控制窗口已断开，真机执行已终止。')
+            if self.busy and self.run.get('operation')=='vision-grasp':
+                await self.hard_stop('控制窗口已断开，视觉抓放已终止。')
             self.interaction.invalidate('控制窗口已断开')
             self.pause_requested=True
+            if self.vision:self.vision.hold(stop_gripper=True)
             if self.busy:self.driver.hold();self.run['status']='paused'
             # Keep owner tombstone during paused run; a new tab must explicitly take over, cancelling it.
             if not self.busy:self.owner=next(iter(self.clients),None)
@@ -206,7 +239,9 @@ class Runtime:
         self.generation+=1;self.stop_requested=True;self.receipts.clear();self.grip_control.ticket=None
         self.tcp_drag=None
         self.interaction.invalidate(reason)
-        try:self.driver.hold()
+        try:
+            if self.vision:self.vision.hold(stop_gripper=True)
+            else:self.driver.hold()
         except Exception as e:await self.log(f'保持位置命令失败：{e}。请使用实体急停。','error')
         self.sim.set_paused(False)
         task=self.task
@@ -375,6 +410,7 @@ class Runtime:
 
     def sync_sim_start(self,start):
         # Copy a measured starting pose without calling an actuator.
+        if self.vision:raise ProgramError('PIPER_VISION_SYNC','MuJoCo 工位请用场景重置选择起点。')
         self.sim.q[:]=start['q']
         self.sim.target[:]=start['q']
         self.sim.gripper=self.sim.gripper_target=start['gripper']
@@ -385,7 +421,7 @@ class Runtime:
         return copy.deepcopy(self.hardware.read_state() if mode=='real' and self.hardware else self.sim.read_state())
     async def prepare(self,project,mode='sim',cycles=1):
         if mode=='real':verify_effort_contract(self,project)
-        validate_project(project,self.robot_id,allow_grasp=False)
+        validate_project(project,self.robot_id)
         start=self.start_snapshot(mode);planner=self.planner;settings=self.settings
         sdk_speed=self.sdk_speed if mode=='real' else None
         generation=self.generation
@@ -396,7 +432,7 @@ class Runtime:
                 if time.perf_counter()>deadline:raise ProgramError('PREVIEW_CANCELLED','循环预演超过计算预算，请减少次数。')
                 part=preflight(project,planner,settings,current,lambda:generation!=self.generation,
                                elapsed_start=result['duration'] if result is not None else 0,sdk_speed=sdk_speed,
-                               fast_simulation=mode=='sim')
+                               fast_simulation=mode=='sim' and not self.vision)
                 if result is None:result=part
                 else:
                     offset=result['duration'];result['trace'].extend({**f,'t':f['t']+offset} for f in part['trace'])
@@ -425,6 +461,9 @@ class Runtime:
             project=copy.deepcopy(project);nodes=project['program'];indices=[i for i,n in enumerate(nodes) if n.get('id')==from_block]
             if not indices:raise ProgramError('START_BLOCK','只能从顶层语句开始。')
             project['program']=[{'op':'enable','id':'start-enable'}]+nodes[indices[0]:]
+        if self.vision:
+            self.vision.hold()
+            self.interaction.invalidate('开始准备积木程序', clear=True)
         stamp=self.generation
         review_revision=self.motion_lock.revision
         preview=await self.prepare(project,mode,cycles)
@@ -544,7 +583,7 @@ class Runtime:
                 await self.checkpoint()
                 if time.monotonic()>deadline:raise ProgramError('ENABLE_TIMEOUT','使能超时：未收到全部关节使能反馈。')
                 await asyncio.sleep(.02)
-            sim_zero=returning_zero and source=='sim' and driver is self.sim
+            sim_zero=returning_zero and source=='sim' and isinstance(driver,MockDriver)
             if self.mode=='real':
                 await self.move_at_sdk_speed(qs,ctx)
             else:
@@ -578,6 +617,8 @@ class Runtime:
             if self.stop_requested or self.estop:raise asyncio.CancelledError()
             if time.monotonic()>self.deadline:raise ProgramError('RUNTIME_LIMIT','暂停时间计入总时长，已达到上限。')
         self.run['status']='running'
+        if self.vision and self.vision.error:
+            raise ProgramError('PIPER_VISION_COLLISION',self.vision.error)
         if self.mode=='real':
             self._check_contact(self.owner)
             s=self.hardware.read_state()
@@ -712,7 +753,7 @@ class Runtime:
                         qs=await asyncio.to_thread(motion_target,action,ctx,self.driver.read_state(),self.planner,**options)
                         self.ghost_target=qs[-1].tolist()
                         if self.generation!=stamp:raise asyncio.CancelledError()
-                        exact_zero=op=='zero' and self.mode=='sim' and self.planner.model_zero
+                        exact_zero=op=='zero' and self.mode=='sim' and self.planner.model_zero and not self.vision
                         if sdk_driver:
                             previous_speed,slider_speed=sdk_driver.joint_speed,self.sdk_speed
                             if 'speed' in action:sdk_driver.joint_speed=sdk_speed_percent(action['speed'])
@@ -720,7 +761,7 @@ class Runtime:
                             if 'speed' in action and slider_speed==self.sdk_speed:
                                 sdk_driver.joint_speed=previous_speed
                         else:
-                            await self.move(simulation_motion_samples(qs),ctx,sim_zero=exact_zero)
+                            await self.move(qs if self.vision else simulation_motion_samples(qs),ctx,sim_zero=exact_zero)
                     elif op=='enable':
                         self.safety.feedback(self.driver.read_state().q)
                         self.driver.enable();deadline=time.monotonic()+3
@@ -841,8 +882,9 @@ class Runtime:
                 else:await self.hard_stop()
             elif typ=='pause':
                 self.end_tcp_drag()
-                if self.busy and self.run.get('operation') in ('gripper','joint-trajectory'):
-                    reason='已停止夹爪操作。' if self.run['operation']=='gripper' else '已停止关节轨迹回放。'
+                if self.busy and self.run.get('operation') in ('gripper','joint-trajectory','vision-grasp'):
+                    reason={'gripper':'已停止夹爪操作。','joint-trajectory':'已停止关节轨迹回放。',
+                            'vision-grasp':'已停止视觉抓放。'}[self.run['operation']]
                     await self.hard_stop(reason)
                     return
                 self.motion_lock.clear()
@@ -942,6 +984,7 @@ class Runtime:
                     self.sim.enable();self.sim.send_joints(q);self.receipts.clear()
                 await self.emit({'type':'ik_result','ok':True,'q':list(q)})
             elif typ=='settings':
+                if self.vision:raise ProgramError('PIPER_VISION_SETTINGS','请先退出 MuJoCo 工位，再修改运动与 TCP 设置。')
                 if self.busy:raise ProgramError('RUN_BUSY','运行期间不能修改安全设置。')
                 raw=msg['settings']
                 if not isinstance(raw,dict) or any(raw.get(k,True) is not True for k in ('require_simulation','confirm_every_run')):

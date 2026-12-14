@@ -480,7 +480,7 @@ def render_sdk_python(project, *, compact=True):
     robot = project.get('robot_id', 'piper')
     if robot not in SUPPORTED_ROBOTS:
         raise safety.ProgramError('SDK_EXPORT_ROBOT', '直调 SDK 导出支持 PiPER、PiPER X 和 NERO。')
-    interpreter.validate_project(project, robot, allow_grasp=False)
+    interpreter.validate_project(project, robot)
     settings = config.load_settings(robot)
     kin = kinematics.Kinematics(settings.tcp_mm, robot_id=robot)
     binding = connections.load_connections()['robots'][robot]

@@ -211,7 +211,7 @@ def main():
 
 
 def render_standalone_python(project):
-    validate_project(project, 'piper', allow_grasp=False)
+    validate_project(project, 'piper')
     if project.get('functions'):
         raise ProgramError('STANDALONE_UNSUPPORTED', '独立脚本暂未支持自定义函数。')
     used_poses = {}

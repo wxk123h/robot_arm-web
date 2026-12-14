@@ -68,6 +68,6 @@ export class TeachingPanel {
     if(same&&p.purpose==='return_zero'&&real){paintText('#target-plan-info', '归零目标（°） '+p.goal.q.map(v=>v.toFixed(2)).join(' / ')+(p.status==='rehearsed'?' · 预演通过，可确认执行真机。':p.status==='rehearsing'?' · 正在预演。':' · 已规划。'));}
     else if(same){paintText('#target-plan-info',p.status==='rehearsing'?`正在完整预演 ${p.duration.toFixed(2)} s 轨迹；当前反馈不变。`:p.status==='rehearsed'?`已完整预演 · ${p.duration.toFixed(2)} s · 执行沿用此计划。${real&&!state?.motion_allowed?'当前仅开放只读反馈。':''}`:`轨迹已规划 · ${p.duration.toFixed(2)} s · 预演通过后可执行。`);}
     else if(inMargin)paintText('#target-plan-info',t.boundary_axes!.map(j=>'J'+j).join('、')+' 仍在关节限位的余量带内。可继续向内拖动，进入软件限位范围后即可规划。');
-    else paintText('#target-plan-info',status==='invalid'?'可拖回范围内，或点“找回手柄”回到最近可达姿态。':'拖动只编辑虚拟目标；规划检查限位与工作空间，不包含碰撞检测。');
+    else paintText('#target-plan-info',status==='invalid'?'可拖回范围内，或点“找回手柄”回到最近可达姿态。':state?.vision?'MuJoCo 跟随网页拖动目标。碰撞时停止。':'拖动只编辑虚拟目标；规划检查限位与工作空间，不包含碰撞检测。');
   }
 }

@@ -1,5 +1,5 @@
 import {confirmControllerContact} from './control-heartbeat';
-import {GraspClassPanel,graspMotionPreview,isGraspLesson} from './grasp-class';
+import {VisionWorkcellPanel} from './vision-workcell';
 import {FeedbackPanel} from './feedback-panel';
 import {nativeRoleEntry,openLinkagePanel} from './linkage-panel';
 import {createIcons,icons} from 'lucide';
@@ -68,7 +68,7 @@ $('#app').innerHTML=`
  <main class="workbench">
   <section class="pane editor-pane" aria-label="积木编辑器"><div class="pane-header"><h2>${icon('blocks')} 编排程序</h2><span class="ai-menu-wrap"><select id="ai-menu" aria-label="编程方式"><option value="blockly" selected>Blockly</option><option value="ai">AI 编程</option></select></span><select id="level" aria-label="积木难度"><option value="beginner">入门</option><option value="standard">标准</option><option value="advanced">高级</option></select><div class="top-spacer"></div><button id="search" class="icon-button" title="搜索积木 · Ctrl+K">${icon('search')}</button><button id="json-editor" class="icon-button" title="键盘编辑工程 JSON">${icon('file-code-2')}</button><button id="arrange" class="icon-button" title="整理积木">${icon('list-tree')}</button><button id="editor-max" class="icon-button" title="最大化积木区">${icon('maximize-2')}</button></div><div id="blockly"></div><section id="ai-workspace" class="hidden" aria-label="AI 编程面板"><nav class="ai-workspace-nav" aria-label="AI 编程功能"><button type="button" id="ai-compose">编写需求</button><button type="button" id="ai-open-settings">API 设置</button><button type="button" id="ai-open-restore">恢复上次程序</button></nav><div id="ai-screen"></div></section><div class="editor-footer"><span id="block-count">0 个积木</span><span id="project-unit-context" class="hidden" title="此工程保留原力度单位，若要使用当前工位单位，可在工程文件中新建并重新填写夹爪动作。"></span><span>点参数填写 · 拖入值积木替换</span><button id="undo" title="撤销 · Ctrl+Z">${icon('undo-2')}</button><button id="redo" title="重做 · Ctrl+Y">${icon('redo-2')}</button></div><div class="resize-handle" data-resize="editor"></div></section>
   <section class="pane viewer-pane" aria-label="机械臂三维视图"><div class="pane-header"><h2>${icon('scan')} 运动预演</h2><span id="mode-pill" class="mode-pill">仿真 · 不连接硬件</span><div class="top-spacer"></div><button id="view-options" class="icon-button" title="辅助显示">${icon('sliders-horizontal')}</button><button id="viewer-max" class="icon-button" title="最大化三维视图">${icon('maximize-2')}</button></div><div class="stage-wrap"><div id="stage"></div><div class="model-label"><span>${esc(robot.name)}</span><small>${robot.dof} 轴${robot.id==='midi'?'机械臂 · Modelv3':'协作机械臂 · 平行夹爪'}</small></div><div class="view-cube" aria-label="相机视角"><button data-view="front">前</button><button data-view="top">顶</button><button data-view="side">侧</button><button data-view="iso" class="isometric">等轴</button></div><div class="view-legend"><span class="legend-ghost"></span>幽灵 · 预演<span class="legend-real"></span>实体 · 真实反馈</div><div class="axis-legend" aria-label="坐标轴 X 红色 Y 绿色 Z 蓝色"><span>坐标轴</span><span class="axis-x">X 红</span><span class="axis-y">Y 绿</span><span class="axis-z">Z 蓝</span></div><div id="model-loading" class="model-loading">${icon('loader-circle')} 加载本地模型</div><div class="viewer-actions"><button id="view-model-zero" type="button" title="仿真执行关节归零；真机先规划并预演">归零</button><div class="gizmo-switch" role="group" aria-label="末端拖动"><button id="gizmo-all" aria-pressed="false" title="拖动箭头平移 TCP，拖动圆环调整朝向">${icon('move-3d')} 六轴手柄</button><button id="gizmo-translate" aria-pressed="false" title="锁定拖动起点的 TCP 朝向，只沿 XYZ 平移">${icon('move')} 三轴平移</button></div><button id="sync-real">${icon('refresh-cw')} 同步真机</button><button id="record-ghost">${icon('bookmark-plus')} 记录姿态</button></div><div class="stage-footer"><span id="tcp-coordinate">TCP —</span><span id="fps">— fps</span><span id="stage-quat" title="四元数 [x, y, z, w]"></span></div></div><div class="viewer-note">${icon('info')} 拖动旋转视角 · 右键平移 · 抓住末端自由拖动 · 点选连杆拖关节环</div><div class="resize-handle" data-resize="viewer"></div></section>
-  <aside class="pane inspector"><nav class="tabs" aria-label="信息面板"><button data-tab="state" class="active">状态</button><button data-tab="poses">姿态</button><button data-tab="logs">日志</button>${robot.id!=='midi'?'<button data-tab="grasp">抓放实验</button>':''}<button data-tab="python" id="python-tab">Python</button></nav><div id="panel" class="panel-content"></div><div class="inspector-footer"><span id="source-label">模拟反馈</span><span id="delay">本地服务</span></div></aside>
+  <aside class="pane inspector"><nav class="tabs" aria-label="信息面板"><button data-tab="state" class="active">状态</button><button data-tab="poses">姿态</button><button data-tab="logs">日志</button>${robot.id!=='midi'?'<button data-tab="vision">mujoco</button>':''}<button data-tab="python" id="python-tab">Python</button></nav><div id="panel" class="panel-content"></div><div class="inspector-footer"><span id="source-label">模拟反馈</span><span id="delay">本地服务</span></div></aside>
  </main>
  <footer class="timeline"><button id="replay" class="icon-button" title="回放仿真轨迹">${icon('rotate-ccw')}</button><div class="timeline-label"><strong id="run-status">准备就绪</strong><small id="time-label">0.0 / 0.0 s</small></div><div class="timeline-track"><div id="timeline-segments"></div><input id="scrub" type="range" min="0" max="1000" value="0" aria-label="回放时间轴"><div id="playhead"></div></div><span id="timeline-tip">先在屏幕上看见，再让真机动</span><span id="cycle-label"></span></footer>
  <div id="toast" role="status" class="toast hidden"></div><dialog id="dialog"><header class="classroom-dialog-head"><h2 id="dialog-title"></h2><button type="button" id="dialog-estop">软件急停</button><form method="dialog" class="dialog-head"><button class="icon-button" aria-label="关闭">${icon('x')}</button></form></header><div id="dialog-body"></div></dialog><input id="import-file" type="file" accept=".json,.piper.json" hidden>
@@ -79,9 +79,8 @@ const currentProtocol=()=>state?state.protocol_info??null:config.protocol_info??
 const feedbackPanel=new FeedbackPanel({state:()=>state,robot:()=>robot,settings:()=>config.settings,widthLimits:()=>gripperWidthLimits(config),commandUnit:currentStationUnit,protocol:currentProtocol,controlled:()=>controlled()&&socket?.readyState===WebSocket.OPEN,hardwareConfigured:()=>!!config.hardware_requested,send,notify:toast});
 const editor=new Editor($('#blockly'),()=>Object.keys(project.poses));
 let viewer:Viewer;
-let graspClass:GraspClassPanel|undefined;
 try{viewer=new Viewer($('#stage'),robot);viewer.onError=msg=>{$('#model-loading').textContent=msg;toast(msg,'error');};viewer.onReady=()=>{$('#model-loading').classList.add('hidden');performance.mark('piper-model-ready');viewer.poses(project.poses);void poseLibrary.ensureAll();maybeStartDirectTarget();};}catch(e){$('#model-loading').textContent='WebGL 不可用，请在浏览器启用硬件加速。';throw e;}
-graspClass=new GraspClassPanel({robot,viewer,getState:()=>state,controlled,project:currentProject,api,load:loadProject,confirmReplace:fn=>confirmAction('载入桌面方块示例','示例将替换当前工作区。原工程如需保留，可先通过文件菜单保存。','载入示例',fn)});
+const visionWorkcell=new VisionWorkcellPanel({state:()=>state,controlled,api});
 let thumbnailSaveTimer:number|undefined;
 let pythonTimer:number|undefined;
 const thumbnailErrors=new Set<string>();
@@ -182,6 +181,9 @@ viewer.onRealDragEnd=id=>{
 };
 viewer.onRealDragInterrupted=message=>toast(message,'error');
 viewer.onJointTarget=q=>{if(state?.mode==='real'){if(!realDirectAllowed())return;send({type:'set_ghost',q});return;}if(!canEditTarget())return;if(!teachingTarget)return;playback=false;viewer.setTeachingPreview(null);targetStream.joints(q);};
+viewer.onPositionSample=q=>{
+ if(state?.vision&&teachingTarget?.source==='sim'&&targetStream.dragging&&canEditTarget())targetStream.joints(q);
+};
 viewer.onPositionCommit=(q,errorMm,errorDeg)=>{
  if(state?.mode!=='sim'||teachingTarget?.source!=='sim'||!canEditTarget())return;
  targetStream.commitDragJoints(q);
@@ -216,7 +218,7 @@ teachingPanel.onSelectJoint=joint=>{viewer.selectJoint(joint);updateTeachingUI(t
 teachingPanel.onJoint=(joint,value)=>{if(state?.mode==='real'){if(!realDirectAllowed())return;const q=[...(state.real?.q||state.q)];q[joint-1]=angleDegrees(value);send({type:'set_ghost',q});return;}if(!teachingTarget||!canEditTarget())return;const q=[...(targetStream.intent?.type==='target_joints'?targetStream.intent.q:teachingTarget.q)];q[joint-1]=angleDegrees(value);targetStream.joints(q);};
 refreshIcons();
 function maybeStartDirectTarget(){if(autoDirectTarget&&ready&&viewer.loaded&&state&&canEditTarget()){autoDirectTarget=false;if(!teachingTarget||teachingTarget.status==='invalid')beginTeaching();}}
-function canEditTarget(){return controlled()&&socket?.readyState===WebSocket.OPEN&&!viewer.hasPoseReference&&!state?.estop&&!['running','paused'].includes(state?.run.status||'');}
+function canEditTarget(){return controlled()&&socket?.readyState===WebSocket.OPEN&&!viewer.hasPoseReference&&!state?.estop&&!state?.vision?.collision&&!['running','paused'].includes(state?.run.status||'');}
 function validTarget(){return !!teachingTarget&&canEditTarget()&&!viewer.dragging&&!targetStream.waiting&&teachingTarget.status==='valid'&&teachingTarget.solved_seq===teachingTarget.seq&&teachingTarget.solution_seq===teachingTarget.seq&&teachingTarget.seq>=targetStream.seq&&teachingPlan?.status!=='rehearsing';}
 function beginTeaching(source:'auto'|'sim'|'real'='auto',mode:'combined'|'translate'|'rotate'='combined'){
  if(!canEditTarget()){toast('先取得控制权并停止当前执行，再编辑虚拟目标。');return;}
@@ -281,20 +283,23 @@ function updateTeachingUI(force=false){
  sync.title=out.length?'实际 '+out.map(n=>'J'+n).join('、')+' 角度超出软件关节范围，无法同步':width===null?'等待毫米开度与关节反馈':'用当前实机反馈设置仿真起点';
  const zeroButton=$<HTMLButtonElement>('#view-model-zero');
  zeroButton.disabled=!permitted||!state||state.mode==='observe'||state.estop||viewer.dragging||['running','paused'].includes(state.run.status)||teachingPlan?.status==='rehearsing';
- const key=[teachingTarget?.id,teachingTarget?.seq,teachingTarget?.solved_seq,teachingTarget?.continuation_step,teachingTarget?.status,teachingPlan?.id,teachingPlan?.status,targetStream.seq,targetStream.waiting,permitted,state?.mode,state?.estop,state?.run.status,state?.real?.connected,angleUnit,viewer.selectedJoint,viewer.dragging,viewer.hasPoseReference].join('|');
+ const key=[!!state?.vision,teachingTarget?.id,teachingTarget?.seq,teachingTarget?.solved_seq,teachingTarget?.continuation_step,teachingTarget?.status,teachingPlan?.id,teachingPlan?.status,targetStream.seq,targetStream.waiting,permitted,state?.mode,state?.estop,state?.run.status,state?.real?.connected,angleUnit,viewer.selectedJoint,viewer.dragging,viewer.hasPoseReference].join('|');
  if(!force&&key===lastTeachingUI)return;
  if(!force&&now-lastTeachingPaint<50){if(teachingPaintTimer===undefined)teachingPaintTimer=window.setTimeout(()=>{teachingPaintTimer=undefined;updateTeachingUI();},50-(now-lastTeachingPaint));return;}
  clearTimeout(teachingPaintTimer);teachingPaintTimer=undefined;lastTeachingPaint=now;lastTeachingUI=key;
  let pose:number[]|null=null;
  if(teachingTarget){const e=new Euler().setFromQuaternion(viewer.target.quaternion,'ZYX');pose=[...viewer.target.position.toArray().map(v=>v*1000),...[e.x,e.y,e.z].map(v=>angleDisplay(MathUtils.radToDeg(v)))];}
  teachingPanel.update(teachingTarget,teachingPlan,state,permitted&&!viewer.hasPoseReference,targetStream.waiting||!!teachingTarget&&targetStream.seq>teachingTarget.solved_seq,pose,angleUnit,config?.limits||[],viewer.dragging);
- const record=$<HTMLButtonElement>('#record-ghost');if(record.dataset.targetMode!==String(!!teachingTarget)){record.dataset.targetMode=String(!!teachingTarget);record.innerHTML=icon('bookmark-plus')+(teachingTarget?'记录目标':'记录姿态');refreshIcons();}record.disabled=!!teachingTarget?!validTarget():!permitted;
+ const record=$<HTMLButtonElement>('#record-ghost');if(record.dataset.targetMode!==String(state?.vision?.layout??!!teachingTarget)){record.dataset.targetMode=String(state?.vision?.layout??!!teachingTarget);record.innerHTML=icon('bookmark-plus')+(state?.vision?'记录仿真反馈':teachingTarget?'记录目标':'记录姿态');refreshIcons();}record.disabled=state?.vision?(!permitted||!!state.err):!!teachingTarget?!validTarget():!permitted;
  document.querySelector('.viewer-pane')?.classList.toggle('teaching-active',!!teachingTarget);
  const hardwareView=state?.mode!=='sim'&&!!state?.real?.connected&&!viewer.hasPoseReference;
- const legend=$('.view-legend'),legendKey=[teachingTarget?.source||'program',hardwareView].join('|');
+ const localVisionDrag=!!state?.vision&&viewer.positionDragActive;
+ const legend=$('.view-legend'),legendKey=[teachingTarget?.source||'program',hardwareView,!!state?.vision,localVisionDrag].join('|');
  if(legend.dataset.legendKey!==legendKey){
   legend.dataset.legendKey=legendKey;
-  legend.innerHTML=hardwareView?'<span class="legend-real"></span>实体 · 真机反馈':
+  legend.innerHTML=state?.vision?(localVisionDrag
+   ?'<span class="legend-real"></span>实体 · 拖拽目标 <span class="legend-ghost"></span>虚影 · MuJoCo 反馈'
+   :'<span class="legend-ghost"></span>虚影 · 目标 <span class="legend-real"></span>实体 · MuJoCo 反馈'):hardwareView?'<span class="legend-real"></span>实体 · 真机反馈':
    '<span class="legend-real"></span>仿真姿态<span class="legend-ghost"></span>真机反馈';
  }
 }
@@ -342,6 +347,10 @@ function setProjectUnit(unit:typeof activeProjectUnit){
 }
 function saveLocal(){
  if(loadLock||!ready||!controlled())return;
+ if(retiredAutosave!==null){
+  try{localStorage.setItem(storageKey+'-retired-grasp',retiredAutosave);retiredAutosave=null;}
+  catch{$('#save-indicator').textContent='本机空间不足，当前工程未保存';return;}
+ }
  try{project=currentProject();}catch{project={...project,workspace:editor.serialize()};}
  try{
   localStorage.setItem(storageKey,JSON.stringify(project));dirty=false;
@@ -363,7 +372,7 @@ function saveLocal(){
 function changed(){if(loadLock)return;
  if(robot.id==='piper_x'&&activeProjectUnit!==currentStationUnit()&&
     !editor.workspace.getAllBlocks(false).some(b=>['p_gripper','p_open','p_close'].includes(b.type)))setProjectUnit(currentStationUnit());
- graspClass?.invalidate();if(state?.motion_unlocked && controlled())send({type:'motion_lock'});dirty=true;$('#save-indicator').textContent='有未保存修改';$('#block-count').textContent=editor.workspace.getAllBlocks(false).length+' 个积木';preview=null;}
+ if(state?.motion_unlocked && controlled())send({type:'motion_lock'});dirty=true;$('#save-indicator').textContent='有未保存修改';$('#block-count').textContent=editor.workspace.getAllBlocks(false).length+' 个积木';preview=null;}
 editor.onChange=changed;
 editor.onListExample=()=>{
  if(!ready||!controlled()||['running','paused'].includes(state?.run.status||'')){
@@ -374,7 +383,15 @@ editor.onListExample=()=>{
   toast('J1 逐点巡检已加入程序末尾。可先用仿真运行。');
  }catch(error){toast(String(error),'error');}
 };
-function loadProject(next:Project){graspClass?.invalidate();if((next.robot_id||'piper')!==robot.id){toast('该工程属于另一种机械臂，请先在顶栏切换机械臂。','error');return;}if(Object.values(next.poses||{}).some(p=>!Array.isArray(p.q)||p.q.length!==robot.dof)){toast('姿态关节数量与当前机械臂不符。','error');return;}if(state&&['running','paused'].includes(state.run.status)){toast('请先停止当前程序再打开工程。');return;}loadLock=true;try{if(next.schema!=1||!Array.isArray(next.program)||!next.poses)throw new Error('文件不是受支持的 .piper.json 工程。');const nextUnit=projectUnit(next,robot.id,currentStationUnit());exitPoseReference();selectedPose=null;thumbnailErrors.clear();setProjectUnit(nextUnit);project={...next,robot_id:robot.id,...(robot.id==='piper_x'?{gripper_effort_unit:nextUnit}:{})};$('#project-title').innerHTML=esc(project.name)+icon('chevron-down');editor.load(project);setLevel(project.level&&project.level>=3?'advanced':project.level==2?'standard':'beginner');preview=null;playback=false;viewer.clearTrail();viewer.poses(project.poses);void poseLibrary.ensureAll();renderTab();}catch(e){toast(String(e),'error');}finally{loadLock=false;refreshIcons();changed();saveLocal();}}
+let retiredAutosave:string|null=null;
+function isRetiredGraspLesson(project:Project){
+ const containsCheck=(nodes:unknown):boolean=>Array.isArray(nodes)&&nodes.some(node=>
+  node&&typeof node==='object'&&(node.op==='grasp_check'||containsCheck(node.body)||
+   containsCheck(node.then)||containsCheck(node.else)));
+ return project?.simulation_scene==='grasp-table-v1'||containsCheck(project?.program)||
+  Object.values(project?.functions||{}).some(fn=>containsCheck(fn?.body));
+}
+function loadProject(next:Project,save=true){if(isRetiredGraspLesson(next)){toast('此工程使用已移除的桌面方块核验实验。','error');return;}if((next.robot_id||'piper')!==robot.id){toast('该工程属于另一种机械臂，请先在顶栏切换机械臂。','error');return;}if(Object.values(next.poses||{}).some(p=>!Array.isArray(p.q)||p.q.length!==robot.dof)){toast('姿态关节数量与当前机械臂不符。','error');return;}if(state&&['running','paused'].includes(state.run.status)){toast('请先停止当前程序再打开工程。');return;}loadLock=true;try{if(next.schema!=1||!Array.isArray(next.program)||!next.poses)throw new Error('文件不是受支持的 .piper.json 工程。');const nextUnit=projectUnit(next,robot.id,currentStationUnit());exitPoseReference();selectedPose=null;thumbnailErrors.clear();setProjectUnit(nextUnit);project={...next,robot_id:robot.id,...(robot.id==='piper_x'?{gripper_effort_unit:nextUnit}:{})};$('#project-title').innerHTML=esc(project.name)+icon('chevron-down');editor.load(project);setLevel(project.level&&project.level>=3?'advanced':project.level==2?'standard':'beginner');preview=null;playback=false;viewer.clearTrail();viewer.poses(project.poses);void poseLibrary.ensureAll();renderTab();}catch(e){toast(String(e),'error');}finally{loadLock=false;refreshIcons();changed();if(save)saveLocal();}}
 function setLevel(level:string){$<HTMLSelectElement>('#level').value=level;editor.setLevel(level);$('#python-tab').classList.remove('hidden');}
 async function api(path:string,method='GET',data?:any,signal?:AbortSignal){const res=await fetch(path,{method,signal,headers:{'Content-Type':'application/json','X-Piper-Session':session},...(data?{body:JSON.stringify(data)}:{})});if(!res.ok){const err=await res.json();throw new Error(err.msg||err.detail||'请求失败');}return res;}
 function download(name:string,content:string,type='application/json'){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([content],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
@@ -387,13 +404,22 @@ function connect(){
  case 'robot_selected':saveLocal();ready=false;location.reload();break;
  case 'welcome':client=m.client;owner=m.owner;session=m.session;updateOwnership();break;
  case 'ownership':owner=m.owner;updateOwnership();break;
- case 'state':if(m.robot_id&&m.robot_id!==robot.id){saveLocal();ready=false;location.reload();return;}state=m;owner=m.owner;updateState();break;
+ case 'state':if(m.robot_id&&m.robot_id!==robot.id){saveLocal();ready=false;location.reload();return;}
+  const visionChanged=!!state?.vision!==!!m.vision||m.vision&&state?.vision&&m.vision.time<state.vision.time;
+  if(visionChanged){clearRunPreview();clearTeachingLocal();autoDirectTarget=true;}
+  if(state?.vision?.collision&&!m.vision?.collision)autoDirectTarget=true;
+  state=m;owner=m.owner;updateState();break;
  case 'target_state':receiveTarget(m.target,true);break;
  case 'zero_done':clearTeachingLocal();autoDirectTarget=true;toast(m.already_at_goal?'当前关节已在归零目标。':'归零动作完成。');break;
  case 'target_plan':receiveTeachingPlan(m.plan);break;
  case 'target_preview':if(teachingPlan&&teachingTarget&&teachingPlan.id===m.plan_id&&teachingTarget.seq===teachingPlan.seq){viewer.setTeachingPreview(m.done?null:m.q,m.gripper);if(!m.done){$('#time-label').textContent=(m.progress*teachingPlan.duration).toFixed(1)+' / '+teachingPlan.duration.toFixed(1)+' s';$('#playhead').style.left=(m.progress*100)+'%';}}break;
  case 'target_error':if(!m.target_id||m.target_id===teachingTarget?.id){targetStream.reject(m.seq);autoRehearse=false;beginRequested=false;if(m.seq===undefined||m.seq>=targetStream.seq){$('#target-plan-info').textContent=m.msg;addLog({t:Date.now()/1000,msg:m.msg,level:'warning'});}}break;
- case 'run':if(state)state.run=m;updateRun(m);updateTeachingUI();break;
+ case 'run':
+  if(m.operation==='vision-grasp'){
+   if(m.status==='running'&&state?.run.operation!=='vision-grasp'){clearRunPreview();clearTeachingLocal();}
+   if(['completed','error','stopped'].includes(m.status)){clearTeachingLocal();autoDirectTarget=true;}
+  }
+  if(state)state.run=m;updateRun(m);updateTeachingUI();break;
  case 'preview':preview=m;drawTimeline();
   for(const message of m.warnings||[])addLog({t:Date.now()/1000,level:'warning',msg:message});
   if(m.condition_checks?.some((check:any)=>check.result==='unresolved_in_model')){
@@ -419,7 +445,7 @@ function showEstop(active:boolean){
  if(active)paintText('#banner','软件急停已锁存。请在现场检查机械臂是否停稳。');
  else if(stopPending)paintText('#banner',stopDeliveryUnknown?'通信曾中断，尚未确认软件急停。请核对现场，必要时按实体急停。':'软件急停已请求，等待服务端确认。');
 }
-function updateState(){graspClass?.stateChanged();
+function updateState(){visionWorkcell.update();
  if(!state)return;const s=state;
  jointTrajectories.update();
  if(s.gripper_command_unit&&config.gripper_command_unit!==s.gripper_command_unit){
@@ -458,9 +484,9 @@ function paintStateUI(){if(!state)return;lastStatePaint=performance.now();const 
  paintSpeed();
  $<HTMLSelectElement>('#robot-select').disabled=!controlled()||['running','paused'].includes(s.run.status)||teachingPlan?.status==='rehearsing';updateOwnership();showEstop(s.estop);const localMode=s.mode;
  if(document.body.dataset.mode!==localMode)document.body.dataset.mode=localMode;document.querySelectorAll('[data-mode]').forEach(b=>{b.classList.toggle('active',(b as HTMLElement).dataset.mode==localMode);if((b as HTMLElement).dataset.mode!='sim')(b as HTMLButtonElement).disabled=!controlled()||!s.real?.connected||((b as HTMLElement).dataset.mode=='real'&&!s.motion_allowed);});
- paintText('#mode-pill',localMode=='sim'?'仿真 · 不驱动真机':localMode=='observe'?'观察 · 只读反馈':'真机 · 直接执行');paintText('#run span',localMode=='real'?'真机运行':'仿真运行');$('#run').classList.toggle('real',localMode=='real');
+ paintText('#mode-pill',localMode=='sim'?state?.vision?'MuJoCo · 物理仿真':'仿真 · 不驱动真机':localMode=='observe'?'观察 · 只读反馈':'真机 · 直接执行');paintText('#run span',localMode=='real'?'真机运行':'仿真运行');$('#run').classList.toggle('real',localMode=='real');
  $('#connection').classList.add('connected');paintText('#connection-text',s.real?.connected?`CAN 已连接 · ${s.real.enabled?'已使能':'未使能'}`:fresh(s.real?.feedback_age_ms)?'CAN 关节反馈 · 等待完整状态':config.hardware_requested?'本地已连接 · 等待 CAN 反馈':'本地已连接 · 无真机');
- paintText('#source-label',graspClass?.replaying?'桌面接触仿真 · '+graspClass.engineLabel:viewer.hasPoseReference?'模型参考':localMode=='sim'?'模拟反馈 · 无动力学':'CAN 真实反馈');paintText('#delay','往返 '+Math.round(latency)+' ms');paintText('#fps',viewer.fps+' fps');
+ paintText('#source-label',viewer.hasPoseReference?'模型参考':localMode=='sim'?state?.vision?'MuJoCo · 实际仿真反馈':'模拟反馈 · 无动力学':'CAN 真实反馈');paintText('#delay','往返 '+Math.round(latency)+' ms');paintText('#fps',viewer.fps+' fps');
  updateTeachingUI();
  const shown=targetVisual();paintText('#tcp-coordinate',(viewer.hasPoseReference?'参考 ':shown?'目标 ':'当前 ')+(robot.id==='midi'?'末端参考点 ':'TCP ')+(shown?.ee||s.ee).slice(0,3).map((v:number)=>v.toFixed(1)).join(' / ')+' mm');
  const quat=shown?.quat||s.ee_quat;
@@ -469,14 +495,21 @@ function paintStateUI(){if(!state)return;lastStatePaint=performance.now();const 
  if(tab=='state')updateStatePanel();
  if(Date.now()-lastHistory>100){history.push(shown?.q||s.q);if(history.length>100)history.shift();lastHistory=Date.now();if(tab=='state')drawChart();}
 }
+function clearRunPreview(){
+ preview=null;playback=false;viewer.clearTrail();
+ $('#timeline-segments').replaceChildren();
+ $('#timeline-tip').textContent='';
+}
 function updateRun(run:any){const names:any={idle:'准备就绪',running:'正在执行',paused:'已暂停',completed:'运行完成',stopped:'已停止',error:'执行异常'};paintText('#run-status',names[run.status]||run.status);paintText('#pause span',run.status=='paused'?(state?.mode==='real'?'继续真机':'继续'):'暂停');paintText('#cycle-label',run.cycle?'第 '+run.cycle+' 次':'');
- const duration=preview?.duration||run.total_duration||0,elapsed=Number(run.elapsed||0),finished=run.status==='completed';
+ const visionRun=run.operation==='vision-grasp';
+ const duration=visionRun?0:preview?.duration||run.total_duration||0,elapsed=Number(run.elapsed||0),finished=run.status==='completed';
+ if(visionRun)paintText('#timeline-tip',run.vision_phase||'视觉抓放');
  const timeLabel=$('#time-label');
  timeLabel.title=duration?`预计 ${duration.toFixed(1)} s`:'';
  paintText('#time-label',finished?`实际 ${elapsed.toFixed(1)} s`:`${elapsed.toFixed(1)} / ${duration.toFixed(1)} s`);
  if(!playback){const progress=finished?1:(duration?Math.min(1,elapsed/duration):0);$<HTMLInputElement>('#scrub').value=String(progress*1000);$('#playhead').style.left=(progress*100)+'%';}
  if(run.block&&['running','paused','error'].includes(run.status))editor.highlight(run.block);const runPaintKey=[run.status,run.block,run.completed?.length].join('|');if(lastRunPaintKey!==runPaintKey){lastRunPaintKey=runPaintKey;const completed=new Set(run.completed||[]);for(const b of editor.workspace.getAllBlocks(false))b.getSvgRoot()?.classList.toggle('block-complete',completed.has(b.id));}
- if(lastStatus!==run.status){if(run.status=='completed'){toast(state?.mode==='real'?'真机程序执行完成，请核对现场状态。':'仿真轨迹已完成，可拖动底部时间轴回看。');editor.highlight(null);}lastStatus=run.status;}
+ if(lastStatus!==run.status){if(run.status=='completed'){toast(visionRun?'视觉抓放通过。':state?.mode==='real'?'真机程序执行完成，请核对现场状态。':state?.vision?'MuJoCo 积木执行完成。':'仿真轨迹已完成，可拖动底部时间轴回看。');editor.highlight(null);}lastStatus=run.status;}
  for(const el of document.querySelectorAll<HTMLElement>('.timeline-segment'))el.classList.toggle('done',run.completed?.includes(el.dataset.block));
 }
 function drawTimeline(){if(!preview)return;$('#timeline-segments').replaceChildren();for(const step of preview.steps){if(!step.duration)continue;const el=document.createElement('div');el.className='timeline-segment';el.dataset.block=step.block;el.style.width=(step.duration/preview.duration*100)+'%';el.title=`${step.op} · ${step.duration.toFixed(1)} s`;el.onclick=()=>editor.highlight(step.block);$('#timeline-segments').append(el);}$('#timeline-tip').textContent='已校验轨迹 · '+preview.steps.length+' 步';}
@@ -484,9 +517,7 @@ async function run(single=false,from_block?:string){
  if(!controlled()){toast('此窗口只读，请先接管控制权。');return;}
  try{
   project=currentProject();
-  const graspLesson=isGraspLesson(project);
   const mode=state?.mode==='real'?'real':'sim';
-  if(graspLesson&&mode==='real'){toast('抓放课堂工程需在仿真模式中验证。','error');return;}
   exitPoseReference();playback=false;saveLocal();
   if(teachingTarget&&mode==='sim'){send({type:'target_clear'});clearTeachingLocal();}
   viewer.clearTrail();viewer.clearFailure();
@@ -494,18 +525,16 @@ async function run(single=false,from_block?:string){
   if(mode==='real'){
    realPending=true;send({type:'preview',project,mode,cycles});
   }else{
-   if(tab==='grasp')switchTab('state');
-   if(graspLesson)toast('正在预览机械臂动作。方块核验请在「抓放实验」中运行。');
-   send({type:'run',mode,project:graspLesson?graspMotionPreview(project):project,single,cycles,from_block});
+   send({type:'run',mode,project,single,cycles,from_block});
   }
  }catch(e){toast(String(e),'error');}
 }
 function confirmReal(p:any){openDialog('开始真机运行',`<p>机械臂将执行 <strong>${p.duration.toFixed(1)} 秒</strong>的程序。请确认以下关节范围和现场条件。</p>${p.warnings?.length?'<ul>'+p.warnings.map((w:string)=>'<li>'+esc(w)+'</li>').join('')+'</ul>':''}<div class="range-grid">${p.ranges.map((r:number[],i:number)=>`<div><span>J${i+1}</span><b>${r[0].toFixed(1)}° ～ ${r[1].toFixed(1)}°</b></div>`).join('')}</div><label class="check-row"><input type="checkbox" id="clear-area">周围无人、无障碍物，夹爪与负载已检查；实体急停可触及</label><p class="muted">运动学预演不验证碰撞、接触或负载能力。</p>${state?.motion_unlocked?'':codeField()}<div class="dialog-actions"><button id="real-cancel">返回</button><button id="real-start" class="primary orange" disabled>${state?.motion_unlocked?'执行本次':'解锁并执行本次'}</button></div>`);const update=()=>{$<HTMLButtonElement>('#real-start').disabled=!$<HTMLInputElement>('#clear-area').checked;};$('#clear-area').onchange=update;$('#real-cancel').onclick=closeDialog;$('#real-start').onclick=()=>{const code=readCode();if(code===null)return;closeDialog();send({type:'run',mode:'real',confirmed:true,project:currentProject(),cycles:p.cycles||1,unlock_code:code});};}
-function switchTab(name:string){if(tab==='grasp'&&name!=='grasp')graspClass?.leave();tab=name;document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('active',(el as HTMLElement).dataset.tab==name));renderTab();}
+function switchTab(name:string){if(tab==='vision'&&name!=='vision')visionWorkcell.leave();tab=name;document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('active',(el as HTMLElement).dataset.tab==name));renderTab();}
 function renderTab(){const panel=$('#panel');
- if(tab==='grasp'){graspClass?.mount(panel);return;}
+ if(tab==='vision'){visionWorkcell.mount(panel);return;}
  if(tab=='state'){
-  panel.innerHTML=`<div id="feedback-controls"></div><div class="panel-heading"><h3 id="joint-panel-title">关节状态</h3><span class="unit-tag">${angleLabel()} / mm</span></div><p id="state-panel-caption" class="panel-caption">仿真空闲时，可用滑条调整幽灵。</p><div class="joint-list">${jointNumbers().map((n,i)=>`<div class="joint-row"><div><span class="joint-label">J${n}</span><span class="joint-name">${robot.id==='piper'?['基座旋转','大臂','小臂','腕部旋转','腕部俯仰','末端旋转'][i]:robot.id==='nero'?['基座旋转','肩部俯仰','上臂旋转','肘部俯仰','前臂旋转','腕部俯仰','末端旋转'][i]:''}</span><output id="joint-value-${n}">—</output><small>${angleLabel()}</small></div><input aria-label="J${n} 幽灵角度" id="joint-${n}" type="range" min="${angleDisplay(config?.limits[i][0]??-150)}" max="${angleDisplay(config?.limits[i][1]??150)}" step="${angleUnit=='rad'?.001:.1}"></div>`).join('')}</div>${robot.id==='midi'?'<p class="panel-caption">模型未定义夹指开合关节。末端参考点取 Link6，工具偏移待标定。</p>':''}<div class="panel-heading section-border"><h3 id="ee-panel-title">末端位姿</h3><span class="unit-tag">基座坐标系</span></div><div class="ee-grid">${['X','Y','Z','RX','RY','RZ'].map((n,i)=>`<div><label>${n}</label><b id="ee-${i}">—</b><small>${i<3?'mm':angleLabel()}</small></div>`).join('')}</div><div class="panel-heading"><h3>四元数</h3><span class="unit-tag">[x, y, z, w]</span></div><div class="ee-grid ee-quat">${['x','y','z','w'].map((label,i)=>`<div><label>${label}</label><b id="ee-quat-${i}">—</b></div>`).join('')}</div><div class="panel-heading section-border"><h3>最近 10 秒</h3><span class="unit-tag">关节角</span></div><canvas id="joint-chart" width="320" height="100"></canvas><details class="telemetry"><summary>设备诊断</summary><pre id="diagnostics">未连接真机，不显示模拟温度。</pre></details><div class="tip-card">${icon('shield-check')}<div><strong>先完成预演</strong><p>运动预演检查关节范围和工作空间。桌面方块的接触结果可在抓放实验中验证。</p></div></div>`;
+  panel.innerHTML=`<div id="feedback-controls"></div><div class="panel-heading"><h3 id="joint-panel-title">关节状态</h3><span class="unit-tag">${angleLabel()} / mm</span></div><p id="state-panel-caption" class="panel-caption">仿真空闲时，可用滑条调整幽灵。</p><div class="joint-list">${jointNumbers().map((n,i)=>`<div class="joint-row"><div><span class="joint-label">J${n}</span><span class="joint-name">${robot.id==='piper'?['基座旋转','大臂','小臂','腕部旋转','腕部俯仰','末端旋转'][i]:robot.id==='nero'?['基座旋转','肩部俯仰','上臂旋转','肘部俯仰','前臂旋转','腕部俯仰','末端旋转'][i]:''}</span><output id="joint-value-${n}">—</output><small>${angleLabel()}</small></div><input aria-label="J${n} 幽灵角度" id="joint-${n}" type="range" min="${angleDisplay(config?.limits[i][0]??-150)}" max="${angleDisplay(config?.limits[i][1]??150)}" step="${angleUnit=='rad'?.001:.1}"></div>`).join('')}</div>${robot.id==='midi'?'<p class="panel-caption">模型未定义夹指开合关节。末端参考点取 Link6，工具偏移待标定。</p>':''}<div class="panel-heading section-border"><h3 id="ee-panel-title">末端位姿</h3><span class="unit-tag">基座坐标系</span></div><div class="ee-grid">${['X','Y','Z','RX','RY','RZ'].map((n,i)=>`<div><label>${n}</label><b id="ee-${i}">—</b><small>${i<3?'mm':angleLabel()}</small></div>`).join('')}</div><div class="panel-heading"><h3>四元数</h3><span class="unit-tag">[x, y, z, w]</span></div><div class="ee-grid ee-quat">${['x','y','z','w'].map((label,i)=>`<div><label>${label}</label><b id="ee-quat-${i}">—</b></div>`).join('')}</div><div class="panel-heading section-border"><h3>最近 10 秒</h3><span class="unit-tag">关节角</span></div><canvas id="joint-chart" width="320" height="100"></canvas><details class="telemetry"><summary>设备诊断</summary><pre id="diagnostics">未连接真机，不显示模拟温度。</pre></details><div class="tip-card">${icon('shield-check')}<div><strong>先完成预演</strong><p>运动预演检查关节范围和工作空间。PiPER 原生 mujoco 工位可模拟物理接触。</p></div></div>`;
   feedbackPanel.mount($('#feedback-controls'));
   for(let j=1;j<=robot.dof;j++)$<HTMLInputElement>('#joint-'+j).oninput=e=>{if(!state)return;const base=state.mode==='real'?(state.real?.q||state.q):(teachingTarget?.q||state.sim.q);const q=[...base];q[j-1]=angleDegrees(Number((e.target as HTMLInputElement).value));if(state.mode==='real')send({type:'set_ghost',q});else if(teachingTarget)targetStream.joints(q);else send({type:'set_ghost',q});};updateStatePanel();
  }else if(tab=='poses'){
@@ -660,16 +689,17 @@ function updateStatePanel(){if(!state||tab!='state')return;const goal=targetVisu
 function drawChart(){const canvas=$<HTMLCanvasElement>('#joint-chart');if(!canvas)return;const c=canvas.getContext('2d')!;c.clearRect(0,0,320,100);c.strokeStyle='#e1e6ee';for(const y of [20,50,80]){c.beginPath();c.moveTo(0,y);c.lineTo(320,y);c.stroke();}['#3564c0','#7090be','#109b98','#9b861a','#8067b1','#6b8395','#bb7052'].slice(0,robot.dof).forEach((colour,j)=>{c.strokeStyle=colour;c.lineWidth=1.5;c.beginPath();history.forEach((q,i)=>{const x=i*320/100,y=50-q[j]*.24;i?c.lineTo(x,y):c.moveTo(x,y);});c.stroke();});}
 function addLog(log:any){logs.push(log);if(logs.length>1000)logs.shift();if(tab=='logs'){appendLog(log);const list=$('#log-list');if(list.childElementCount>1000)list.firstElementChild?.remove();list.scrollTop=list.scrollHeight;}}
 function appendLog(log:any){const row=document.createElement('div');row.className='log-entry '+log.level;const time=document.createElement('time');time.textContent=new Date(log.t*1000).toLocaleTimeString();const p=document.createElement('p');p.textContent=log.msg;row.append(time,p);$('#log-list').append(row);}
-function recordPose(){if(!state)return;if(!controlled()){toast('只读窗口不能修改工程。');return;}exitPoseReference();if(teachingTarget&&!validTarget()){toast('当前目标尚未求解成功，请继续调整或等待。');return;}const actualSource=!teachingTarget&&state.mode==='observe';
+function recordPose(){if(!state)return;if(!controlled()){toast('只读窗口不能修改工程。');return;}exitPoseReference();if(teachingTarget&&!validTarget()&&!state.vision){toast('当前目标尚未求解成功，请继续调整或等待。');return;}const actualSource=!teachingTarget&&state.mode==='observe';
  if(actualSource&&(!fresh(state.real?.feedback_age_ms)||gripperReading(state.real,currentProtocol()?.protocol==='V3').width===null||(state.comparison?.outside_software_limits??state.comparison?.outside_urdf)?.length)){
   toast('记录姿态需要在限位内的关节角和新鲜的毫米开度反馈。','error');return;
  }
  const sources:Array<[string,any]>=[];
- if(teachingTarget)sources.push(['target',{q:[...teachingTarget.q],gripper:teachingTarget.gripper,connected:true}]);
+ if(state.vision)sources.push(['sim',state.sim]);
+ if(teachingTarget&&validTarget())sources.push(['target',{q:[...teachingTarget.q],gripper:teachingTarget.gripper,connected:true}]);
  if(state.real?.connected)sources.push(['real',state.real]);
- sources.push(['sim',state.sim]);
+ if(!state.vision)sources.push(['sim',state.sim]);
  if(!sources.length){toast('没有可记录的反馈。');return;}
- const sourceLabel=(k:string)=>k==='target'?'目标（虚影）':k==='real'?'真机反馈':'仿真';
+ const sourceLabel=(k:string)=>k==='target'?'目标（虚影）':k==='real'?'真机反馈':state?.vision?'MuJoCo 当前反馈':'仿真';
  const picker=sources.length>1?`<label class="form-field">来源<select id="pose-source">${sources.map(([k])=>`<option value="${k}">${sourceLabel(k)}</option>`).join('')}</select></label>`:'';
  openDialog('记录姿态',`<p>选择来源后保存全部关节角度与夹爪开度。</p>${picker}<label class="form-field">姿态名称<input id="pose-name" value="姿态 ${Object.keys(project.poses).length+1}" maxlength="80"></label><div class="dialog-actions"><button id="save-pose" class="primary">保存姿态</button></div>`);
  $('#save-pose').onclick=()=>{const key=$<HTMLSelectElement>('#pose-source')?.value||sources[0][0];const s=sources.find(([k])=>k===key)?.[1]||sources[0][1];const name=$<HTMLInputElement>('#pose-name').value.trim();if(!validPoseName(name)){toast('请输入有效名称。');return;}if(project.poses[name]){toast('名称已存在，请换一个名称。');return;}project.poses[name]={q:[...s.q],gripper:s.gripper};selectedPose=name;closeDialog();viewer.poses(project.poses);void poseLibrary.ensure(name);changed();saveLocal();switchTab('poses');};}
@@ -901,7 +931,11 @@ async function init(){try{
  const theme=localStorage.getItem('piper-theme')||'light';document.documentElement.dataset.theme=theme;viewer.setTheme(theme=='dark');editor.setTheme(theme=='dark');connect();
  const fallback:Project=robot.id==='piper'?await(await api('/api/examples/01-hello.piper.json')).json():{schema:1,robot_id:robot.id,name:'Hello '+robot.name,poses:{},program:[{op:'enable'},{op:'speed',value:30},{op:'joint',joint:robot.dof,angle:robot.home_q[robot.dof-1]+5},{op:'joint',joint:robot.dof,angle:robot.home_q[robot.dof-1]}]};
  let initial=fallback;const saved=localStorage.getItem(storageKey);if(saved){try{initial=JSON.parse(saved);}catch{toast('本机工程格式损坏，已打开初始工程。','error');}}
- ready=true;loadProject(initial);maybeStartDirectTarget();viewer.angleUnit=angleUnit;performance.mark('piper-app-ready');paintSpeed();if(!localStorage.getItem('piper-onboarded'))onboarding();
+ ready=true;if(isRetiredGraspLesson(initial)){
+  retiredAutosave=saved;
+  loadProject(fallback,false);
+  toast('本机保存的抓放实验已停用。已保留原工程的本机数据。','error');
+ }else loadProject(initial);maybeStartDirectTarget();viewer.angleUnit=angleUnit;performance.mark('piper-app-ready');paintSpeed();if(!localStorage.getItem('piper-onboarded'))onboarding();
 }catch(e){toast('初始化失败：'+String(e),'error');$('#connection-text').textContent='初始化失败，请查看日志';}}
 
 void init();

@@ -12,7 +12,7 @@ from .runtime import Runtime
 from .classroom import motion_requested
 from .gripper_control import station_effort_unit
 from .classroom import motion_service,allow_unlock_transport
-from .grasp_class import register_grasp_class
+from .vision_workcell import register_vision_workcell
 from .safety import ProgramError,SDK_SPEED_MAX
 from .interpreter import validate_project,without_pose_images
 from .ai import AIService
@@ -120,9 +120,6 @@ def create_app(runtime=None):
         response.headers['X-Content-Type-Options']='nosniff'
         response.headers['Referrer-Policy']='same-origin'
         response.headers['Content-Security-Policy']="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; font-src 'self' data:; worker-src 'self' blob:; object-src 'none'; frame-ancestors 'none'"
-        if request.url.path=='/grasp-lab/worker.js':
-            # Only this dedicated same-origin worker may compile the packaged Bullet WASM.
-            response.headers['Content-Security-Policy']="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'none'"
         return response
     @app.exception_handler(ProgramError)
     async def program_error(request,e):return JSONResponse(e.payload(),status_code=400)
@@ -137,7 +134,7 @@ def create_app(runtime=None):
             raw.extend(chunk)
         try:return json.loads(raw,parse_constant=lambda x:(_ for _ in ()).throw(ValueError('不接受 NaN/Infinity')))
         except (ValueError,UnicodeDecodeError):raise HTTPException(400,'JSON 格式错误或包含非有限数值')
-    register_grasp_class(app,rt,authorize,body)
+    register_vision_workcell(app,rt,authorize,body)
     def safe_path(folder,name):
         if not re.fullmatch(r'[\w\u4e00-\u9fff .()\-]{1,100}',name) or name.startswith('.') or '..' in name:raise HTTPException(400,'文件名无效')
         if not name.endswith('.piper.json'):name+='.piper.json'
@@ -153,7 +150,7 @@ def create_app(runtime=None):
                 'hardware_commands_sent':('see driver state' if writes else 'firmware probe attempted' if queries else False),
                 'hardware_motion_commands_sent':'see driver state' if writes else False,'firmware_query_attempts':queries}
     @app.get('/api/config')
-    async def config():return {'settings':rt.settings.model_dump(),'sdk_speed':rt.sdk_speed,'sdk_speed_max':SDK_SPEED_MAX,'limits':list(zip(rt.safety.lower.tolist(),rt.safety.upper.tolist())),'hardware_requested':bool(rt.hardware),'motion_allowed':bool(rt.hardware and rt.hardware.allow_motion),'station_settings_locked':motion_requested(rt.hardware),'gripper_command_unit':station_effort_unit(rt),'gripper_width_limits':rt.safety.gripper_width_limits(),'protocol_info':rt.protocol_info(),'robot':robot_profile(rt.robot_id),'robots':robot_profiles(),'model':robot_profile(rt.robot_id)['name'],'connection':connection_metadata(rt.robot_id,rt.mode,startup_hardware,startup_robot_id,ROOT),'warnings':['普通运动预演使用运动学与一阶跟随模型。桌面抓放实验另行计算指垫、方块和桌面接触。','软件急停不能代替硬件急停。']}
+    async def config():return {'settings':rt.settings.model_dump(),'sdk_speed':rt.sdk_speed,'sdk_speed_max':SDK_SPEED_MAX,'limits':list(zip(rt.safety.lower.tolist(),rt.safety.upper.tolist())),'hardware_requested':bool(rt.hardware),'motion_allowed':bool(rt.hardware and rt.hardware.allow_motion),'station_settings_locked':motion_requested(rt.hardware),'gripper_command_unit':station_effort_unit(rt),'gripper_width_limits':rt.safety.gripper_width_limits(),'protocol_info':rt.protocol_info(),'robot':robot_profile(rt.robot_id),'robots':robot_profiles(),'model':robot_profile(rt.robot_id)['name'],'connection':connection_metadata(rt.robot_id,rt.mode,startup_hardware,startup_robot_id,ROOT),'warnings':['普通仿真使用运动学与一阶跟随模型。PiPER 可在 mujoco 工位运行物理仿真。','软件急停不能代替硬件急停。']}
     def file_folder(folder):
         if folder not in ('examples','projects'):raise HTTPException(404)
         return ROOT/folder if rt.robot_id=='piper' else ROOT/folder/rt.robot_id

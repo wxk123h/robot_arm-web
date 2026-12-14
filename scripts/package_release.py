@@ -72,22 +72,11 @@ REQUIRED_FILES.update(f"examples/{name}{ext}" for name in EXAMPLES
                       for ext in (".piper.json", ".gif"))
 
 
-# The default native engine, its rebuild inputs, and the offline browser alternative.
 REQUIRED_FILES.update({
-    "backend/grasp_class.py", "backend/grasp_mujoco.py", "backend/grasp_scene.xml",
-    "docs/桌面抓放实验.md", "frontend/src/grasp-class.ts", "frontend/src/grasp-class-view.ts",
-    "vendor/mujoco/README.md", "vendor/mujoco/provenance.json", "vendor/mujoco/grasp_bridge.c",
-    "vendor/mujoco/build_bridge.sh", "vendor/mujoco/include/mujoco/mujoco.h",
-    "vendor/mujoco/LICENSE", "vendor/mujoco/LICENSES_THIRD_PARTY.md",
-    "vendor/mujoco/linux-x86_64/libmujoco.so.3.10.0", "vendor/mujoco/linux-x86_64/grasp_bridge.so",
+    "backend/piper_native.py", "backend/piper_platform.py", "backend/piper_vision.py",
+    "backend/piper_wrist.py", "backend/piper_rgb_window.py", "backend/vision_workcell.py",
+    "docs/PiPER视觉工位.md", "frontend/src/vision-workcell.ts", "scripts/piper_native_visuals.mjs",
 })
-for header in ("mjassert.h", "mjdata.h", "mjexport.h", "mjmacro.h", "mjmodel.h", "mjplugin.h",
-               "mjrender.h", "mjsan.h", "mjspec.h", "mjspecmacro.h", "mjtype.h", "mjui.h",
-               "mjvisualize.h", "mjxmacro.h"):
-    REQUIRED_FILES.add(f"vendor/mujoco/include/mujoco/{header}")
-for tree in ("frontend/public", "frontend/dist"):
-    for filename in ("ammo.wasm.js", "ammo.wasm.wasm", "worker.js", "physics.js", "NOTICE.txt", "Bullet-LICENSE.txt"):
-        REQUIRED_FILES.add(f"{tree}/grasp-lab/{filename}")
 
 
 def excluded(relative: Path) -> bool:
@@ -110,7 +99,7 @@ def excluded(relative: Path) -> bool:
         return True
     if parts[0] == "projects" and relative.as_posix() != "projects/.gitkeep":
         return True
-    if relative.name in {MANIFEST, "hardware-profile.json", "e2e-failure.png"}:
+    if relative.name in {MANIFEST, "hardware-profile.json", "e2e-failure.png", "MUJOCO_LOG.TXT"}:
         return True
     if relative.name.endswith((".zip", ".zip.sha256", ".pyc", ".pyo")):
         return True

@@ -30,7 +30,6 @@ lines=['# Third-party notices','', '本项目包含本地模型副本、已构�
 '- PiPER 关节模型沿用 piper_ros 随包 URDF。该仓库根许可证为 MIT（2024 RosenYin），description 包的 package.xml 许可字段为 TODO。彩色外观取自松灵 agx_arm_urdf 的标准 PiPER 和 70 mm 平行夹爪，按源 DAE 保留分件、漫反射颜色和法线，转换为索引 GLB。视觉仓库的 MIT 许可证保存在 nero/LICENSE.agx_arm_ros，输入版本及逐文件 SHA-256 记录在 model-provenance.json。',
 '- PiPER X 使用松灵 agx_arm_urdf 的 PiPER X 关节树、100 mm 原装夹爪、彩色 DAE 与原版碰撞 STL。MIT 许可证、原 URDF/Xacro、源提交及每件资源 SHA-256 位于 piper_x/。本机只读反馈与现场验收后的写入使用包内 pyAgxArm 的 PiPER X 专属驱动及 AGX 夹爪接口，SDK 许可证见 nero_sdk/LICENSE。',
 '- 松灵 piper-sdk 统一锁定为 MIT 许可的 0.7.0a1 预发布版。由同一官方 wheel 提供旧接口、V2 与 V3。离线安装包及内含许可分别位于 `vendor/wheels/`、`vendor/licenses/python/piper_sdk/`，发布来源及 SHA-256 见 `vendor/piper-sdk-wheel.json`。',
-'- 桌面抓放课堂使用 MuJoCo 3.10.0（Apache-2.0）和可选的 Bullet/Ammo（zlib）。原生库、桥接源码以及上游第三方许可位于 `mujoco/`。浏览器物理库和它的 NOTICE 位于 `frontend/public/grasp-lab/`。',
 '- DejaVu Sans：用于 PDF 的嵌入式拉丁字符，保留其完整许可证。',
 '- Droid Sans Fallback：Google Corp.，Apache-2.0；作为离线中文字体回退；未修改原字体。',
 '- Blockly：Apache-2.0；Three.js/URDF Loader 等按各自包的许可保留。',

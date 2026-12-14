@@ -273,6 +273,12 @@ class Interaction:
                 if reached:
                     target.update(solved_seq=seq,solution_seq=seq)
                     if not superseded():target.update(status='valid')
+                driver = self.rt.vision
+                if (driver and target['source']=='sim'
+                        and not superseded() and not self.rt.busy
+                        and not self.rt.command_lock.locked() and not margin_axes.size):
+                    driver.enable()
+                    driver.send_joints(q)
                 await self.emit_target()
                 if reached or superseded():return
             raise ProgramError('IK_CONTINUITY','连续关节路径过长，请分段调整目标。')

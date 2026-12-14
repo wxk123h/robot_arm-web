@@ -54,7 +54,7 @@ def main(project, *, hardware_factory=None):
         parser.error('独立脚本覆盖 CAN 接口时，请同时指定该设备的 --profile。')
     if args.profile and hardware_factory:
         args.profile=str(Path(args.profile).expanduser().resolve())
-    validate_project(project,project.get('robot_id','piper'),allow_grasp=False)
+    validate_project(project,project.get('robot_id','piper'))
 
     async def execute():
         robot=project.get('robot_id','piper')
