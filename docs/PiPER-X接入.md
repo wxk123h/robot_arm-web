@@ -41,6 +41,8 @@
 
       python3 scripts/prepare_piper_x_assets.py /你的本机路径/agx_arm_urdf
 
-- 有记录好的接收帧时可离线重放。输入 JSON 的 `frames` 项形如 `[相对秒数, CAN整数ID, 十六进制DLC8数据]`。输出给出同组新报文的最大接收跨度，以及 X URDF 法兰和 MCU 法兰的误差。
+- 有记录好的接收帧时，可用脚本内置的 pyAgxArm 解码器离线重放。输入 JSON 的 `frames` 项形如 `[相对秒数, CAN整数ID, 十六进制DLC8数据]`。输出给出同组新报文的最大接收跨度，以及 X URDF 法兰和 MCU 法兰的误差。
 
-      .venv/bin/python scripts/replay_piper_x.py /你的本机路径/x-passive-can.json --protocol V3
+      cd "/实际路径/robot_arm-web"
+      export PATH="$PWD/.venv/bin:$PATH"
+      python scripts/replay_piper_x.py "/实际路径/x-passive-can.json"

@@ -243,10 +243,18 @@ PiPER 新启动的仿真默认显示 J1～J6 全为 0° 的模型外形；底部
 PiPER、PiPER X 和 NERO 的 Python 面板可下载直调 SDK 脚本。常用动作集中在 `run(arm)` 内。预演可在项目根目录运行：
 
 ```bash
-.venv/bin/python /path/to/piper_sdk.py --preview
+cd "/实际路径/robot_arm-web"
+export PATH="$PWD/.venv/bin:$PATH"
+python "/实际路径/piper_sdk.py" --preview
 ```
 
-直调 SDK 脚本的真机入口使用交互终端确认 `RUN`。MIDI 的 `piper_program.py` 使用项目内运行器，默认仿真。脚本类型和启动方式见项目 README。
+直调 SDK 脚本的真机入口使用交互终端确认 `RUN`。MIDI 下载的 `piper_program.py` 使用项目内运行器，默认仿真。
+
+```bash
+cd "/实际路径/robot_arm-web"
+export PATH="$PWD/.venv/bin:$PATH"
+python "/实际路径/piper_program.py"
+```
 
 日志面板记录运行、错误与分支提示，最多保留 1000 条，可导出 txt。状态最近 10 秒折线只作为观察，不是带校准时间同步的实验记录。
 

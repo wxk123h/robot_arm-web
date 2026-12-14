@@ -30,8 +30,10 @@
 - `ctrl_mode=0x00` 表示待机。六轴和夹爪的使能状态分别取对应的驱动器反馈位。总线上观察到示教主臂目标流时，网页的独立运动路径会拒绝控制。
 - 保存的旧 `pyAgxArm` PiPER X 配置仅用于显式只读兼容，其历史 SDK 将力度字段标为 N。配置参考 `config/hardware/piper_x.pyagxarm.example.json`。NERO 继续使用其专用驱动。
 
-从本机保存的接收记录重放可验证 X 的关节映射、法兰计算和 SDK 解码，全程使用内存中的帧。
+离线重放使用 pyAgxArm 解码保存的接收帧，可对照 X 的关节映射和法兰计算。V3 反馈的被动观察按上面的 `read_state.sh` 命令执行。
 
-    .venv/bin/python scripts/replay_piper_x.py /实际路径/x-passive-can.json --protocol V3
+    cd "/实际路径/robot_arm-web"
+    export PATH="$PWD/.venv/bin:$PATH"
+    python scripts/replay_piper_x.py "/实际路径/x-passive-can.json"
 
 版本门槛和接口来自松灵官方 SDK 的说明。轮子、许可证和哈希随包保存。现场闭环运动、夹爪夹持力和双臂跟随需要相应实物验收。[松灵 piper_sdk](https://github.com/agilexrobotics/piper_sdk) · [PyPI 的 0.7.0a1 发行记录](https://pypi.org/project/piper-sdk/0.7.0a1/)

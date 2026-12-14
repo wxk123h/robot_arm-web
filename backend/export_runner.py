@@ -35,7 +35,8 @@ def render_python(project):
     block=('PROJECT = json.loads('+repr(text)+')\n') if '"""' in text else ('PROJECT = json.loads(r"""\n'+text+'\n""")\n')
     return (
         '#!/usr/bin/env python3\n'
-        '# 从项目目录使用 .venv/bin/python 运行，默认仿真；加 --real 驱动真机。\n'
+        '# 进入项目根目录，将 .venv/bin 加到 PATH 前，再用 python 运行本文件。\n'
+        '# 默认仿真。传入 --real 才请求真机执行。\n'
         '# 底层接口映射 '+mapping+'。\n'
         'import json\nimport sys\nfrom pathlib import Path\n'
         'sys.path.insert(0, str(Path.cwd()))\n'

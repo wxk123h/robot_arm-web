@@ -60,13 +60,23 @@ cd robot_arm-web
 
 ## Python 导出
 
-在右侧 **Python** 标签查看代码。PiPER、PiPER X 和 NERO 的「下载 .py」生成直调 SDK 脚本，程序动作集中在顶部的 `run(arm)`。可先用当前项目的 Python 查看预演：
+在右侧 **Python** 标签查看代码。PiPER、PiPER X 和 NERO 的「下载 .py」生成直调 SDK 脚本，程序动作集中在顶部的 `run(arm)`。先进入仓库根目录，用项目的 Python 预演。将示例路径替换为本机的实际路径。
 
 ```bash
-.venv/bin/python /path/to/piper_sdk.py --preview
+cd "/实际路径/robot_arm-web"
+export PATH="$PWD/.venv/bin:$PATH"
+python "/实际路径/piper_sdk.py" --preview
 ```
 
-直调 SDK 脚本背后的依赖由当前项目提供。省略 `--preview` 时，脚本会在交互终端询问是否执行真机动作，输入 `RUN` 后才继续。真机脚本与网页真机服务共用 CAN 接口，先停止网页真机服务。MIDI 的下载入口使用项目内运行器，默认仿真，支持的参数以该文件的 `--help` 为准。
+直调 SDK 脚本背后的依赖由当前项目提供。省略 `--preview` 时，脚本会在交互终端询问是否执行真机动作，输入 `RUN` 后才继续。真机脚本与网页真机服务共用 CAN 接口，先停止网页真机服务。MIDI 下载的 `piper_program.py` 使用项目内运行器，默认仿真。
+
+```bash
+cd "/实际路径/robot_arm-web"
+export PATH="$PWD/.venv/bin:$PATH"
+python "/实际路径/piper_program.py"
+```
+
+支持的参数以下载文件的 `--help` 为准。
 
 ## AI 编程
 
