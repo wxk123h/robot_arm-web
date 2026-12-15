@@ -1,6 +1,6 @@
 # CAN 接口与网页配置
 
-本页以标准 PiPER 为例，所有命令从项目根目录执行。PiPER X、NERO 和 MIDI 使用各自的机型参数、连接和验收文件。
+所有命令从项目根目录执行。本页以标准 PiPER 为例。根目录 `README.md` 的「接入真机」列出了 PiPER、PiPER X、NERO 和 MIDI 各自的绑定命令、保存成功输出及检查结果。
 
 ## 识别和绑定 USB-CAN
 
@@ -10,21 +10,20 @@
 ./can_list.sh
 ```
 
-用设备序列号或 USB 位置确认实际接口。下面假设本次枚举为 `can0`，将它绑定为 `can_piper`：
+按列表中的 USB 位置、设备序列号和设备端口确认适配器。输入「接口名」字段的实际值，将该设备绑定为 `can_piper`。排查设备身份时可用 `./can_list.sh --json` 读取完整字段。
 
 ```bash
-./can_bind.sh --robot piper --device can0 --name can_piper
-./can_up.sh --robot piper
+read -r -p '输入已确认的 CAN 接口名：' piper_can_interface &&
+  ./can_bind.sh --robot piper --device "$piper_can_interface" --name can_piper
 ```
 
-`can_bind.sh` 将设备身份保存到 `config/connections.json`，并生成本机规则。`can_up.sh` 默认只预览系统命令。核对设备后应用并检查：
+`can_bind.sh` 将设备身份保存到 `config/connections.json`，并生成本机规则。绑定成功后启用接口，再检查名称、状态和设备身份。当前项目统一按脚本预设配置 `1000000 bit/s`。
 
 ```bash
-./can_up.sh --robot piper --apply
-./can_check.sh --robot piper
+./can_up.sh --robot piper --apply && ./can_check.sh --robot piper
 ```
 
-绑定工具使用 Linux 的 iproute2。需要跨重插或重启保留接口名时，在对应的绑定命令中加 `--install-udev`，该步骤需要有权限安装 udev 规则。多台机械臂应使用独立的 USB-CAN 身份和不同的接口名称。
+绑定工具使用 Linux 的 iproute2。需要跨重插或重启保留接口名时，在对应的绑定命令中加 `--install-udev`，该步骤需要有权限安装 udev 规则。规则匹配绑定时的 USB 位置和设备身份，只负责接口命名。重插后若接口处于 `DOWN` 或尚未配置，使用上面的启用命令，再检查。多台机械臂应使用独立的 USB-CAN 身份和不同的接口名称。
 
 ## 先观察反馈
 

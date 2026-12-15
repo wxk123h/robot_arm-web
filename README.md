@@ -64,12 +64,146 @@ cd robot_arm-web
 
 ## 接入真机
 
-先根据 [CAN 接口配置](docs/CAN接口与配置.md) 识别并绑定本机的 USB-CAN。完成绑定后，以标准 PiPER 为例：
+### 1. 识别 USB-CAN
+
+首次接入时，从项目根目录运行 `./can_list.sh`。
+
+```bash
+./can_list.sh
+```
+
+例如，一只刚插入的 USB-CAN 可能显示如下。
+
+```text
+检测到 1 个 CAN 接口。
+
+接口名：can0
+  状态：未启用（DOWN）
+  比特率：未报告（通常尚未配置）
+  驱动：gs_usb
+  USB 位置：5-1:1.0
+  适配器序列号：CAN-EXAMPLE-01
+  设备端口：0
+  设备 ID：0x0
+
+绑定时输入已确认设备的「接口名」。完整设备信息可用 ./can_list.sh --json 查看。
+```
+
+- **接口名**由 Linux 分配。记下已确认接到目标机械臂的适配器「接口名」，用于下一步绑定。
+- **未启用（DOWN）**表示 Linux 已识别接口，接口还没启用。**比特率未报告**在首次接入时很常见，后面的配置脚本会设置项目预设值。
+- 出现多个接口时，按 **USB 位置、适配器序列号和设备端口** 核对接线。每个机型绑定自己的物理适配器或可独立识别的 CAN 通道。
+
+### 2. 按机型保存绑定
+
+选择与你的设备对应的一组。四个示例都是单独接入该机型，识别到的接口名均为 `can0`。如果你的列表显示其他名称，输入实际接口名。输出中的 `/path/to/robot_arm-web` 会显示为你电脑上的仓库路径。
+
+#### PiPER
+
+```bash
+read -r -p '输入已确认的 CAN 接口名：' piper_can_interface &&
+  ./can_bind.sh --robot piper --device "$piper_can_interface" --name can_piper
+```
+
+```text
+输入已确认的 CAN 接口名：can0
+已保存 piper → can_piper，配置文件 /path/to/robot_arm-web/config/connections.json
+物理接口未修改。生成规则 /path/to/robot_arm-web/config/can/80-robot-can-piper.rules
+```
+
+#### PiPER X
+
+```bash
+read -r -p '输入已确认的 CAN 接口名：' piper_can_interface &&
+  ./can_bind.sh --robot piper_x --device "$piper_can_interface" --name can_piper_x
+```
+
+```text
+输入已确认的 CAN 接口名：can0
+已保存 piper_x → can_piper_x，配置文件 /path/to/robot_arm-web/config/connections.json
+物理接口未修改。生成规则 /path/to/robot_arm-web/config/can/80-robot-can-piper_x.rules
+```
+
+#### NERO
+
+```bash
+read -r -p '输入已确认的 CAN 接口名：' piper_can_interface &&
+  ./can_bind.sh --robot nero --device "$piper_can_interface" --name can_nero
+```
+
+```text
+输入已确认的 CAN 接口名：can0
+已保存 nero → can_nero，配置文件 /path/to/robot_arm-web/config/connections.json
+物理接口未修改。生成规则 /path/to/robot_arm-web/config/can/80-robot-can-nero.rules
+```
+
+#### MIDI
+
+```bash
+read -r -p '输入已确认的 CAN 接口名：' piper_can_interface &&
+  ./can_bind.sh --robot midi --device "$piper_can_interface" --name can_midi
+```
+
+```text
+输入已确认的 CAN 接口名：can0
+已保存 midi → can_midi，配置文件 /path/to/robot_arm-web/config/connections.json
+物理接口未修改。生成规则 /path/to/robot_arm-web/config/can/80-robot-can-midi.rules
+```
+
+看到「已保存」说明设备身份已写入 `config/connections.json`。此时系统里的接口仍保持原来的名称和状态，生成的 udev 文件也仍在项目目录里。
+
+### 3. 启用和检查 CAN 接口
+
+绑定成功后，执行对应机型的启用命令。脚本会设置接口名和项目预设比特率，并启用接口。启用成功后再运行检查。
+
+**PiPER**
+
+```bash
+./can_up.sh --robot piper --apply && ./can_check.sh --robot piper
+```
+
+**PiPER X**
+
+```bash
+./can_up.sh --robot piper_x --apply && ./can_check.sh --robot piper_x
+```
+
+**NERO**
+
+```bash
+./can_up.sh --robot nero --apply && ./can_check.sh --robot nero
+```
+
+**MIDI**
+
+```bash
+./can_up.sh --robot midi --apply && ./can_check.sh --robot midi
+```
+
+接口已启用时，可只运行检查命令。以 PiPER 为例：
 
 ```bash
 ./can_check.sh --robot piper
-./start.sh --robot piper --hardware
 ```
+
+启用时，终端会显示「已执行接口配置」或「接口名称、UP 状态和比特率已符合绑定配置」。检查通过时会显示所选机型对应的一行。
+
+```text
+piper → can_piper，UP / 1000000 bit/s，物理身份匹配。
+piper_x → can_piper_x，UP / 1000000 bit/s，物理身份匹配。
+nero → can_nero，UP / 1000000 bit/s，物理身份匹配。
+midi → can_midi，UP / 1000000 bit/s，物理身份匹配。
+```
+
+### 4. 启动网页只读观察
+
+如果已有网页服务在运行，先在原终端按 `Ctrl+C` 停止。选择已绑定并检查通过的机型启动。
+
+| 机型    | 只读观察启动命令                          |
+| ------- | ----------------------------------------- |
+| PiPER   | `./start.sh --robot piper --hardware`   |
+| PiPER X | `./start.sh --robot piper_x --hardware` |
+| NERO    | `./start.sh --robot nero --hardware`    |
+| MIDI    | `./start.sh --robot midi --hardware`    |
 
 打开网页并切换到 **观察**，检查关节方向、反馈和实际机型。需要运行真机程序时，先按 [硬件验收清单](docs/硬件验收清单.md) 填写本机工位文件，再停止当前服务，执行：
 

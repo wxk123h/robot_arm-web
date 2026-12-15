@@ -19,6 +19,7 @@ ROBOTS=('piper','piper_x','nero','midi')
 MATCH_FIELDS=('device_path','dev_id','dev_port','phys_port_name','serial','vendor_id','product_id','usb_interface')
 NAME=re.compile(r'[A-Za-z][A-Za-z0-9_-]{0,14}\Z')
 RULE_VALUE=re.compile(r'[A-Za-z0-9_.:/@+\-]+\Z')
+USB_POSITION = re.compile(r'/([0-9]+-[0-9]+(?:\.[0-9]+)*:[0-9]+\.[0-9]+)(?:/|$)')
 
 class CanError(Exception):pass
 
@@ -122,6 +123,39 @@ def inventory(sysfs_root=Path('/sys'),runner=run_command):
                         'bitrate':info.get('bittiming',{}).get('bitrate'),
                         'bus_state':info.get('state'),'driver':driver,'match':match})
     return devices
+
+def print_inventory(devices):
+    if not devices:
+        print('没有检测到 CAN 接口。连接 USB-CAN 后重新运行 ./can_list.sh。')
+        return
+    print(f'检测到 {len(devices)} 个 CAN 接口。')
+    for device in devices:
+        identity = device['match']
+        path = identity.get('device_path', '')
+        usb = USB_POSITION.search(path)
+        bitrate = device['bitrate']
+        rate = f'{bitrate} bit/s' if bitrate is not None else '未报告（通常尚未配置）'
+        status = '已启用（UP）' if device['up'] else '未启用（DOWN）'
+        lines = [
+            f'接口名：{device["interface"]}',
+            f'  状态：{status}',
+            f'  比特率：{rate}',
+            f'  驱动：{device["driver"] or "未知"}',
+        ]
+        if device['up'] and device['bus_state']:
+            lines.append(f'  总线状态：{device["bus_state"]}')
+        if usb:
+            lines.append(f'  USB 位置：{usb[1]}')
+        else:
+            lines.append(f'  设备位置：{path or "未识别到物理设备"}')
+        lines.append(f'  适配器序列号：{identity.get("serial", "未报告")}')
+        for key, label in (('dev_port', '设备端口'), ('dev_id', '设备 ID'), ('phys_port_name', '物理端口名')):
+            if key in identity:
+                lines.append(f'  {label}：{identity[key]}')
+        print()
+        for line in lines:
+            print(''.join(char if char.isprintable() else '?' for char in line))
+    print('\n绑定时输入已确认设备的「接口名」。完整设备信息可用 ./can_list.sh --json 查看。')
 
 def matches(device,match):
     return bool(match.get('device_path')) and all(device.get('match',{}).get(key)==value for key,value in match.items() if value)
@@ -251,11 +285,7 @@ def main(argv=None):
         if args.command=='list':
             devices=inventory()
             if args.json:print(json.dumps(devices,ensure_ascii=False,indent=2))
-            elif not devices:print('没有检测到 CAN 接口。')
-            else:
-                for device in devices:
-                    print(f'{device["interface"]}  {"UP" if device["up"] else "DOWN"}  bitrate={device["bitrate"]}  driver={device["driver"] or "unknown"}')
-                    print('  '+json.dumps(device['match'],ensure_ascii=False))
+            else:print_inventory(devices)
         elif args.command=='bind':
             result=bind_device(args.config,args.robot,args.device,args.name or 'can_'+args.robot,inventory(),args.install_udev)
             if args.json:print(json.dumps(result,ensure_ascii=False,indent=2))

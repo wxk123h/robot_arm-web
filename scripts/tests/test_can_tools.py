@@ -1,10 +1,13 @@
 """Host-independent CAN mapping tests. No host network or /etc access."""
 import copy
+from contextlib import redirect_stdout
 import importlib.util
+import io
 import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 MODULE=Path(__file__).resolve().parents[1]/'can_tools.py'
 spec=importlib.util.spec_from_file_location('can_tools',MODULE)
@@ -43,6 +46,26 @@ class CanToolsTest(unittest.TestCase):
         self.assertFalse(devices[0]['up']);self.assertTrue(devices[1]['up'])
         self.assertEqual(devices[0]['match']['serial'],'CAN-001')
         self.assertEqual(self.commands,[['ip','-j','-d','link','show']])
+    def test_list_shows_readable_fields_and_preserves_json_output(self):
+        self.add('can2', port='5-1', serial='TEST-002')
+        self.add('can7', port='5-2', channel=1, serial='', up=True, bitrate=1000000)
+        devices = self.devices()
+        devices[1]['bus_state'] = 'BUS-OFF'
+
+        def run_list(*options):
+            output = io.StringIO()
+            with patch.object(can, 'inventory', return_value=devices), redirect_stdout(output):
+                self.assertEqual(can.main(['list', *options]), 0)
+            return output.getvalue()
+
+        summary = run_list()
+        self.assertIn('接口名：can2\n  状态：未启用（DOWN）\n  比特率：未报告', summary)
+        self.assertIn('USB 位置：5-1:1.0\n  适配器序列号：TEST-002', summary)
+        self.assertIn('接口名：can7\n  状态：已启用（UP）\n  比特率：1000000 bit/s', summary)
+        self.assertIn('总线状态：BUS-OFF', summary)
+        self.assertIn('适配器序列号：未报告\n  设备端口：1', summary)
+        self.assertNotIn('device_path', summary)
+        self.assertEqual(json.loads(run_list('--json')), devices)
     def test_serial_does_not_fall_back_to_usb_hub_identity(self):
         node=self.add();device=(node/'device').resolve();(device.parent/'serial').unlink()
         (device.parent.parent/'serial').write_text('USB-HUB-SERIAL')
