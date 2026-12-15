@@ -15,21 +15,22 @@ html[data-theme=dark] button:hover{border-color:#41444a}
 /* 顶栏：石墨工业条 */
 .topbar{background:var(--graphite);border-bottom:1px solid var(--graphite-line);color:#e9eaec}
 .topbar .brand{color:#fff;gap:10px}
-.topbar .brand img{display:block;width:96px;height:auto;flex:none}
+.topbar .brand img{display:block;width:136px;height:auto;flex:none}
 .brand-name{font-size:16px;font-weight:600;letter-spacing:.2px}
 .brand-name b{font-weight:400;color:var(--steel);font-size:14px;margin-left:2px}
 @media(max-width:600px){
- .topbar .brand img{width:70px}
+ .topbar .brand img{width:clamp(74px,calc(100vw - 284px),108px)}
  .topbar .brand-name{display:none}
  .topbar{padding-inline:8px}
  .topbar .robot-picker select{width:114px;min-width:0;padding-left:8px;padding-right:24px}
  .topbar .robot-select-wrap::after{right:9px}
  .topbar #examples,.topbar .icon-button{width:28px;padding:4px}
- .topbar .estop{min-width:76px;margin-left:2px;padding-inline:7px;gap:4px}
+ .topbar .estop{min-width:61px;margin-left:2px;padding-inline:7px;gap:4px}
+ .topbar .estop kbd{display:none}
 }
 @media(max-width:360px){
  .topbar{padding-inline:6px;gap:1px}
- .topbar .brand img{width:55px}
+ .topbar .brand img{width:clamp(70px,calc(100vw - 250px),94px)}
  .topbar .robot-picker select{width:100px}
  .topbar #examples,.topbar .icon-button{width:24px}
  .topbar .estop svg{display:none}
@@ -155,7 +156,10 @@ html{--piper-alu:#a7adb5;--piper-gun:#383b41;--graphite:#1f2125;--graphite-2:var
 .joint-limit-warning{font-size:12px;line-height:1.5;border-left:3px solid #ce820e;padding:4px 8px;background:rgba(214,150,40,.10)}
 #project-unit-context{font-size:11px;color:var(--muted,#64748b)}
 .joint-trajectories-panel{border-bottom:1px solid var(--line);margin-bottom:14px;padding-bottom:6px}
-.joint-trajectory-actions select{flex:1;min-width:0}
+.joint-trajectory-actions{flex-wrap:wrap}
+.joint-trajectory-actions select{flex:1;min-width:min(100%,14.7em);font-variant-numeric:tabular-nums}
+.joint-trajectory-actions option{color:var(--text)}
+.joint-trajectory-actions .measured-track{color:var(--brand)}
 .joint-trajectory-actions button{flex:none;white-space:nowrap}
 #joint-trajectory-record[aria-checked=true]{border-color:var(--danger,#df3e4a);color:var(--danger,#df3e4a)}
 .piper-selection-box{position:absolute;z-index:3;pointer-events:none;border:1px solid var(--brand);background:color-mix(in srgb,var(--brand) 13%,transparent)}

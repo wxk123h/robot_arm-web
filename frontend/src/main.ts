@@ -417,8 +417,9 @@ function connect(){
  case 'target_error':if(!m.target_id||m.target_id===teachingTarget?.id){
    targetStream.reject(m.seq);autoRehearse=false;beginRequested=false;if(m.seq===undefined||m.seq>=targetStream.seq){$('#target-plan-info').textContent=m.msg;addLog({t:Date.now()/1000,msg:m.msg,level:'warning'});}}break;
  case 'run':
-  if(m.operation==='vision-grasp'){
-   if(m.status==='running'&&state?.run.operation!=='vision-grasp'){clearRunPreview();clearTeachingLocal();}
+  if(m.operation==='vision-grasp'||m.operation==='joint-trajectory'){
+   if(m.status==='running'&&(state?.run.operation!==m.operation||
+      !['running','paused'].includes(state?.run.status))){clearRunPreview();clearTeachingLocal();}
    if(['completed','error','stopped'].includes(m.status)){clearTeachingLocal();autoDirectTarget=true;}
   }
   if(state)state.run=m;updateRun(m);updateTeachingUI();break;
@@ -506,12 +507,13 @@ function updateRun(run:any){const names:any={idle:'准备就绪',running:'正在
  const visionRun=run.operation==='vision-grasp';
  const duration=visionRun?0:preview?.duration||run.total_duration||0,elapsed=Number(run.elapsed||0),finished=run.status==='completed';
  if(visionRun)paintText('#timeline-tip',run.vision_phase||'视觉抓放');
+ else if(run.operation==='joint-trajectory')paintText('#timeline-tip',state?.mode==='sim'?'仿真关节轨迹回放':'真机关节轨迹回放');
  const timeLabel=$('#time-label');
  timeLabel.title=duration?`预计 ${duration.toFixed(1)} s`:'';
  paintText('#time-label',finished?`实际 ${elapsed.toFixed(1)} s`:`${elapsed.toFixed(1)} / ${duration.toFixed(1)} s`);
  if(!playback){const progress=finished?1:(duration?Math.min(1,elapsed/duration):0);$<HTMLInputElement>('#scrub').value=String(progress*1000);$('#playhead').style.left=(progress*100)+'%';}
  if(run.block&&['running','paused','error'].includes(run.status))editor.highlight(run.block);const runPaintKey=[run.status,run.block,run.completed?.length].join('|');if(lastRunPaintKey!==runPaintKey){lastRunPaintKey=runPaintKey;const completed=new Set(run.completed||[]);for(const b of editor.workspace.getAllBlocks(false))b.getSvgRoot()?.classList.toggle('block-complete',completed.has(b.id));}
- if(lastStatus!==run.status){if(run.status=='completed'){toast(visionRun?'视觉抓放通过。':state?.mode==='real'?'真机程序执行完成，请核对现场状态。':state?.vision?(run.block==='target'?'MuJoCo 示教动作完成。':'MuJoCo 积木执行完成。'):'仿真轨迹已完成，可拖动底部时间轴回看。');editor.highlight(null);}lastStatus=run.status;}
+ if(lastStatus!==run.status){if(run.status=='completed'){toast(run.operation==='joint-trajectory'?'关节轨迹回放完成。':visionRun?'视觉抓放通过。':state?.mode==='real'?'真机程序执行完成，请核对现场状态。':state?.vision?(run.block==='target'?'MuJoCo 示教动作完成。':'MuJoCo 积木执行完成。'):'仿真轨迹已完成，可拖动底部时间轴回看。');editor.highlight(null);}lastStatus=run.status;}
  for(const el of document.querySelectorAll<HTMLElement>('.timeline-segment'))el.classList.toggle('done',run.completed?.includes(el.dataset.block));
 }
 function drawTimeline(){if(!preview)return;$('#timeline-segments').replaceChildren();for(const step of preview.steps){if(!step.duration)continue;const el=document.createElement('div');el.className='timeline-segment';el.dataset.block=step.block;el.style.width=(step.duration/preview.duration*100)+'%';el.title=`${step.op} · ${step.duration.toFixed(1)} s`;el.onclick=()=>editor.highlight(step.block);$('#timeline-segments').append(el);}$('#timeline-tip').textContent='已校验轨迹 · '+preview.steps.length+' 步';}
@@ -641,7 +643,7 @@ function renderPoseLibrary(panel:HTMLElement){
  updatePoseReferenceUI();void poseLibrary.ensureAll();
 }
 function nameJointTrajectory(file:JointTrajectoryFile){
- openDialog('命名关节轨迹',`<label class="form-field">轨迹名称<input id="joint-trajectory-name" maxlength="80" value="${esc(file.name)}"></label><div class="dialog-actions"><button id="joint-trajectory-name-cancel">保留默认名称</button><button id="joint-trajectory-name-save" class="primary">保存名称</button></div>`);
+ openDialog('命名关节轨迹',`<label class="form-field">轨迹名称<input id="joint-trajectory-name" maxlength="80" value="${esc(file.name.replace(/（(?:仿真|真机|实机)）$/,''))}"></label><div class="dialog-actions"><button id="joint-trajectory-name-cancel">保留默认名称</button><button id="joint-trajectory-name-save" class="primary">保存名称</button></div>`);
  const input=$<HTMLInputElement>('#joint-trajectory-name'), save=$<HTMLButtonElement>('#joint-trajectory-name-save');
  $('#joint-trajectory-name-cancel').onclick=closeDialog;
  input.focus();input.select();
@@ -669,6 +671,12 @@ function confirmJointDelete(file:JointTrajectoryFile){
  };
 }
 function confirmJointReplay(file:JointTrajectoryFile){
+ if(state?.mode==='sim'&&controlled()){
+  exitPoseReference();
+  send({type:'joint_trajectory_play',id:file.id,mode:'sim'});
+  return;
+ }
+ if(state?.mode!=='real'||file.source!=='joint_feedback')return;
  openDialog('回放真机关节轨迹',`<p><strong>${esc(file.name)}</strong> · ${file.sample_count} 点。机械臂会先向记录的第一帧移动，收到到位反馈后按录制间隔发送后续各点。</p><label class="check-row"><input type="checkbox" id="joint-trajectory-area">已检查从当前位置到第一帧及整段轨迹的空间，实体急停可触及</label>${state?.motion_unlocked?'':codeField()}<div class="dialog-actions"><button id="joint-trajectory-cancel">返回</button><button id="joint-trajectory-confirm" class="primary orange" disabled>执行真机回放</button></div>`);
  const check=$<HTMLInputElement>('#joint-trajectory-area'), go=$<HTMLButtonElement>('#joint-trajectory-confirm');
  $('#joint-trajectory-cancel').onclick=closeDialog;

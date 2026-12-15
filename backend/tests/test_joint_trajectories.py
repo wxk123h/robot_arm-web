@@ -98,7 +98,7 @@ async def test_capture_holds_measured_timestamps_and_names_file(tmp_path, robot)
         after = path.read_text(encoding='utf-8').splitlines()
         assert after[1:] == before[1:]
         listed = (await client.get('/api/joint-trajectories', headers=auth)).json()
-        assert listed[0]['name'] == '离线示教'
+        assert listed[0]['name'] == '离线示教（真机）'
     assert fake.writes == [] and not fake.enabled
 
 
@@ -106,23 +106,29 @@ async def test_capture_holds_measured_timestamps_and_names_file(tmp_path, robot)
 async def test_sim_capture_records_selected_source_and_blocks_real_replay(tmp_path,mujoco):
     rt,fake = setup_runtime(tmp_path,'piper')
     recorder = rt.joint_trajectories
+    measured_file,_ = saved_fixture(rt,fake)
     if mujoco:
         rt._vision_previous = object()
     await rt.command('owner',{'type':'target_begin','source':'sim'})
     target = rt.interaction.target
-    recorder.start('owner')
-    if mujoco:
-        rt.sim.q[0] = 3.
-    else:
-        command = {'type':'target_joints','target_id':target['id'],'seq':1,'q':[3.,0.,0.,0.,0.,0.]}
-        await rt.command('owner',command)
-        await rt.interaction.worker
+    recorder.start('owner','sim')
+    await asyncio.sleep(.025)
+    assert recorder.state()['sample_count'] == 1
+    command = {'type':'target_joints','target_id':target['id'],'seq':1,'q':[3.,0.,0.,0.,0.,0.]}
+    await rt.command('owner',command)
+    await rt.interaction.worker
     for _ in range(25):
         if recorder.capture['points'][-1][1][0] == 3.:
             break
         await asyncio.sleep(.01)
     header = await recorder.stop()
-    assert header['source'] == ('mujoco_joint_feedback' if mujoco else 'simulated_joints')
+    assert header['source'] == 'simulated_joints'
+    assert header['sample_count'] == 2
+    assert header['name'].endswith('（仿真）')
+    recorder.rename(rt.robot_id,header['id'],'桌面拖动（实机）')
+    listed = {item['id']:item['name'] for item in recorder.list(rt.robot_id)}
+    assert listed[header['id']] == '桌面拖动（仿真）'
+    assert listed[measured_file['id']].endswith('（真机）')
     with recorder._path(rt.robot_id,header['id']).open(encoding='utf-8') as stream:
         rows = [json.loads(line) for line in stream][1:]
     assert rows[0]['q'][0] == 0. and rows[-1]['q'][0] == 3.
@@ -140,6 +146,82 @@ def saved_fixture(rt, fake):
         q[0] = i + 4
         points.append((i * .02, q))
     return rt.joint_trajectories._save({'robot':rt.robot_id,'created':'fixture','points':points}), points
+
+
+@pytest.mark.parametrize('source,suffix', [('simulated_joints','仿真'),('joint_feedback','真机')])
+def test_default_and_legacy_names_use_local_month_day_and_minute(tmp_path,source,suffix):
+    rt,fake = setup_runtime(tmp_path,'piper')
+    recorder = rt.joint_trajectories
+    created = '2026-12-15T09:49:09+08:00'
+    expected = f'关节轨迹12150949（{suffix}）'
+    record = {'robot':rt.robot_id,'created':created,'source':source,'points':[
+        (0.,[0.]*6),(.2,[1.,0.,0.,0.,0.,0.]),
+    ]}
+    header = recorder._save(record)
+    assert header['name'] == expected
+    path = recorder._path(rt.robot_id,header['id'])
+    rows = [json.loads(line) for line in path.read_text().splitlines()[1:]]
+    header['name'] = '关节轨迹 '+created+'（实机）'
+    recorder._write(path,header,rows)
+    original = path.read_bytes()
+    assert recorder.list(rt.robot_id)[0]['name'] == expected
+    assert path.read_bytes() == original
+    recorder.rename(rt.robot_id,header['id'],'自定义轨迹')
+    assert recorder.list(rt.robot_id)[0]['name'] == f'自定义轨迹（{suffix}）'
+
+
+@pytest.mark.parametrize('source', ['joint_feedback','simulated_joints','mujoco_joint_feedback'])
+async def test_simulated_replay_accepts_both_recording_types(tmp_path,source):
+    rt,fake = setup_runtime(tmp_path,'piper')
+    rt.time_scale = 25
+    recorder = rt.joint_trajectories
+    record = {'robot':rt.robot_id,'created':'fixture','source':source,'points':[
+        (0.,[3.,0.,0.,0.,0.,0.]),(.03,[6.,0.,0.,0.,0.,0.]),(.05,[9.,0.,0.,0.,0.,0.]),
+    ]}
+    file = recorder._save(record)
+    await rt.command('owner',{'type':'joint_trajectory_play','id':file['id'],'mode':'sim'})
+    await asyncio.wait_for(rt.task,timeout=1)
+    assert rt.run['status']=='completed'
+    assert rt.run['total_duration']>.05
+    assert rt.sim.read_state().q[0] == pytest.approx(9.,abs=rt.settings.tolerance)
+    assert not fake.writes and not fake.enabled
+    rt.mode = 'real'
+    with pytest.raises(ProgramError,match='对应的回放模式'):
+        await rt.command('owner',{'type':'joint_trajectory_play','id':file['id'],'mode':'sim'})
+    assert not fake.writes
+
+
+@pytest.mark.parametrize('mode,interrupt', [('sim',False),('sim',True),('real',False)])
+async def test_replay_preparation_only_observes_relevant_authorization(tmp_path,monkeypatch,mode,interrupt):
+    rt,fake = setup_runtime(tmp_path,'piper')
+    rt.mode = mode
+    rt.time_scale = 25
+    file,points = saved_fixture(rt,fake)
+    real_to_thread = asyncio.to_thread
+
+    async def change_state_while_loading(fn,*args,**kwargs):
+        result = await real_to_thread(fn,*args,**kwargs)
+        if fn == rt.joint_trajectories.load:
+            if interrupt:
+                await rt.command('owner',{'type':'stop'})
+            else:
+                # The watchdog can clear real-motion authorization while an
+                # offline simulation is still reading its point file.
+                rt.motion_lock.clear()
+        return result
+
+    monkeypatch.setattr(asyncio,'to_thread',change_state_while_loading)
+    request = {'type':'joint_trajectory_play','id':file['id'],'mode':mode,'confirmed':True}
+    if mode=='real' or interrupt:
+        with pytest.raises(ProgramError,match='工位或授权状态已变化'):
+            await rt.command('owner',request)
+        assert rt.task is None and rt.sim.commands == 0
+    else:
+        await rt.command('owner',request)
+        await asyncio.wait_for(rt.task,timeout=1)
+        assert rt.run['status']=='completed'
+        assert rt.sim.read_state().q == pytest.approx(points[-1][1],abs=rt.settings.tolerance)
+    assert not fake.writes and not fake.enabled
 
 
 @pytest.mark.parametrize('robot', ('piper','piper_x','nero'))

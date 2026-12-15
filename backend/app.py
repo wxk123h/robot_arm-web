@@ -234,8 +234,11 @@ def create_app(runtime=None):
     @app.post('/api/joint-trajectories/start')
     async def joint_trajectory_start(request: Request):
         owner = authorize(request)
+        data = await body(request) if await request.body() else {}
+        if not isinstance(data,dict) or ('mode' in data and data['mode'] not in ('sim','real')):
+            raise ProgramError('JOINT_MODE','轨迹录制模式无效。')
         async with rt.command_lock:
-            rt.joint_trajectories.start(owner)
+            rt.joint_trajectories.start(owner,data.get('mode'))
         return rt.joint_trajectories.state()
 
     @app.post('/api/joint-trajectories/stop')
@@ -359,7 +362,12 @@ def create_app(runtime=None):
                 if not isinstance(msg,dict):await ws.close(code=1008);break
                 if msg.get('type') in ('heartbeat','estop','stop','motion_lock','motion_unlock','pause','resume','step','estop_clear','takeover','robot_select','target_begin','target_update','target_joints','target_elbow','target_clear','tcp_drag','tcp_drag_end','sdk_speed','gripper_move'):await handle(msg)
                 elif len(jobs)<4:
-                    gated=(msg.get('mode')=='real' and msg.get('type') in ('run','plan_execute','gripper_execute')) or msg.get('type') in ('disable','return_zero','joint_trajectory_play')
+                    kind = msg.get('type')
+                    gated = (
+                        kind in ('disable','return_zero')
+                        or (kind=='joint_trajectory_play' and msg.get('mode','real')=='real')
+                        or (msg.get('mode')=='real' and kind in ('run','plan_execute','gripper_execute'))
+                    )
                     revision=rt.motion_lock.revision if gated else None
                     task=asyncio.create_task(handle(msg,revision));jobs.add(task);task.add_done_callback(jobs.discard)
                 else:rt.enqueue(rt.clients[client],ProgramError('BUSY','操作处理中，请稍后。').payload())

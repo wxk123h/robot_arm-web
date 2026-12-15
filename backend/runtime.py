@@ -882,7 +882,8 @@ class Runtime:
                 else:await self.hard_stop()
             elif typ=='pause':
                 self.end_tcp_drag()
-                if self.busy and self.run.get('operation') in ('gripper','joint-trajectory','vision-grasp'):
+                if self.busy and (self.run.get('operation') in ('gripper','vision-grasp') or
+                                  (self.mode=='real' and self.run.get('operation')=='joint-trajectory')):
                     reason={'gripper':'已停止夹爪操作。','joint-trajectory':'已停止关节轨迹回放。',
                             'vision-grasp':'已停止视觉抓放。'}[self.run['operation']]
                     await self.hard_stop(reason)

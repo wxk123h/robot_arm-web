@@ -32,7 +32,7 @@ type Hooks = {
 
 const endpoint='/api/joint-trajectories';
 const sourceLabels: Record<JointTrajectorySource,string> = {
- joint_feedback:'真机',simulated_joints:'普通仿真',mujoco_joint_feedback:'MuJoCo'
+ joint_feedback:'真机',simulated_joints:'仿真',mujoco_joint_feedback:'仿真'
 };
 
 export class JointTrajectoriesPanel {
@@ -76,7 +76,12 @@ export class JointTrajectoriesPanel {
 
  private showFiles(){
   const select=this.element<HTMLSelectElement>('files');
-  select.replaceChildren(new Option('选择轨迹文件',''),...this.files.map(file=>new Option(file.name+' · '+sourceLabels[file.source],file.id)));
+  const options=this.files.map(file=>{
+   const option=new Option(file.name,file.id);
+   option.classList.toggle('measured-track',file.source==='joint_feedback');
+   return option;
+  });
+  select.replaceChildren(new Option('选择轨迹文件',''),...options);
   select.value=this.selected;
  }
 
@@ -100,22 +105,24 @@ export class JointTrajectoriesPanel {
   const record=this.element<HTMLButtonElement>('record');
   const sim=state?.mode==='sim';
   const driverReady=sim?!!state?.sim?.connected&&!state.sim.error:!!state?.real?.connected;
-  const available=driverReady&&!state?.estop&&state?.target_plan?.status!=='rehearsing'&&(sim||!occupied);
-  const source=sim?(state?.vision?'MuJoCo':'普通仿真'):'真机';
+  const available=driverReady&&!state?.estop&&state?.target_plan?.status!=='rehearsing'&&!occupied;
+  const source=sim?'仿真':'真机';
   record.setAttribute('aria-checked',String(active));
   record.textContent=active?'停止并保存':capture?.unsaved?'重试保存':'录制关节';
   record.disabled=!owner||this.pending||!capture||!!capture.saving||(!(active||capture.unsaved)&&!available);
   const file=this.files.find(item=>item.id===this.selected);
   const play=this.element<HTMLButtonElement>('play');
-  play.classList.toggle('hidden',sim);
-  play.disabled=!owner||file?.source!=='joint_feedback'||!available||active||
-   this.pending||!state?.motion_allowed||state.mode!=='real';
-  this.element<HTMLSelectElement>('files').disabled=!owner||!this.files.length;
+  play.textContent=sim?'仿真回放':'真机回放';
+  play.disabled=!owner||!file||!available||active||this.pending||!!capture?.saving||
+   (!sim&&(file.source!=='joint_feedback'||!state?.motion_allowed||state.mode!=='real'));
+  const select=this.element<HTMLSelectElement>('files');
+  select.disabled=!owner||!this.files.length;
+  select.classList.toggle('measured-track',file?.source==='joint_feedback');
   const status=this.element('status');
   const statusText=capture?.saving?'正在保存…':active
    ?`录制中 · ${capture.source?sourceLabels[capture.source]:source} · ${capture.sample_count} 点 · ${capture.sample_hz.toFixed(1)} Hz`
    :capture?.unsaved?'保存失败，录制内容仍保留。'
-   :sim?(state?.vision?'记录 MuJoCo 的物理关节反馈。':'记录示教目标与积木运行中的仿真角度。')
+   :sim?'拖动末端手柄或调整关节即可记录示教目标。'
    :state?.real?.connected?'目标 100 Hz，按真实关节反馈到达速率记录。':'连接真机后即可记录关节反馈。';
   if(status.textContent!==statusText)status.textContent=statusText;
   const detail=this.element('detail');
@@ -156,7 +163,8 @@ export class JointTrajectoriesPanel {
      await this.reload();
      this.hooks.nameFile(file);
     }else this.hooks.notify('有效关节采样少于两点，没有可保存的轨迹。');
-   }else await this.hooks.api(endpoint+'/start','POST');
+   }else await this.hooks.api(endpoint+'/start','POST',
+    {mode:this.hooks.state()?.mode==='sim'?'sim':'real'});
   }catch(error){this.hooks.notify(String(error),'error');}
   finally{this.pending=false;this.update();}
  }

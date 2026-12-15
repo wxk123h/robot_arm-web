@@ -14,6 +14,8 @@ import time
 import numpy as np
 
 from .config import ROOT
+from .interpreter import Context
+from .planner import DT
 from .safety import ProgramError
 
 
@@ -57,7 +59,7 @@ class JointTrajectories:
     def _source(self):
         rt = self.rt
         if rt.mode == 'sim':
-            return (MUJOCO if rt.vision else SIMULATED), rt.sim
+            return SIMULATED, rt.sim
         return MEASURED, rt.hardware
 
     def _capture_sample(self, source, driver, dof):
@@ -65,18 +67,28 @@ class JointTrajectories:
             state,stamp = self._sample(driver,dof)
             return list(state.q),stamp
         rt = self.rt
-        state = driver.read_state()
-        if not state.connected or state.error:
-            raise ProgramError('JOINT_FEEDBACK',state.error or '仿真关节反馈不可用。')
-        angles = state.q
         target = rt.interaction.target
-        if source == SIMULATED and not rt.busy and target and target['source'] == 'sim':
-            # During teaching, record the latest solution shown on the workbench.
-            # While a program runs, use its simulated joint feedback instead.
+        if not rt.busy and target and target['source'] == 'sim':
             angles = target['q']
+        else:
+            angles = driver.read_state().q
         if len(angles)!=dof or not all(math.isfinite(angle) for angle in angles):
             raise ProgramError('JOINT_FEEDBACK','仿真关节数据无效。')
         return list(angles),time.monotonic()
+
+    @staticmethod
+    def name_with_source(name,source):
+        base = re.sub(r'(?:\s*[（(](?:仿真|实机|真机|普通仿真|MuJoCo)[）)]\s*)+$','',name).strip()
+        if not base:
+            raise ProgramError('JOINT_NAME','请输入轨迹名称。')
+        return base+('（真机）' if source==MEASURED else '（仿真）')
+
+    def default_name(self,created,source):
+        try:
+            stamp = datetime.fromisoformat(created).strftime('%m%d%H%M')
+        except (TypeError,ValueError):
+            return self.name_with_source('关节轨迹 '+str(created),source)
+        return self.name_with_source('关节轨迹'+stamp,source)
 
     def _folder(self, robot):
         if robot not in SUPPORTED:
@@ -111,22 +123,26 @@ class JointTrajectories:
             return None
         first = points[0][0]
         duration = points[-1][0] - first
+        source = record.get('source',MEASURED)
         header = {'schema': 1, 'id': secrets.token_hex(12), 'robot_id': record['robot'],
                   'dof': SUPPORTED[record['robot']], 'angle_unit': 'deg', 'time_unit': 's',
-                  'source': record.get('source',MEASURED), 'name': '关节轨迹 ' + record['created'],
+                  'source': source, 'name': self.default_name(record['created'],source),
                   'created': record['created'], 'sample_count': len(points), 'duration': duration,
                   'sample_hz': (len(points) - 1) / duration}
         self._write(self._path(record['robot'], header['id']), header,
                     ({'t': stamp - first, 'q': q} for stamp, q in points))
         return header
 
-    def start(self, owner):
+    def start(self,owner,requested_mode=None):
         rt = self.rt
         rt.require_owner(owner)
         self._folder(rt.robot_id)
         source,driver = self._source()
+        mode = 'sim' if source==SIMULATED else 'real'
+        if requested_mode is not None and requested_mode!=mode:
+            raise ProgramError('JOINT_MODE','录制模式已改变，请刷新当前工位状态。')
         if (self.capture or self.saving or self.unsaved or rt.estop or rt.interaction.rehearsing
-                or (source == MEASURED and rt.busy)):
+                or rt.busy):
             raise ProgramError('JOINT_BUSY', '请先结束当前录制、预演或待保存轨迹。')
         if source == MEASURED and rt.robot_id == 'midi':
             raise ProgramError('JOINT_ROBOT','MIDI 的关节轨迹录制仅在普通仿真中开放。')
@@ -161,7 +177,14 @@ class JointTrajectories:
                 if loop.time() >= stop_at or len(record['points']) >= MAX_SAMPLES:
                     reason = '已达到录制上限。'
                     break
+                if simulated and rt.busy:
+                    reason = '开始运行程序，示教拖动轨迹录制已停止。'
+                    break
+                if simulated and (rt.interaction.target is None or rt.interaction.target['source']!='sim'):
+                    continue
                 q,stamp = self._capture_sample(source,driver,SUPPORTED[record['robot']])
+                if simulated and q==record['points'][-1][1]:
+                    continue
                 last = record['points'][-1][0]
                 if stamp < last:
                     reason = '反馈时间戳回退，录制已停止。'
@@ -216,7 +239,17 @@ class JointTrajectories:
                 if path.is_symlink():
                     continue
                 with path.open(encoding='utf-8') as stream:
-                    result.append(self._header(stream, robot, path.name.removesuffix('.joint.jsonl')))
+                    header = self._header(stream,robot,path.name.removesuffix('.joint.jsonl'))
+                    try:
+                        source = header['source']
+                        name = self.name_with_source(header.get('name','关节轨迹'),source)
+                        created = header.get('created')
+                        if created and name==self.name_with_source('关节轨迹 '+created,source):
+                            name = self.default_name(created,source)
+                        header['name'] = name
+                    except (TypeError,ProgramError):
+                        header['name'] = self.name_with_source('关节轨迹',header['source'])
+                    result.append(header)
             except (ValueError, OSError):
                 continue
         return sorted(result, key=lambda item: item.get('created', ''), reverse=True)
@@ -229,7 +262,7 @@ class JointTrajectories:
         try:
             with path.open(encoding='utf-8') as stream:
                 header = self._header(stream, robot, ident)
-                header['name'] = name.strip()
+                header['name'] = self.name_with_source(name,header['source'])
                 self._write(path, header, (json.loads(line) for line in stream))
         except (ValueError, OSError) as error:
             raise ProgramError('JOINT_FILE', f'无法命名轨迹：{error}') from error
@@ -283,23 +316,47 @@ class JointTrajectories:
         rt = self.rt
         if rt.estop or rt.busy or rt.interaction.rehearsing or self.capture or self.saving:
             raise ProgramError('JOINT_BUSY', '请先停止录制或运行，并确认急停状态。')
-        if rt.mode != 'real' or rt.robot_id == 'midi' or rt.hardware is None or not rt.hardware.allow_motion:
-            raise ProgramError('MOTION_LOCKED', '请先进入已开放运动的真机模式。')
-        if msg.get('confirmed') is not True:
-            raise ProgramError('CONFIRM_REQUIRED', '请确认回放轨迹与现场条件。')
-        driver = rt.hardware
-        token = (rt.robot_id, rt.generation, rt.config_revision, rt.motion_lock.revision)
-        header, points = await asyncio.to_thread(self.load, rt.robot_id, msg.get('id'), rt.safety,
-                                                 rt.settings.max_runtime)
-        if header['source'] != MEASURED:
+        mode = msg.get('mode','real')
+        if mode not in ('sim','real') or rt.mode != mode:
+            raise ProgramError('JOINT_MODE','请先在页面切换到对应的回放模式。')
+        if mode=='real':
+            if rt.robot_id=='midi' or rt.hardware is None or not rt.hardware.allow_motion:
+                raise ProgramError('MOTION_LOCKED','请先进入已开放运动的真机模式。')
+            if msg.get('confirmed') is not True:
+                raise ProgramError('CONFIRM_REQUIRED','请确认回放轨迹与现场条件。')
+        driver = rt.driver
+        token = (rt.robot_id,rt.generation,rt.config_revision)
+        authorization_revision = rt.motion_lock.revision
+        header,points = await asyncio.to_thread(self.load,rt.robot_id,msg.get('id'),rt.safety,
+                                                rt.settings.max_runtime)
+        if mode=='real' and header['source']!=MEASURED:
             raise ProgramError('JOINT_SOURCE','真机回放需要真实关节反馈录制的轨迹。')
-        rt.require_owner(owner)
-        if (token != (rt.robot_id, rt.generation, rt.config_revision, rt.motion_lock.revision)
-                or rt.mode != 'real' or rt.estop or rt.busy or driver is not rt.hardware or self.capture):
-            raise ProgramError('CANCELLED', '运行准备期间工位或授权状态已变化。')
-        rt._check_contact(owner)
-        driver._guard(False)
-        rt.motion_lock.consume(owner, rt.robot_id, msg.get('unlock_code'))
+
+        def check():
+            rt.require_owner(owner)
+            if (token!=(rt.robot_id,rt.generation,rt.config_revision)
+                    or (mode=='real' and authorization_revision!=rt.motion_lock.revision)
+                    or rt.mode!=mode or rt.estop or rt.busy or driver is not rt.driver
+                    or self.capture or self.saving or rt.interaction.rehearsing):
+                raise ProgramError('CANCELLED','运行准备期间工位或授权状态已变化。')
+
+        check()
+        if mode=='real':
+            rt._check_contact(owner)
+            driver._guard(False)
+            rt.motion_lock.consume(owner,rt.robot_id,msg.get('unlock_code'))
+        else:
+            state = driver.read_state()
+            if state.error or not state.connected:
+                raise ProgramError('JOINT_FEEDBACK',state.error or '仿真关节反馈不可用。')
+            # Hold idle teaching motion while the route to the first sample is built.
+            driver.hold()
+            start = driver.read_state()
+            if start.error:
+                raise ProgramError('JOINT_FEEDBACK',start.error)
+            approach,trajectory = await asyncio.to_thread(self._simulated_paths,rt.planner,start.q,points)
+            check()
+            rt.motion_lock.clear()
         rt.interaction.invalidate('开始关节轨迹回放，原目标已失效', clear=True)
         rt.receipts.clear()
         rt.grip_control.ticket = None
@@ -308,10 +365,55 @@ class JointTrajectories:
         rt.pause_requested = rt.stop_requested = rt.single_step = False
         rt.in_motion = rt.soft_stop = rt.soft_pause = False
         rt.deadline = time.monotonic() + rt.settings.max_runtime
-        rt.run = {'status': 'running', 'operation': 'joint-trajectory', 'trajectory_id': header['id'], 'block': None,
-                  'elapsed': 0, 'cycle': 1, 'completed': [], 'total_duration': points[-1][0]}
-        rt.task = asyncio.create_task(self._replay(driver, header, points))
+        duration = points[-1][0] if mode=='real' else (len(approach)+len(trajectory)-2)*DT
+        rt.run = {'status':'running','operation':'joint-trajectory','trajectory_id':header['id'],
+                  'block':None,'elapsed':0,'cycle':1,'completed':[],'total_duration':duration}
+        if mode=='real':
+            rt.task = asyncio.create_task(self._replay(driver,header,points))
+        else:
+            rt.speed_override = rt.actual_override = 1.
+            rt.task = asyncio.create_task(self._replay_simulated(driver,approach,trajectory,len(points)))
         await rt.emit({'type': 'run', **rt.run})
+
+    @staticmethod
+    def _simulated_paths(planner,start,points):
+        settings = planner.safety.settings
+        q = np.asarray([q for _,q in points])
+        times = np.asarray([t for t,_ in points])
+        steps = np.max(np.abs(np.diff(q,axis=0)),axis=1)/settings.max_velocity
+        # Preserve recorded timing, stretching intervals that exceed the
+        # simulated joint-speed limit. Use the standard execution time step.
+        schedule = np.r_[0.,np.cumsum(np.maximum(np.diff(times),steps))]
+        approach = planner.joint(start,q[0],settings.speed)
+        n = max(1,math.ceil(schedule[-1]/DT))
+        if (n+len(approach)-1)*DT>settings.max_runtime:
+            raise ProgramError('RUNTIME_LIMIT','到达首点和回放轨迹的总时长超过运行上限。')
+        timestamps = np.minimum(np.arange(n+1)*DT,schedule[-1])
+        trajectory = np.column_stack([np.interp(timestamps,schedule,axis) for axis in q.T])
+        return approach,trajectory
+
+    async def _replay_simulated(self,driver,approach,trajectory,count):
+        rt = self.rt
+        ctx = Context({'schema':1,'program':[]},rt.kin,driver.read_state,rt.settings)
+        try:
+            await rt.checkpoint()
+            driver.enable()
+            await rt.move(approach,ctx)
+            await rt.move(trajectory,ctx)
+            rt.run['status'] = 'completed'
+            await rt.log(f'仿真关节轨迹回放完成，共 {count} 个原始记录点。')
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            rt.run['status'] = 'error'
+            failure = error if isinstance(error,ProgramError) else ProgramError('JOINT_PLAY',str(error))
+            await rt.emit(failure.payload())
+            await rt.log(failure.msg,'error')
+        finally:
+            rt.in_motion = False
+            if not rt.stop_requested:
+                driver.hold()
+            await rt.emit({'type':'run',**rt.run})
 
     async def _arrival(self, driver, q, issued, dof):
         rt = self.rt
