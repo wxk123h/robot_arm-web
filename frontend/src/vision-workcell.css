@@ -8,3 +8,28 @@
 #vision-checkpoints { display: flex; flex-wrap: wrap; list-style: none; gap: .35rem; padding: 0; margin: 0; }
 #vision-checkpoints li { border: 1px solid var(--line); border-radius: .4rem; padding: .17rem .35rem; font-size: .78rem; }
 #vision-checkpoints li[data-passed="true"] { color: #0e8556; border-color: #0e8556; }
+.vision-display {
+  display: grid;
+  gap: .55rem;
+  border: 0;
+  border-top: 1px solid var(--line);
+  min-width: 0;
+  margin: .25rem 0 0;
+  padding: .85rem 0 0;
+}
+.vision-display > label {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+  align-items: center;
+  gap: .5rem;
+}
+.vision-display select { width: 100%; min-width: 0; }
+.vision-display summary { cursor: pointer; font-weight: 600; padding: .35rem 0; }
+.vision-aids {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7.1rem, 1fr));
+  gap: .5rem .25rem;
+  margin-top: .4rem;
+}
+.vision-aids label { display: flex; align-items: center; gap: .35rem; cursor: pointer; }
+.vision-aids input { margin: 0; }

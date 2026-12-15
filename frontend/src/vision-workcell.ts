@@ -1,4 +1,4 @@
-import type {State} from './types';
+import type {State, WorkcellDisplay} from './types';
 import './vision-workcell.css';
 
 type CameraFrame = {
@@ -12,7 +12,18 @@ type Options = {
   api: (path: string, method?: string, data?: object, signal?: AbortSignal) => Promise<Response>;
 };
 
-const workcellVersion = 4;
+const workcellVersion = 5;
+const aids = [
+  ['grid', '桌面网格', '网格间距为 100 mm'],
+  ['base', '基座轴向', '桌角方向标，红色 X、绿色 Y、蓝色 Z'],
+  ['tcp', 'TCP 坐标轴', '跟随当前工具中心点'],
+  ['workspace', '工作空间采样', '关节范围内的 TCP 位置示例，未筛选碰撞'],
+  ['frustum', '相机视锥体', '显示俯视相机和可用腕部相机的视场'],
+  ['projection', '相机投影线', '从检测相机到工件顶面中心'],
+  ['obb', '工件 OBB', '有向包围盒和夹爪开合方向'],
+  ['ghost', '抓取姿态虚影', '完成规划后显示本次计划夹取姿态，重置摆位可清除'],
+  ['trail', 'TCP 轨迹', '记录仿真反馈轨迹，关闭后清空'],
+] as const;
 const labels: Record<string, string> = {red: '红方块', blue: '蓝长方块', yellow: '黄圆柱'};
 const checkpoints: Record<string, string> = {closed: '双指接触', lifted: '离桌 ≥ 25 mm', placed: '放置区停稳'};
 
@@ -23,6 +34,7 @@ export class VisionWorkcellPanel {
   private revision = 0;
   private pending = false;
   private captureSuspended = false;
+  private changingDisplay = false;
   private message = '';
   private frame?: CameraFrame;
 
@@ -43,7 +55,31 @@ export class VisionWorkcellPanel {
       '<button id="vision-recover" class="primary">解除碰撞并归零</button></div>' +
       '<div class="vision-actions"><select id="vision-color" aria-label="抓取工件"><option value="red">红方块</option><option value="blue">蓝长方块</option><option value="yellow">黄圆柱</option></select>' +
       '<button id="vision-grasp" class="primary">视觉抓放</button></div>' +
-      '<p id="vision-coordinate"></p><ul id="vision-checkpoints"></ul></div></section>';
+      '<p id="vision-coordinate"></p><ul id="vision-checkpoints"></ul>' +
+      `<fieldset class="vision-display">
+        <label>场景主题<select id="vision-theme">
+          <option value="lab">工业教学实验室</option><option value="factory">智能制造工作站</option>
+          <option value="studio">极简产品摄影棚</option></select></label>
+        <label>观察视角<select id="vision-view">
+          <option value="default">默认视角</option><option value="front">正视</option>
+          <option value="top">俯视</option><option value="wide">工位全景</option></select></label>
+        <button id="vision-home-view" type="button">恢复默认视角</button>
+        <details open>
+          <summary>辅助显示</summary>
+          <div class="vision-aids">
+            ${aids.map(([key, label, hint]) => `<label title="${hint}"><input type="checkbox" data-aid="${key}">${label}</label>`).join('')}
+          </div>
+        </details>
+      </fieldset></div></section>`;
+    const theme = this.el<HTMLSelectElement>('#vision-theme');
+    const view = this.el<HTMLSelectElement>('#vision-view');
+    theme.onchange = () => void this.changeDisplay({theme: theme.value as WorkcellDisplay['theme']});
+    view.onchange = () => void this.changeDisplay({view: view.value as WorkcellDisplay['view']});
+    this.el('#vision-home-view').onclick = () => void this.changeDisplay({view: 'default'});
+    for (const [key] of aids) {
+      const input = this.el<HTMLInputElement>(`[data-aid="${key}"]`);
+      input.onchange = () => void this.changeDisplay({[key]: input.checked});
+    }
     this.el('#vision-enable').onclick = () => void this.action('enable');
     this.el('#vision-disable').onclick = () => void this.action('disable');
     this.el('#vision-reset').onclick = () => void this.action('reset');
@@ -55,6 +91,7 @@ export class VisionWorkcellPanel {
 
   leave() {
     this.revision++;
+    this.changingDisplay = false;
     this.pending = false;
     this.captureSuspended = false;
     this.message = '';
@@ -78,6 +115,15 @@ export class VisionWorkcellPanel {
     this.el('#vision-output').hidden = !active;
     for (const id of ['enable', 'reset', 'disable', 'grasp']) {
       this.el<HTMLButtonElement>('#vision-'+id).disabled = !editable || (id === 'grasp' && !!state?.err);
+    }
+    const display = state?.vision?.display;
+    this.el<HTMLFieldSetElement>('.vision-display').disabled = !allowed || !display || versionMismatch || this.pending || this.changingDisplay;
+    if (display && !this.changingDisplay) {
+      this.el<HTMLSelectElement>('#vision-theme').value = display.theme;
+      this.el<HTMLSelectElement>('#vision-view').value = display.view;
+      for (const [key] of aids) {
+        this.el<HTMLInputElement>(`[data-aid="${key}"]`).checked = display[key];
+      }
     }
     const recovery = this.el<HTMLButtonElement>('#vision-recover');
     recovery.disabled = !allowed || versionMismatch || this.pending || !!state?.estop || !state?.vision?.collision ||
@@ -120,6 +166,23 @@ export class VisionWorkcellPanel {
 
   private schedule(delay: number) {
     this.timer = window.setTimeout(() => void this.refreshFrame(), delay);
+  }
+
+  private async changeDisplay(changes: Partial<WorkcellDisplay>) {
+    const revision = this.revision;
+    this.changingDisplay = true;
+    this.message = '';
+    this.update();
+    try {
+      await this.options.api('/api/vision/workcell', 'POST', {action: 'display', changes});
+    } catch (error) {
+      if (this.revision === revision) this.message = String(error);
+    } finally {
+      if (this.revision === revision) {
+        this.changingDisplay = false;
+        this.update();
+      }
+    }
   }
 
   private async action(action: string) {

@@ -11,6 +11,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import xml.etree.ElementTree as ET
 import zlib
@@ -20,7 +21,8 @@ from scipy.spatial.transform import Rotation
 
 from .config import ROOT
 from .models import robot_profile
-from .piper_platform import add_platform, write_rgb_png
+from .piper_platform import add_platform, write_rgb_png, THEME_GROUPS
+from .workcell_display import WorkcellDisplay
 from .piper_wrist import attach_overhead_housing, attach_wrist
 from .piper_vision import (FRAME_HEIGHT, FRAME_WIDTH, OBJECTS, STEP, coordinates, jaw_names,
                            quaternion, scene_xml, workcell_direction)
@@ -207,6 +209,7 @@ class NativeWorkcell:
             ET.ElementTree(arm).write(path,encoding='utf-8')
             self.model = mujoco.MjModel.from_xml_path(str(path))
         self.data = mujoco.MjData(self.model)
+        self.display = WorkcellDisplay(mujoco, self.model, self.direction)
         self.joints = np.array([self.model.joint(name).qposadr[0] for name in self.joint_names])
         self.pad = [self.model.geom('left_pad').id,self.model.geom('right_pad').id]
         self.objects = {name:self.model.geom(name).id for name in OBJECTS}
@@ -227,12 +230,12 @@ class NativeWorkcell:
         self.reset(params['q'],params['offsets'])
         if params['viewer']:
             import mujoco.viewer
+            existing_threads = set(threading.enumerate())
             self.viewer = mujoco.viewer.launch_passive(self.model,self.data,show_left_ui=True,show_right_ui=False)
+            self.viewer_threads = set(threading.enumerate()) - existing_threads
             with self.viewer.lock():
-                self.viewer.cam.lookat[:] = [.27*self.direction,.035*self.direction,.27]
-                self.viewer.cam.distance = 1.43
-                self.viewer.cam.azimuth = 55 if self.direction==1 else 235
-                self.viewer.cam.elevation = -31
+                self.display.apply(self.viewer, self.display.options)
+                self.viewer.user_scn.flags[self.mj.mjtRndFlag.mjRND_HAZE] = 0
                 self.viewer.opt.geomgroup[3] = 1
                 self.viewer.user_scn.flags[self.mj.mjtRndFlag.mjRND_SKYBOX] = 1
             try:
@@ -275,6 +278,7 @@ class NativeWorkcell:
                 raise ValueError('腕部相机的 URDF 外参与 MuJoCo 光学坐标不一致。')
 
     def reset(self, q, offsets):
+        self.display.reset()
         self.mj.mj_resetData(self.model,self.data)
         self.data.qpos[self.joints] = q
         self.data.ctrl[:] = q
@@ -335,6 +339,7 @@ class NativeWorkcell:
             self.data.ctrl[:self.dof] += np.clip(target[:self.dof]-self.data.ctrl[:self.dof],-max_change,max_change)
             self.data.ctrl[self.dof:] = target[self.dof:]
             self.mj.mj_step(self.model,self.data)
+            self.display.remember_tcp(self.data)
             if collision := self.unexpected_contact():
                 self.collision = collision
                 self.error = '碰撞停止：'+collision
@@ -375,6 +380,8 @@ class NativeWorkcell:
         if self.sensor_options is None:
             self.sensor_options = self.mj.MjvOption()
             self.sensor_options.geomgroup[3] = 0
+            for group in THEME_GROUPS.values():
+                self.sensor_options.geomgroup[group] = 0
         self.renderer.update_scene(self.data,camera=self.cameras[camera],scene_option=self.sensor_options)
         return self.renderer.render()
 
@@ -435,12 +442,23 @@ class NativeWorkcell:
         if buffer is not None:
             buffer.close()
 
-    def set_overlay(self, boxes):
+    def configure_display(self, changes, workspace):
+        self.display.apply(self.viewer, changes)
+        if workspace is not None:
+            self.display.workspace = np.asarray(workspace)
+        return self.display.options
+
+    def set_overlay(self, boxes, pick_q=None):
         self.boxes = boxes
+        if pick_q is not None:
+            self.display.set_grasp(self.joints, pick_q)
 
     def update_overlay(self):
         scene = self.viewer.user_scn
         scene.ngeom = 0
+        self.display.draw(self, scene, FRAME_WIDTH/FRAME_HEIGHT)
+        if not self.display.options['obb']:
+            return
         for color, detection in self.boxes.items():
             obb = detection['obb']
             center = np.asarray(obb['center_m'])
@@ -505,6 +523,9 @@ class NativeWorkcell:
             self.renderer.close()
         if self.viewer is not None:
             self.viewer.close()
+            # Passive close signals the render loop. Wait for its GLX cleanup before glfw.terminate.
+            for thread in self.viewer_threads:
+                thread.join(timeout=1)
 
 
 def main():
@@ -557,7 +578,8 @@ def main():
                     break
                 with world.viewer.lock() if world.viewer else nullcontext():
                     method = {'reset':world.reset,'step':world.step,'hold':world.hold,'frame':world.frame,
-                              'overlay':world.set_overlay,'recover_zero':world.recover_zero}[command]
+                              'overlay':world.set_overlay,'display':world.configure_display,
+                              'recover_zero':world.recover_zero}[command]
                     respond(method(*args))
             except Exception as error:
                 respond(error=str(error))

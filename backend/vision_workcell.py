@@ -53,12 +53,17 @@ def register_vision_workcell(app, rt, authorize, read_body):
         owner = authorize(request)
         require_scene()
         payload = await read_body(request)
-        if not isinstance(payload, dict) or payload.get('action') not in ('enable','reset','disable','grasp','recover'):
+        if not isinstance(payload, dict) or payload.get('action') not in ('enable','reset','disable','grasp','recover','display'):
             raise ProgramError('PIPER_VISION_ACTION', '未知工位操作。')
         action = payload['action']
         async with rt.command_lock:
             rt.require_owner(owner)
             require_scene()
+            if action == 'display':
+                driver = current()
+                options = await asyncio.to_thread(driver.configure_display, payload.get('changes'))
+                await rt.emit(rt.state())
+                return {'active':True, 'display':options}
             if action == 'recover':
                 driver = current()
                 if rt.estop or rt.interaction.rehearsing or not driver.scene_state().get('collision'):
@@ -157,7 +162,8 @@ async def run_grasp(rt, driver, color, generation):
         plan,heading = await asyncio.to_thread(grasp_plan_with_heading,rt.settings,driver.read_state().q,detection,rt.robot_id)
         detection['grasp_heading_rad'] = heading
         rt.run['vision_yaw_deg'] = float(np.rad2deg(heading))
-        await asyncio.to_thread(driver.overlay,frame['detections'])
+        pick_q = next(path[-1] for name, path in plan if name == 'descend')
+        await asyncio.to_thread(driver.overlay,frame['detections'],np.asarray(pick_q).tolist())
         if generation != rt.generation:
             raise asyncio.CancelledError()
         await rt.checkpoint()

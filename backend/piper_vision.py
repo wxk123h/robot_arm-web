@@ -21,9 +21,10 @@ from .kinematics import Kinematics
 from .piper_wrist import transform
 from .planner import Planner
 from .safety import ProgramError, Safety
+from .workcell_display import DEFAULT_DISPLAY, validate_display
 
 FRAME_WIDTH, FRAME_HEIGHT = 320, 240
-WORKCELL_API_VERSION = 4
+WORKCELL_API_VERSION = 5
 STEP = .002
 TABLE_Z = .062
 HOME_Q = [-.6,49.6,-77.6,-7.1,71.8,4.5]
@@ -98,6 +99,8 @@ def scene_xml(model, urdf, tcp, profile):
                   ambient='.10 .10 .10',diffuse='.8 .8 .8',specular='.12 .12 .12')
     ET.SubElement(world,'light',pos='-.5 .35 .6',dir='.6 -.4 -.7',directional='true',
                   ambient='.10 .10 .10',diffuse='.26 .28 .32',specular='0 0 0',castshadow='false')
+    ET.SubElement(world,'light',pos='.25 .7 1',dir='0 -1 -.35',directional='true',
+                  diffuse='.19 .18 .16',specular='.23 .22 .20',castshadow='false')
     camera = ET.SubElement(world,'body',name='overhead_camera',pos='.310 0 .635')
     ET.SubElement(camera,'camera',name='overhead',fovy='54')
     ET.SubElement(world, 'geom', name='desk', type='box',
@@ -214,6 +217,8 @@ class PiperVisionDriver:
         self.layout = layout
         self.clock = clock
         self.speed = float(np.deg2rad(speed))
+        self.kin = kin
+        self.display = DEFAULT_DISPLAY.copy()
         self.profile = kin.profile
         self.dof = kin.dof
         self.enabled = self.paused = False
@@ -320,7 +325,7 @@ class PiperVisionDriver:
                     'tcp_m':self.measured['tcp'],'objects':objects,
                     'collision':self.measured.get('collision'),'cameras':self.measured.get('cameras',[]),
                     'rgb_windows':self.measured.get('rgb_windows',[]),
-                    'api_version':WORKCELL_API_VERSION}
+                    'display':self.display.copy(), 'api_version':WORKCELL_API_VERSION}
 
     def camera_names(self):
         with self.lock:
@@ -336,9 +341,21 @@ class PiperVisionDriver:
         depth = decode('depth',np.float32,(FRAME_HEIGHT,FRAME_WIDTH))
         return color,depth,np.asarray(frame['intrinsic']),np.asarray(frame['pose']),frame['time']
 
-    def overlay(self, boxes):
+    def configure_display(self, changes):
+        validate_display(changes)
+        points = None
+        if changes.get('workspace'):
+            # Sample positions with the active model and TCP. No collision or path claims.
+            rng = np.random.default_rng(41)
+            samples = rng.uniform(self.kin.lower, self.kin.upper, (420,self.dof))
+            points = [self.kin.fk(q)[:3,3].tolist() for q in samples]
         with self.lock:
-            self._call('overlay',boxes)
+            self.display = self._call('display', changes, points)
+            return self.display.copy()
+
+    def overlay(self, boxes, pick_q=None):
+        with self.lock:
+            self._call('overlay',boxes,pick_q)
 
 
     def recover_zero(self, zero_q):

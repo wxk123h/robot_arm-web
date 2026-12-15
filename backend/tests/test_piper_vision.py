@@ -155,3 +155,24 @@ def test_horizontal_yellow_cylinder_uses_curved_surface():
     assert detection['horizontal'] and detection['obb']['rectangular']
     np.testing.assert_allclose(detection['top_m'],[0,0,TABLE_Z+2*radius],atol=.002)
     assert abs(detection['obb']['long_xy'][0])>.99
+
+
+def test_display_changes_preserve_workcell_and_camera_measurements(workcell):
+    driver, _, _, _ = workcell
+    before = driver.scene_state()
+    rgb, depth, *_ = driver.frame()
+    assert before['display']['theme'] == 'lab'
+    for theme, view in [('factory', 'wide'), ('studio', 'top'), ('lab', 'default')]:
+        options = driver.configure_display({'theme': theme, 'view': view, 'projection': True})
+        assert (options['theme'], options['view']) == (theme, view)
+        after = driver.scene_state()
+        assert after['display'] == options
+        assert after['objects'] == before['objects']
+        assert after['time'] == before['time']
+        new_rgb, new_depth, *_ = driver.frame()
+        np.testing.assert_array_equal(new_rgb, rgb)
+        np.testing.assert_array_equal(new_depth, depth)
+    for invalid in ({'theme': 'invalid'}, {'grid': 1}, {'view': []}, {'joints': []}):
+        with pytest.raises(ProgramError, match='显示|场景'):
+            driver.configure_display(invalid)
+    assert driver.scene_state()['display'] == options

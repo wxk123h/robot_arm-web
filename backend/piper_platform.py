@@ -1,9 +1,12 @@
 """PiPER display platforms and the fixed overhead camera mount."""
+from pathlib import Path
 import struct
 import xml.etree.ElementTree as ET
 import zlib
 
 import numpy as np
+
+THEME_GROUPS = {'lab': 4, 'factory': 5, 'studio': 2}
 
 GRAPHITE = '.115 .132 .15 1'
 DECK = '.29 .326 .37 1'
@@ -58,20 +61,60 @@ def add_platform(model, workspace):
     material('graphite_coat','1 1 1 1',.21,.43)
     material('satin_metal','1 1 1 1',.40,.49)
     material('red_inlay','1 1 1 1',.14,.3)
-    material('studio_concrete','1 1 1 1',.08,.15,texture='studio_concrete',
-             texuniform='true',texrepeat='1.75 1.75',reflectance='.035')
-    # A repeatable satin concrete texture, with aggregate and no tile grid.
-    y,x = np.indices((256,256))
-    rng = np.random.default_rng(781)
-    cloudy = 3.*np.sin(2*np.pi*x/128)*np.cos(2*np.pi*y/256)+2.*np.sin(2*np.pi*(x+2*y)/128)
-    aggregate = cloudy+rng.normal(0,2.1,x.shape)
-    colors = np.array([94,108,123])+aggregate[...,None]
-    path = workspace/'studio-concrete.png'
-    write_rgb_png(path,np.uint8(np.clip(colors,0,255)))
-    ET.SubElement(assets,'texture',name='studio_concrete',type='2d',file=str(path))
-    geom('studio_floor','plane',[0,0,-.084],[0,0,.1],'1 1 1 1',material='studio_concrete')
-    for i,y_pos in enumerate((-1.08,-.38,.40,1.18)):
-        geom(f'floor_joint_{i}','box',[0,y_pos,-.08385],[2.9,.0013,.00015],'.27 .32 .37 1')
+    # All scenery is visual only. The original two islands sit at z = -83 mm.
+    material('bench_finish','1 1 1 1',.09,.28)
+    material('aluminium','1 1 1 1',.27,.43)
+    material('floor_finish','1 1 1 1',.035,.2)
+    geom('studio_floor','plane',[0,0,-.843],[0,0,.1],'.43 .49 .54 1',material='floor_finish')
+    add_backdrops(assets, world)
+
+    def block(name, position, dimensions, color, finish='bench_finish', group=3):
+        part = geom(name,'box',position,np.asarray(dimensions)/2,color,material=finish)
+        part.set('group', str(group))
+
+    steel = '.44 .51 .56 1'
+    edge = '.16 .2 .23 1'
+    panel = '.35 .425 .47 1'
+    block('bench_top',[.22,0,-.101],[1.22,.8,.036],'.48 .55 .59 1')
+    block('bench_edge',[.22,0,-.121],[1.218,.798,.007],edge)
+    for side in (-1,1):
+        x = .22 + side*.555
+        y = side*.352
+        for end in (-1,1):
+            corner = [x,end*.352]
+            key = f'leg_{side}_{end}'
+            block(key,[*corner,-.465],[.042,.042,.682],steel,'aluminium')
+            for axis in range(2):
+                slot = np.array([*corner,-.465])
+                slot[axis] += (side if axis==0 else end)*.021
+                width = [.006,.006,.68]
+                width[axis] = .001
+                block(f'{key}_slot_{axis}',slot,width,edge)
+            cylinder(key+'_stem',corner,-.813,.011,.009,steel)
+            cylinder(key+'_foot',corner,-.832,.034,.011,GRAPHITE)
+        block(f'rail_{side}',[.22,y,-.157],[1.07,.041,.064],steel,'aluminium')
+        block(f'channel_{side}',[.22,y+side*.021,-.157],[1.067,.002,.009],edge)
+        block(f'end_rail_{side}',[x,0,-.157],[.041,.664,.064],steel,'aluminium')
+        block(f'brace_{side}',[x,0,-.669],[.041,.665,.041],steel,'aluminium')
+    block('rear_brace',[.22,.352,-.669],[1.07,.041,.041],steel,'aluminium')
+    block('control_box',[.54,0,-.39],[.36,.62,.405],edge)
+    block('cabinet_panel',[.54,-.313,-.39],[.348,.008,.39],panel)
+    block('cabinet_latch',[.679,-.321,-.36],[.014,.011,.082],GRAPHITE)
+    for i in range(6):
+        block(f'cabinet_vent_{i}',[.462,-.318,-.486-.011*i],[.127,.003,.005],edge)
+    for theme, stripe in [('lab','.035 .38 .42 1'),('factory','.97 .55 .07 1')]:
+        group = THEME_GROUPS[theme]
+        for end in (-1,1):
+            block(f'{theme}_edging_{end}',[.22,end*.4004,-.107],[1.20,.001,.006],stripe,group=group)
+            for side in (-1,1):
+                x, y = .22+end*.78, side*.58
+                block(f'{theme}_floor_x_{end}_{side}',[x-end*.15,y,-.842],[.32,.022,.001],stripe,group=group)
+                block(f'{theme}_floor_y_{end}_{side}',[x,y-side*.12,-.842],[.022,.24,.001],stripe,group=group)
+    for end in (-1,1):
+        for side in (-1,1):
+            x, y = .22+end*.51, side*.325
+            block(f'mark_x_{end}_{side}',[x-end*.044,y,-.0826],[.094,.005,.0007],edge)
+            block(f'mark_y_{end}_{side}',[x,y-side*.035,-.0826],[.005,.07,.0007],edge)
 
     # Layered, beveled form and recessed coloured gasket on both islands.
     angle = np.linspace(0,2*np.pi,48,endpoint=False)
@@ -127,3 +170,45 @@ def add_platform(model, workspace):
          GRAPHITE,solid=True,material='graphite_coat')
     for i,x_pos in enumerate((.300,.354)):
         cylinder(f'camera_plate_screw_{i}',[x_pos,0],.659,.0035,.0012,METAL)
+
+
+def add_backdrops(assets, world):
+    """Inward-facing panels allow the observer to orbit outside the room."""
+    corners = [(-1.88,2.1),(2.32,2.1),(2.32,-2.1),(-1.88,-2.1)]
+    vertices, faces, normals, uv = [], [], [], []
+    for i, normal in enumerate([(0,-1,0),(-1,0,0),(0,1,0),(1,0,0)]):
+        left, right = corners[i], corners[(i+1)%4]
+        vertices.extend([(*left,-.844),(*right,-.844),(*right,2.0435),(*left,2.0435)])
+        normals.extend([normal]*4)
+        # The room sign belongs only to the rear wall.
+        start_u, end_u = (0,1) if i==0 else (.395,.998)
+        uv.extend([(start_u,1),(end_u,1),(end_u,0),(start_u,0)])
+        start = 4*i
+        faces.extend([(start,start+1,start+2),(start,start+2,start+3)])
+
+    def values(rows):
+        return ' '.join(str(v) for row in rows for v in row)
+
+    ET.SubElement(assets,'mesh',name='room',vertex=values(vertices),face=values(faces),
+                  normal=values(normals),texcoord=values(uv),inertia='shell')
+    for theme,group in THEME_GROUPS.items():
+        if theme=='studio':
+            # A curved sweep avoids a hard horizon behind the product.
+            angles = np.linspace(0,2*np.pi,65)[:-1]
+            rings = [(1.05,-.842),(1.4,-.81),(1.68,-.69),(1.89,-.48),
+                     (2.01,-.20),(2.05,.15),(2.05,2.8)]
+            verts = [(.22+r*np.cos(a),r*np.sin(a),z) for r,z in rings for a in angles]
+            triangles = []
+            for ring in range(len(rings)-1):
+                for i in range(64):
+                    a,b = 64*ring+i,64*ring+(i+1)%64
+                    triangles.extend([(a,b+64,b),(a,a+64,b+64)])
+            ET.SubElement(assets,'mesh',name='sweep',vertex=values(verts),face=values(triangles),
+                          inertia='shell',smoothnormal='true')
+            ET.SubElement(assets,'material',name=theme,rgba='.60 .64 .67 1',specular='0',emission='.43')
+        else:
+            path = Path(__file__).with_name('scenery')/(theme+'.png')
+            ET.SubElement(assets,'texture',name=theme,type='2d',file=str(path))
+            ET.SubElement(assets,'material',name=theme,texture=theme,specular='0',emission='.12')
+        ET.SubElement(world,'geom',name=theme+'_walls',type='mesh',mesh='sweep' if theme=='studio' else 'room',group=str(group),
+                      contype='0',conaffinity='0',material=theme)
