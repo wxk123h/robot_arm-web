@@ -10,33 +10,48 @@
 
 ## 快速开始
 
-准备 Git、Linux x86_64、带有 `venv` 的 Python 3.10 或 3.12，以及支持 WebGL 的浏览器。新环境建议使用 Python 3.12。仓库附带预构建网页和 Linux x86_64 离线 wheels。普通网页仿真无需 Node.js。使用原生 MuJoCo 工位需要图形桌面、支持 OpenGL 的驱动、Node.js 20 或更新版本和系统的 Python Tk（Ubuntu 的 `python3-tk`），相机窗口通过 Tk 显示。
+以下步骤面向 **Ubuntu 24.04 Desktop x86_64**。先登录 Ubuntu 图形桌面，再打开终端。准备阶段需要联网和 `sudo`。项目安装使用仓库里的预构建网页和离线 wheels，支持 Linux x86_64 上的 CPython 3.10 和 3.12（glibc ≥ 2.27）。
 
-### 1. 克隆仓库
+### 1. 安装系统依赖
+
+```bash
+sudo apt update
+sudo apt install -y git ca-certificates python3 python3-venv python3-tk nodejs libgl1 libegl1 libglfw3 libglx-mesa0 libgl1-mesa-dri
+```
+
+使用支持 WebGL 2 的浏览器，例如 Ubuntu Desktop 自带的 Firefox。如果尚未安装浏览器，可执行 `sudo snap install firefox`。原生 MuJoCo 和两个 RGB 窗口会在运行服务的电脑上弹出，需要该电脑的图形桌面和 OpenGL。Ubuntu 24.04 软件源的 Node.js 18 可用于原生工位的模型转换。
+
+只运行普通网页仿真时，系统软件包只需 `git ca-certificates python3 python3-venv`，另需浏览器。
+
+### 2. 克隆仓库
 
 ```bash
 git clone https://github.com/wxk123h/robot_arm-web.git
 cd robot_arm-web
 ```
 
-仓库处于私有状态时，克隆需要有读取权限的 GitHub 账号。
+仓库处于私有状态时，请先在 Git 中配置有仓库读取权限的 GitHub HTTPS 凭据，再执行克隆。
 
-### 2. 离线安装并启动
+### 3. 离线安装并启动
 
 ```bash
 ./install.sh --offline
 ./start.sh --robot piper
 ```
 
-安装脚本在项目下创建或复用 `.venv`，同时安装网页后端和 MuJoCo 3.10.0。发布包中包含 Python 3.10 和 3.12 的 Linux x86_64 wheels（glibc 2.27 或更新版本）。
+安装脚本在项目目录创建或复用 `.venv`，从仓库附带的 wheels 安装网页后端和 MuJoCo 3.10.0。服务在当前终端前台运行，按 `Ctrl+C` 停止。
 
-### 3. 运行第一个示例
+### 4. 运行第一个网页仿真示例
 
-打开 `http://127.0.0.1:8000/`，选 **示例库 → Hello Piper → 仿真运行**。仿真模式无需配置 CAN 或 AI 密钥。服务在终端前台运行，按 `Ctrl+C` 停止。
+在浏览器打开 `http://127.0.0.1:8000/`。首次打开时点 **开始使用 PiPER**，再依次点 **示例库 → Hello Piper → 仿真运行**，等底部状态显示 **运行完成**。仿真模式无需配置 CAN 或 AI 密钥。
 
-### 4. 打开 MuJoCo 工位
+### 5. 打开 MuJoCo 工位并运行视觉抓放
 
-在网页选择 **PiPER、PiPER X 或 NERO**，打开右侧 **mujoco → 打开原生窗口**。网页后端和原生工位默认使用同一个项目 `.venv`。原生工位会启动独立进程，支持物理接触、碰撞和 RGB-D 抓放。操作流程见 `docs/PiPER视觉工位.md`。
+1. 在仿真模式选择 **PiPER、PiPER X 或 NERO**，点右侧 **mujoco → 打开原生窗口**。
+2. 等待 MuJoCo 主窗口、俯视 RGB 窗口和腕部 RGB 窗口打开。两台虚拟相机随仓库提供，无需连接实体 D435 或下载相机 CAD。
+3. 在网页的 **mujoco** 面板选择 **红方块**，点 **视觉抓放**，查看 **双指接触、离桌 ≥ 25 mm、放置区停稳** 的结果。点击 **重置摆位** 可重新演示，点击 **退出工位** 返回普通网页仿真。
+
+操作与诊断见 `docs/PiPER视觉工位.md`。AI 编程需要自己的模型服务配置，实体机械臂需要按下文完成 CAN 绑定和工位验收。
 
 | 机型 | 启动参数 | 真机驱动 |
 | --- | --- | --- |
@@ -107,7 +122,7 @@ python "/实际路径/piper_program.py"
 
 ## 开发与文档
 
-修改前端时，从项目根目录运行：
+修改前端时，使用 Node.js 20 或更新版本和 npm，在项目根目录运行以下命令。
 
 ```bash
 ./build_frontend.sh

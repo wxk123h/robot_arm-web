@@ -10,6 +10,7 @@
 - Blockly：Apache-2.0；Three.js/URDF Loader 等按各自包的许可保留。
 - MuJoCo 3.10.0 及其 Python 依赖来自官方 PyPI wheels，下载来源和 SHA-256 见 `mujoco-wheels.json`。MuJoCo 的 Apache-2.0 及随包第三方许可见 `licenses/python/mujoco/`。
 - 原生工位使用 `vendor/meshoptimizer/meshopt_decoder.cjs`，内容来自 npm 的 meshoptimizer 0.18.1 `meshopt_decoder.js`。MIT 许可见 `licenses/npm/meshoptimizer/LICENSE.md`。
+- 内置虚拟腕部相机使用项目自绘的支架和外壳几何。固定关节位姿及外壳包围盒参数来自松灵 `agilexrobotics/agx_arm_sim` 提交 `f8cd8b147c75d59e14f90fb0646770eefa268ed0` 的 `agx_arm_description/urdf/piper_girpper_D435.urdf` 和 `nero_gripper_d435.urdf`。该描述包声明 MIT 许可。随项目提供的相机文件为 `backend/scenery/wrist-camera.urdf`。
 
 | 类型 | 包 | 版本 | 许可声明 | 本地许可副本 |
 | --- | --- | --- | --- | --- |

@@ -1,0 +1,46 @@
+<?xml version="1.0"?>
+<!--
+  Primitive simulation geometry. Fixed joint poses and camera envelope follow
+  agilexrobotics/agx_arm_sim at f8cd8b147c75d59e14f90fb0646770eefa268ed0.
+  See vendor/THIRD_PARTY_NOTICES.md.
+-->
+<robot name="workcell_wrist_camera">
+  <link name="gripper_base"/>
+  <joint name="camera_stand_joint" type="fixed">
+    <parent link="gripper_base"/>
+    <child link="camera_stand_link"/>
+    <origin xyz="-0.034 -0.001 0.022" rpy="0 0 0"/>
+  </joint>
+  <link name="camera_stand_link">
+    <visual>
+      <origin xyz="-0.0155 -0.014 0.0009" rpy="0 0 0"/>
+      <geometry><box size="0.038 0.032 0.005"/></geometry>
+    </visual>
+  </link>
+  <joint name="d435_camera_joint" type="fixed">
+    <parent link="camera_stand_link"/>
+    <child link="d435_camera_link"/>
+    <origin xyz="-0.031 -0.028 0.0018" rpy="0 -1.22 0"/>
+  </joint>
+  <link name="d435_camera_link"/>
+  <joint name="camera_joint" type="fixed">
+    <parent link="d435_camera_link"/>
+    <child link="camera_bottom_screw_frame"/>
+  </joint>
+  <link name="camera_bottom_screw_frame"/>
+  <joint name="camera_link_joint" type="fixed">
+    <parent link="camera_bottom_screw_frame"/>
+    <child link="camera_link"/>
+    <origin xyz="0.0106 0.0175 0.0125" rpy="0 0 0"/>
+  </joint>
+  <link name="camera_link">
+    <visual>
+      <origin xyz="0 -0.0175 0" rpy="0 0 0"/>
+      <geometry><box size="0.02505 0.09 0.025"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 -0.0175 0" rpy="0 0 0"/>
+      <geometry><box size="0.02505 0.09 0.025"/></geometry>
+    </collision>
+  </link>
+</robot>

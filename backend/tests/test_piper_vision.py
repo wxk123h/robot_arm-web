@@ -8,7 +8,6 @@ from backend.kinematics import Kinematics
 from backend.models import PIPER_ZERO_Q
 from backend.piper_vision import (LAYOUTS, OBJECTS, TABLE_Z, PiperVisionDriver, detect_objects,
                                   grasp_plan_with_heading, native_python, observe, verify_grasp)
-from backend.piper_wrist import asset_urdf
 from backend.safety import ProgramError
 
 
@@ -51,6 +50,7 @@ def test_rgbd_grasp_with_changed_objects(workcell, layout, color):
     driver, settings, kin, advance = workcell
     driver.reset(layout)
     state = driver.read_state()
+    assert driver.camera_names() == ('overhead', 'wrist')
     image = observe(driver)
     rgb,depth,_,_,_ = driver.frame()
     assert rgb.shape == (240,320,3)
@@ -122,8 +122,6 @@ def test_joint_feedback_and_desk_collision(workcell):
     assert driver.read_state().error is None
 
 def test_wrist_calibration_and_overhead_occlusion(workcell):
-    if not asset_urdf().is_file():
-        pytest.skip('Local PiPER D435 URDF is required.')
     driver, _, _, advance = workcell
     driver.enable()
     for q, color in [([-11,65,-55,0,61,0],'red'),([-16,80,-60,0,54,0],'blue'),

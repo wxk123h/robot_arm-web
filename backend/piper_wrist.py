@@ -1,4 +1,4 @@
-"""Import the fixed D435 and bracket subtree without changing the arm servo model."""
+"""Attach the simulation wrist camera and an optional detailed CAD model."""
 from copy import deepcopy
 import os
 from pathlib import Path
@@ -12,15 +12,12 @@ WRIST_FOVY = 57.
 # MuJoCo camera: right/up/back. The URDF camera link is forward/left/up.
 LINK_FROM_CAMERA = np.array([[0.,0.,-1.],[-1.,0.,0.],[0.,1.,0.]])
 WRIST_JOINTS = ('camera_stand_joint','d435_camera_joint','camera_joint','camera_link_joint')
+BUILTIN_URDF = Path(__file__).with_name('scenery') / 'wrist-camera.urdf'
 
 
 def asset_urdf(robot_id='piper'):
-    if robot_id=='nero':
-        default = (Path.home()/'isaacsim'/'piper_isaac_sim_urdf_usd'/'USD'/'agx_arm_sim'
-                   /'agx_arm_description'/'urdf'/'nero_gripper_d435.urdf')
-        return Path(os.getenv('NERO_D435_URDF',default)).expanduser()
-    default = Path.home()/'文档'/'ChatGPT'/'vln_vla'/'assets'/'piper_d435'/'source'/'piper_d435_local.urdf'
-    return Path(os.getenv('PIPER_D435_URDF',default)).expanduser()
+    override = os.getenv('NERO_D435_URDF' if robot_id == 'nero' else 'PIPER_D435_URDF')
+    return Path(override).expanduser() if override else BUILTIN_URDF
 
 
 def urdf_mesh_path(source, filename):
@@ -94,8 +91,12 @@ def collada_to_obj(source, output):
 def attach_wrist(model,workspace,profile):
     source = asset_urdf(profile['id'])
     if not source.is_file():
-        return None
+        raise FileNotFoundError(f'腕部相机 URDF 不存在：{source}')
     root = ET.parse(source).getroot()
+    if source == BUILTIN_URDF and profile['id'] == 'nero':
+        # NERO's mount is on the opposite side of the gripper.
+        mount = root.find("joint[@name='camera_stand_joint']/origin")
+        mount.attrib.update(xyz='0.034 0.001 0.022', rpy='0 0 3.14')
     parent = model.find(".//body[@name='gripper_base']")
     sensor_from_gripper = np.eye(4)
     for name in WRIST_JOINTS:
@@ -109,11 +110,17 @@ def attach_wrist(model,workspace,profile):
         visual = root.find(f"link[@name='{link}']/visual")
         if visual is None:
             continue
-        mesh = urdf_mesh_path(source,visual.find('geometry/mesh').get('filename'))
-        obj = workspace/(link+'.obj')
-        collada_to_obj(mesh,obj)
-        ET.SubElement(model.find('asset'),'mesh',name=link,file=str(obj))
-        ET.SubElement(parent,'geom',name=link+'_visual',type='mesh',mesh=link,
+        box = visual.find('geometry/box')
+        if box is not None:
+            half_size = .5*np.fromstring(box.get('size'),sep=' ')
+            geometry = {'type':'box', 'size':' '.join(map(str,half_size))}
+        else:
+            mesh = urdf_mesh_path(source,visual.find('geometry/mesh').get('filename'))
+            obj = workspace/(link+'.obj')
+            collada_to_obj(mesh,obj)
+            ET.SubElement(model.find('asset'),'mesh',name=link,file=str(obj))
+            geometry = {'type':'mesh', 'mesh':link}
+        ET.SubElement(parent,'geom',name=link+'_visual',**geometry,
                       rgba='.18 .20 .24 1' if link=='camera_stand_link' else '.22 .25 .28 1',
                       contype='0',conaffinity='0',mass='0',**pose_attrs(transform(visual.find('origin'))))
     camera_in_link = np.eye(4)
@@ -137,12 +144,6 @@ def attach_overhead_housing(model):
     """Mount the same housing geometry around the fixed overhead optical frame."""
     overhead = model.find(".//body[@name='overhead_camera']")
     wrist = model.find(".//body[@name='camera_link']")
-    if wrist is None:
-        # Keep the fixed camera usable on a host without the optional D435 CAD.
-        ET.SubElement(overhead,'geom',name='overhead_d435_housing',type='box',
-                      pos='.0175 0 .0125',size='.045 .0125 .0125',
-                      rgba='.22 .25 .28 1',contype='1',conaffinity='15')
-        return
     optical_to_link = np.eye(4)
     optical_to_link[:3,:3] = LINK_FROM_CAMERA.T
     housing = ET.SubElement(overhead,'body',name='overhead_d435',**pose_attrs(optical_to_link))

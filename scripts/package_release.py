@@ -75,7 +75,7 @@ REQUIRED_FILES.update(f"examples/{name}{ext}" for name in EXAMPLES
 REQUIRED_FILES.update({
     "backend/workcell_display.py", "backend/scenery/lab.png", "backend/scenery/factory.png",
     "backend/piper_native.py", "backend/piper_platform.py", "backend/piper_vision.py",
-    "backend/piper_wrist.py", "backend/piper_rgb_window.py", "backend/vision_workcell.py",
+    "backend/piper_wrist.py", "backend/scenery/wrist-camera.urdf", "backend/piper_rgb_window.py", "backend/vision_workcell.py",
     "docs/PiPER视觉工位.md", "frontend/src/vision-workcell.ts", "scripts/piper_native_visuals.mjs",
     "vendor/meshoptimizer/meshopt_decoder.cjs", "vendor/licenses/npm/meshoptimizer/LICENSE.md",
     "vendor/mujoco-wheels.json",

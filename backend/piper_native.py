@@ -144,7 +144,7 @@ def add_web_visuals(model, workspace, profile):
     elif files:
         node = shutil.which('node')
         if node is None:
-            raise RuntimeError('原生配色转换需要 Node.js。')
+            raise RuntimeError('PiPER 原生模型转换需要 Node.js。请按 README 安装 nodejs，再从图形桌面终端重启服务。')
         command = [node,str(ROOT/'scripts/piper_native_visuals.mjs'),str(workspace),*map(str,files)]
         result = subprocess.run(command,capture_output=True,text=True,timeout=15)
         if result.returncode:
@@ -213,11 +213,8 @@ class NativeWorkcell:
         self.joints = np.array([self.model.joint(name).qposadr[0] for name in self.joint_names])
         self.pad = [self.model.geom('left_pad').id,self.model.geom('right_pad').id]
         self.objects = {name:self.model.geom(name).id for name in OBJECTS}
-        self.cameras = {'overhead':self.model.camera('overhead').id}
-        self.flange_from_wrist = None
-        if self.wrist_extrinsic is not None:
-            self.cameras['wrist'] = self.model.camera('wrist').id
-            self.calibrate_wrist()
+        self.cameras = {name:self.model.camera(name).id for name in ('overhead','wrist')}
+        self.calibrate_wrist()
         self.work_surfaces = {self.model.geom('desk').id}
         self.work_surfaces.update(i for i in range(self.model.ngeom)
                                   if self.model.geom(i).name.startswith(('tray_floor','tray_rim_')))
@@ -539,6 +536,13 @@ def main():
 
     try:
         params = json.loads(sys.stdin.readline())
+        if params['viewer']:
+            if not (os.getenv('DISPLAY') or os.getenv('WAYLAND_DISPLAY')):
+                raise RuntimeError('请在本机图形桌面的终端运行 ./start.sh，再打开 MuJoCo 原生窗口。')
+            try:
+                import tkinter
+            except ImportError as error:
+                raise RuntimeError('RGB 窗口需要 Python Tk。Ubuntu 可安装 python3-tk，再重启服务。') from error
         # Use compatible window and offscreen contexts in the visible process.
         os.environ['MUJOCO_GL'] = 'glfw' if params['viewer'] else 'egl'
         import mujoco
