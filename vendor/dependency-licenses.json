@@ -589,6 +589,15 @@
   },
   {
     "ecosystem": "python",
+    "name": "absl_py",
+    "version": "2.3.1",
+    "license": "Apache-2.0",
+    "files": [
+      "vendor/licenses/python/absl_py/absl_py-2.3.1.dist-info/licenses/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "python",
     "name": "annotated_types",
     "version": "0.8.0",
     "license": "MIT",
@@ -616,6 +625,15 @@
   },
   {
     "ecosystem": "python",
+    "name": "etils",
+    "version": "1.13.0",
+    "license": "See wheel METADATA and included license files",
+    "files": [
+      "vendor/licenses/python/etils/etils-1.13.0.dist-info/licenses/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "python",
     "name": "exceptiongroup",
     "version": "1.3.0",
     "license": "See wheel METADATA and included license files",
@@ -634,6 +652,25 @@
   },
   {
     "ecosystem": "python",
+    "name": "fsspec",
+    "version": "2026.1.0",
+    "license": "BSD-3-Clause",
+    "files": [
+      "vendor/licenses/python/fsspec/fsspec-2026.1.0.dist-info/licenses/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "python",
+    "name": "glfw",
+    "version": "2.10.0",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/python/glfw/glfw-2.10.0.dist-info/LICENSE.txt",
+      "vendor/licenses/python/glfw/native-3.4/LICENSE.md"
+    ]
+  },
+  {
+    "ecosystem": "python",
     "name": "h11",
     "version": "0.16.0",
     "license": "MIT",
@@ -648,6 +685,25 @@
     "license": "BSD-3-Clause",
     "files": [
       "vendor/licenses/python/idna/idna-3.20.dist-info/licenses/LICENSE.md"
+    ]
+  },
+  {
+    "ecosystem": "python",
+    "name": "importlib_resources",
+    "version": "6.5.2",
+    "license": "See wheel METADATA and included license files",
+    "files": [
+      "vendor/licenses/python/importlib_resources/importlib_resources-6.5.2.dist-info/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "python",
+    "name": "mujoco",
+    "version": "3.10.0",
+    "license": "Apache-2.0",
+    "files": [
+      "vendor/licenses/python/mujoco/mujoco-3.10.0.dist-info/licenses/LICENSE",
+      "vendor/licenses/python/mujoco/mujoco-3.10.0.dist-info/licenses/LICENSES_THIRD_PARTY.md"
     ]
   },
   {
@@ -698,6 +754,18 @@
     "license": "MIT",
     "files": [
       "vendor/licenses/python/pydantic_core/pydantic_core-2.50.5.dist-info/licenses/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "python",
+    "name": "pyopengl",
+    "version": "3.1.10",
+    "license": "See wheel METADATA and included license files",
+    "files": [
+      "vendor/licenses/python/pyopengl/OpenGL/DLLS/freeglut_COPYING.txt",
+      "vendor/licenses/python/pyopengl/OpenGL/DLLS/gle_COPYING",
+      "vendor/licenses/python/pyopengl/OpenGL/DLLS/gle_COPYING.src",
+      "vendor/licenses/python/pyopengl/source-3.1.10/license.txt"
     ]
   },
   {
@@ -774,6 +842,15 @@
     "license": "BSD",
     "files": [
       "vendor/licenses/python/wrapt/wrapt-1.17.3.dist-info/licenses/LICENSE"
+    ]
+  },
+  {
+    "ecosystem": "python",
+    "name": "zipp",
+    "version": "3.23.0",
+    "license": "MIT",
+    "files": [
+      "vendor/licenses/python/zipp/zipp-3.23.0.dist-info/licenses/LICENSE"
     ]
   }
 ]

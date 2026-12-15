@@ -76,6 +76,8 @@ REQUIRED_FILES.update({
     "backend/piper_native.py", "backend/piper_platform.py", "backend/piper_vision.py",
     "backend/piper_wrist.py", "backend/piper_rgb_window.py", "backend/vision_workcell.py",
     "docs/PiPER视觉工位.md", "frontend/src/vision-workcell.ts", "scripts/piper_native_visuals.mjs",
+    "vendor/meshoptimizer/meshopt_decoder.cjs", "vendor/licenses/npm/meshoptimizer/LICENSE.md",
+    "vendor/mujoco-wheels.json",
 })
 
 
@@ -179,6 +181,17 @@ def readiness(root: Path, selected: list[Path]) -> dict:
                 from verify_piper_sdk import verified_wheel
             verified_wheel(root)
         except (OSError, ValueError) as exc:
+            errors.append(str(exc))
+    mujoco_manifest = root / "vendor/mujoco-wheels.json"
+    if mujoco_manifest.is_file():
+        try:
+            for wheel in json.loads(mujoco_manifest.read_text())["wheels"]:
+                relative = "vendor/wheels/" + wheel["filename"]
+                if relative not in names:
+                    missing.append(relative)
+                elif hashlib.sha256((root / relative).read_bytes()).hexdigest() != wheel["sha256"]:
+                    errors.append("SHA-256 mismatch: " + relative)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
             errors.append(str(exc))
     examples = [name for name in names if name.startswith("examples/")
                 and name.endswith(".piper.json")]

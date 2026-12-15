@@ -10,7 +10,7 @@
 
 ## 快速开始
 
-准备 Git、Linux x86_64、带有 `venv` 的 Python 3.10 或 3.12，以及支持 WebGL 的浏览器。新环境建议使用 Python 3.12。仓库附带预构建网页和离线依赖。修改前端时才需要 Node.js 20 或更新版本。
+准备 Git、Linux x86_64、带有 `venv` 的 Python 3.10 或 3.12，以及支持 WebGL 的浏览器。新环境建议使用 Python 3.12。仓库附带预构建网页和 Linux x86_64 离线 wheels。普通网页仿真无需 Node.js。使用原生 MuJoCo 工位需要图形桌面、支持 OpenGL 的驱动、Node.js 20 或更新版本和系统的 Python Tk（Ubuntu 的 `python3-tk`），相机窗口通过 Tk 显示。
 
 ### 1. 克隆仓库
 
@@ -28,9 +28,15 @@ cd robot_arm-web
 ./start.sh --robot piper
 ```
 
+安装脚本在项目下创建或复用 `.venv`，同时安装网页后端和 MuJoCo 3.10.0。发布包中包含 Python 3.10 和 3.12 的 Linux x86_64 wheels（glibc 2.27 或更新版本）。
+
 ### 3. 运行第一个示例
 
 打开 `http://127.0.0.1:8000/`，选 **示例库 → Hello Piper → 仿真运行**。仿真模式无需配置 CAN 或 AI 密钥。服务在终端前台运行，按 `Ctrl+C` 停止。
+
+### 4. 打开 MuJoCo 工位
+
+在网页选择 **PiPER、PiPER X 或 NERO**，打开右侧 **mujoco → 打开原生窗口**。网页后端和原生工位默认使用同一个项目 `.venv`。原生工位会启动独立进程，支持物理接触、碰撞和 RGB-D 抓放。操作流程见 `docs/PiPER视觉工位.md`。
 
 | 机型 | 启动参数 | 真机驱动 |
 | --- | --- | --- |

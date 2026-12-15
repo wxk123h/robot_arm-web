@@ -2,13 +2,16 @@
 
 ## 启动
 
-PiPER Blocks 网页负责发指令和显示反馈。场景在独立进程中的 MuJoCo 官方原生窗口内运行。该进程直接导入当前机型的 URDF（PiPER、PiPER X 或 NERO），再加载桌面、工件和相机。项目中的 GLB 网格在本地即时转换为 MuJoCo 可加载的 OBJ。PiPER 和 PiPER X 使用 URDF 所引用 CAD 的顶点配色，NERO 使用同一批 CAD 资源的分件漫反射颜色。碰撞计算沿用 URDF 碰撞几何。首次打开工位需要 Node.js 和前端已有的 meshoptimizer 依赖。
+PiPER Blocks 网页负责发指令和显示反馈。场景在独立进程中的 MuJoCo 官方原生窗口内运行。该进程直接导入当前机型的 URDF（PiPER、PiPER X 或 NERO），再加载桌面、工件和相机。项目中的 GLB 网格在本地即时转换为 MuJoCo 可加载的 OBJ。PiPER 和 PiPER X 使用 URDF 所引用 CAD 的顶点配色，NERO 使用同一批 CAD 资源的分件漫反射颜色。碰撞计算沿用 URDF 碰撞几何。PiPER 和 PiPER X 转换彩色网格时使用 Node.js 和项目随附的 meshoptimizer 解码器。
 
-原生窗口需要桌面会话和带 MuJoCo 3.10.0 的 Python 环境。用以下命令从项目根目录启动。若 MuJoCo 位于另一个已有环境，启动时将 `PIPER_MUJOCO_PYTHON` 设为该环境的 Python 可执行文件路径。
+原生窗口需要图形桌面、支持 OpenGL 的驱动和 Node.js 20 或更新版本。相机窗口使用系统 Python 的 Tk，Ubuntu 可安装 `python3-tk`。在项目根目录执行以下命令，安装脚本会把 MuJoCo 3.10.0 安装到项目的 `.venv`。
 
 ```bash
+./install.sh --offline
 ./start.sh --robot piper
 ```
+
+工作台和原生工位默认使用同一个 `.venv`。开发时可以通过 `PIPER_MUJOCO_PYTHON` 显式指定另一个 Python 可执行文件。
 
 纯仿真服务支持 PiPER、PiPER X 与七轴 NERO。顶部选择机型后，点对应的原生工位入口。切换机型时会退出原实例。NERO 的取放桌和俯视相机相对其 URDF 基座绕 Z 轴转 180°，位于自然前伸一侧。PiPER 的前、左、上分别为 +X、+Y、+Z，NERO 为 −X、−Y、+Z。URDF 的基座、零位与 TCP 定义保持一致，工作空间按各自机型配置。PiPER X 与 NERO 的虚拟开度关节用于网页模型，MuJoCo 分别驱动原 URDF 定义的两根夹指滑动轴，并从两侧的位移计算实际开度。
 

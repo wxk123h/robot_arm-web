@@ -8,6 +8,8 @@
 - DejaVu Sans：用于 PDF 的嵌入式拉丁字符，保留其完整许可证。
 - Droid Sans Fallback：Google Corp.，Apache-2.0；作为离线中文字体回退；未修改原字体。
 - Blockly：Apache-2.0；Three.js/URDF Loader 等按各自包的许可保留。
+- MuJoCo 3.10.0 及其 Python 依赖来自官方 PyPI wheels，下载来源和 SHA-256 见 `mujoco-wheels.json`。MuJoCo 的 Apache-2.0 及随包第三方许可见 `licenses/python/mujoco/`。
+- 原生工位使用 `vendor/meshoptimizer/meshopt_decoder.cjs`，内容来自 npm 的 meshoptimizer 0.18.1 `meshopt_decoder.js`。MIT 许可见 `licenses/npm/meshoptimizer/LICENSE.md`。
 
 | 类型 | 包 | 版本 | 许可声明 | 本地许可副本 |
 | --- | --- | --- | --- | --- |
@@ -77,18 +79,25 @@
 | npm | ws | 8.23.1 | MIT | 1 file(s) |
 | npm | xml-name-validator | 5.0.0 | Apache-2.0 | 1 file(s) |
 | npm | xmlchars | 2.2.0 | MIT | 1 file(s) |
+| python | absl_py | 2.3.1 | Apache-2.0 | 1 file(s) |
 | python | annotated_types | 0.8.0 | MIT | 1 file(s) |
 | python | anyio | 4.16.0 | MIT | 1 file(s) |
 | python | click | 8.5.1 | BSD-3-Clause | 1 file(s) |
+| python | etils | 1.13.0 | See wheel METADATA and included license files | 1 file(s) |
 | python | exceptiongroup | 1.3.0 | See wheel METADATA and included license files | 1 file(s) |
 | python | fastapi | 0.115.12 | See wheel METADATA and included license files | 1 file(s) |
+| python | fsspec | 2026.1.0 | BSD-3-Clause | 1 file(s) |
+| python | glfw | 2.10.0 | MIT | 2 file(s) |
 | python | h11 | 0.16.0 | MIT | 1 file(s) |
 | python | idna | 3.20 | BSD-3-Clause | 1 file(s) |
+| python | importlib_resources | 6.5.2 | See wheel METADATA and included license files | 1 file(s) |
+| python | mujoco | 3.10.0 | Apache-2.0 | 2 file(s) |
 | python | numpy | 2.2.6 | Copyright (c) 2005-2024, NumPy Developers. | 4 file(s) |
 | python | packaging | 26.4 | Apache-2.0 OR BSD-2-Clause | 3 file(s) |
 | python | piper_sdk | 0.7.0a1 | MIT License | 1 file(s) |
 | python | pydantic | 2.14.4 | MIT | 1 file(s) |
 | python | pydantic_core | 2.50.5 | MIT | 1 file(s) |
+| python | pyopengl | 3.1.10 | See wheel METADATA and included license files | 4 file(s) |
 | python | python_can | 4.6.1 | LGPL-3.0-only | 1 file(s) |
 | python | scipy | 1.15.3 | Copyright (c) 2001-2002 Enthought, Inc. 2003-2024, SciPy Developers. | 5 file(s) |
 | python | starlette | 0.46.2 | BSD-3-Clause | 1 file(s) |
@@ -97,6 +106,7 @@
 | python | uvicorn | 0.34.3 | BSD-3-Clause | 1 file(s) |
 | python | websockets | 15.0.1 | BSD-3-Clause | 1 file(s) |
 | python | wrapt | 1.17.3 | BSD | 1 file(s) |
+| python | zipp | 3.23.0 | MIT | 1 file(s) |
 
 完整列表与相对路径见 `dependency-licenses.json`。部分纯元数据包未附独立 LICENSE 文件，原 wheel / npm 包元数据仍保留；这不自动改变上游许可。
 

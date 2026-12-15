@@ -1,9 +1,6 @@
 import {readFile, writeFile} from 'node:fs/promises';
-import {createRequire} from 'node:module';
 import {basename, join} from 'node:path';
-
-const require = createRequire(new URL('../frontend/package.json', import.meta.url));
-const {MeshoptDecoder} = require('meshoptimizer');
+import MeshoptDecoder from '../vendor/meshoptimizer/meshopt_decoder.cjs';
 const [destination, ...sources] = process.argv.slice(2);
 await MeshoptDecoder.ready;
 

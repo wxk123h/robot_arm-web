@@ -142,7 +142,7 @@ def add_web_visuals(model, workspace, profile):
     elif files:
         node = shutil.which('node')
         if node is None:
-            raise RuntimeError('原生配色转换需要 Node.js 和网页项目的 meshoptimizer 依赖。')
+            raise RuntimeError('原生配色转换需要 Node.js。')
         command = [node,str(ROOT/'scripts/piper_native_visuals.mjs'),str(workspace),*map(str,files)]
         result = subprocess.run(command,capture_output=True,text=True,timeout=15)
         if result.returncode:

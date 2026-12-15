@@ -21,7 +21,7 @@ def workcell(request):
     probe = subprocess.run([python,'-c','import mujoco; assert mujoco.__version__=="3.10.0"'],
                            capture_output=True)
     if probe.returncode:
-        pytest.skip('Configure PIPER_MUJOCO_PYTHON to test the native workcell.')
+        pytest.skip('Install the pinned MuJoCo dependency with ./install.sh to test the native workcell.')
     robot = getattr(request,'param','piper')
     settings = load_student_settings(robot)
     kin = Kinematics(settings.tcp_mm,robot_id=robot)

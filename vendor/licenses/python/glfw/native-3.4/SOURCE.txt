@@ -1,0 +1,2 @@
+https://raw.githubusercontent.com/glfw/glfw/3.4/LICENSE.md
+SHA-256 149704059b5d0bf551637e50042dd4de9c2cae921021f6636298911e3a5f9462
