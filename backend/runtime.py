@@ -13,6 +13,7 @@ from .interaction import Interaction
 from .classroom import MotionLock, motion_requested
 from .gripper_control import GripperControl, station_effort_unit, verify_effort_contract
 from .joint_trajectories import JointTrajectories
+from .block_resources import BlockResources
 from .feedback_view import compare_state
 
 _NO_CONDITION=object()
@@ -419,20 +420,22 @@ class Runtime:
 
     def start_snapshot(self,mode):
         return copy.deepcopy(self.hardware.read_state() if mode=='real' and self.hardware else self.sim.read_state())
-    async def prepare(self,project,mode='sim',cycles=1):
+    async def prepare(self,project,mode='sim',cycles=1,resources=None):
         if mode=='real':verify_effort_contract(self,project)
         validate_project(project,self.robot_id)
         start=self.start_snapshot(mode);planner=self.planner;settings=self.settings
         sdk_speed=self.sdk_speed if mode=='real' else None
         generation=self.generation
         if type(cycles) is not int or not 1<=cycles<=1000:raise ProgramError('CYCLE_LIMIT','循环次数需为 1～1000。')
+        resources = resources or BlockResources(self.vision if mode == 'sim' else None)
         def prepare_cycles():
+            resources.prepare(project, self.joint_trajectories, planner, mode == 'real')
             current=start;result=None;deadline=time.perf_counter()+15
             for cycle in range(cycles):
                 if time.perf_counter()>deadline:raise ProgramError('PREVIEW_CANCELLED','循环预演超过计算预算，请减少次数。')
                 part=preflight(project,planner,settings,current,lambda:generation!=self.generation,
                                elapsed_start=result['duration'] if result is not None else 0,sdk_speed=sdk_speed,
-                               fast_simulation=mode=='sim' and not self.vision)
+                               fast_simulation=mode=='sim' and not self.vision, resources=resources)
                 if result is None:result=part
                 else:
                     offset=result['duration'];result['trace'].extend({**f,'t':f['t']+offset} for f in part['trace'])
@@ -448,7 +451,7 @@ class Runtime:
             return result
         result=await asyncio.to_thread(prepare_cycles)
         return result
-    async def launch(self,client,project,mode='sim',single=False,cycles=1,from_block=None,confirmed=False,*,unlock_code=None):
+    async def launch(self,client,project,mode='sim',single=False,cycles=1,from_block=None,confirmed=False,*,unlock_code=None,python_program=None):
         self.require_owner(client)
         if self.estop:raise ProgramError('ESTOP_ACTIVE','请先确认并解除软件急停。')
         if self.busy:raise ProgramError('RUN_BUSY','已有程序运行或暂停。请先停止。')
@@ -466,7 +469,11 @@ class Runtime:
             self.interaction.invalidate('开始准备积木程序', clear=True)
         stamp=self.generation
         review_revision=self.motion_lock.revision
-        preview=await self.prepare(project,mode,cycles)
+        resources = BlockResources(self.vision if mode == 'sim' else None)
+        preview=await self.prepare(project,mode,cycles,resources)
+        resources.detections = None
+        if resources.tracks and (self.joint_trajectories.capture or self.joint_trajectories.saving):
+            raise ProgramError('JOINT_BUSY', '请先结束轨迹录制和保存。')
         if stamp!=self.generation or self.estop or client!=self.owner:raise ProgramError('CANCELLED','准备期间任务已取消。')
         if preview['duration']>self.settings.max_runtime:raise ProgramError('RUNTIME_LIMIT','循环总时长超过设置上限。')
         if mode=='real':
@@ -492,7 +499,9 @@ class Runtime:
         self.run={'status':'running','block':None,'elapsed':0,'cycle':0,'total_duration':preview['duration'],'steps':len(preview['steps']),'completed':[]}
         await self.emit({'type':'preview',**preview})
         self.command_q=None
-        self.task=asyncio.create_task(self.execute(project,preview,cycles,stamp))
+        if python_program:
+            self.run['python_id'] = python_program.run_id
+        self.task=asyncio.create_task(self.execute(project,preview,cycles,stamp,resources,python_program))
     async def return_zero(self,client,requested_mode):
         self.require_owner(client)
         if requested_mode!=self.mode or self.mode not in ('sim','real'):
@@ -733,7 +742,15 @@ class Runtime:
         finally:
             self.in_motion=False
 
-    async def execute(self,project,preview,cycles,stamp):
+    async def _actions(self, ctx, project, python_program):
+        if python_program:
+            async for action in python_program.actions(ctx, self):
+                yield action
+        else:
+            for action in ctx.walk(project['program']):
+                yield action
+
+    async def execute(self,project,preview,cycles,stamp,resources=None,python_program=None):
         start_time=time.monotonic();ctx=None
         sdk_driver=self.hardware if self.mode=='real' else None
         try:
@@ -742,13 +759,38 @@ class Runtime:
                 if sdk_driver:
                     ctx.speed=self.sdk_speed
                     sdk_driver.joint_speed=self.sdk_speed
-                for action in ctx.walk(project['program']):
+                ctx.resources = resources
+                async for action in self._actions(ctx, project, python_program):
                     await self.checkpoint();bid=action.get('id');op=action['op'];self.run['block']=bid
                     if action.get('breakpoint'):
                         self.pause_requested=True;self.driver.hold();await self.log('已到达断点。');await self.checkpoint()
                     await self.emit({'type':'run',**self.run})
                     if time.monotonic()-start_time>self.settings.max_runtime or ctx.elapsed>self.settings.max_runtime:raise ProgramError('RUNTIME_LIMIT','实际运行时间已达到上限。')
-                    if op in MOTION_OPS:
+                    if op == 'trajectory':
+                        if not self.driver.read_state().enabled:
+                            raise ProgramError('MISSING_ENABLE', '轨迹回放前需要使能机械臂。')
+                        start = self.driver.read_state().q
+                        self.run['trajectory_id'] = action['trajectory_id']
+                        if sdk_driver:
+                            points = resources.tracks[action['trajectory_id']]
+                            planner = self.planner
+                            bank = self.joint_trajectories
+                            await asyncio.to_thread(planner.check_joint_path, np.asarray(start), np.asarray(points[0][1]))
+                            _, schedule = await asyncio.to_thread(bank.schedule, points, action.get('speed', 1),
+                                                                 self.settings.max_velocity)
+                            timed = [(t, sample[1]) for t, sample in zip(schedule, points)]
+                            await self.checkpoint()
+                            bank._sample(sdk_driver, self.kin.dof)
+                            await bank.play_points(sdk_driver, timed, self.kin.dof)
+                            ctx.elapsed = self.run['elapsed']
+                        else:
+                            approach, path = await asyncio.to_thread(resources.paths, self.planner, start, action)
+                            await self.move(approach, ctx)
+                            await self.move(path, ctx)
+                        self.run.pop('trajectory_id', None)
+                    elif op == 'capture_rgbd':
+                        await asyncio.to_thread(resources.capture)
+                    elif op in MOTION_OPS:
                         options={'geometry':True,'sdk_speed':self.sdk_speed} if sdk_driver else {}
                         qs=await asyncio.to_thread(motion_target,action,ctx,self.driver.read_state(),self.planner,**options)
                         self.ghost_target=qs[-1].tolist()
@@ -781,10 +823,16 @@ class Runtime:
                     elif op=='wait':await self.delay(action['seconds'],ctx)
                     elif op=='wait_until':await self.delay(action.get('timeout',10),ctx,action['condition'])
                     elif op=='checkpoint' and action.get('condition_poll') is True:await self.delay(CONDITION_POLL_SECONDS,ctx)
-                    elif op=='print':await self.log(action.get('value',''))
+                    elif op=='print':
+                        value = action.get('value', '')
+                        if python_program:
+                            python_program.log(value)
+                        await self.log(value)
                     elif op=='record':
                         s=self.driver.read_state();p={'q':s.q,'gripper':s.gripper};ctx.project.setdefault('poses',{})[action['name']]=p
                         await self.emit({'type':'pose_recorded','name':action['name'],'pose':p})
+                    if resources and resources.scene and (op in MOTION_OPS or op in ('trajectory','gripper')):
+                        resources.view_changed = True
                     if bid and bid not in self.run['completed']:self.run['completed'].append(bid)
                     if self.single_step and op!='checkpoint':
                         self.pause_requested=True;self.driver.hold()
@@ -802,9 +850,13 @@ class Runtime:
         except Exception as e:
             self.driver.hold();self.run['status']='error';self.receipts.clear();await self.emit(ProgramError('INTERNAL',f'执行失败，已停止：{type(e).__name__}: {e}',self.run.get('block')).payload())
         finally:
+            if python_program:
+                python_program.stop()
             if sdk_driver:sdk_driver.joint_speed=self.sdk_speed
             self.in_motion=False
+            self.run.pop('trajectory_id', None)
             await self.emit({'type':'run',**self.run})
+        return self.run['status']
     async def command(self,client,msg,*,intake_revision=None):
         typ=msg.get('type')
         if typ=='heartbeat':
@@ -883,9 +935,9 @@ class Runtime:
             elif typ=='pause':
                 self.end_tcp_drag()
                 if self.busy and (self.run.get('operation') in ('gripper','vision-grasp') or
-                                  (self.mode=='real' and self.run.get('operation')=='joint-trajectory')):
+                                  (self.mode=='real' and (self.run.get('operation')=='joint-trajectory' or self.run.get('trajectory_id')))):
                     reason={'gripper':'已停止夹爪操作。','joint-trajectory':'已停止关节轨迹回放。',
-                            'vision-grasp':'已停止视觉抓放。'}[self.run['operation']]
+                            'vision-grasp':'已停止视觉抓放。'}.get(self.run.get('operation'),'已停止关节轨迹回放。')
                     await self.hard_stop(reason)
                     return
                 self.motion_lock.clear()

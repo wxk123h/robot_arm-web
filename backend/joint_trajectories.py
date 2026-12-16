@@ -376,14 +376,16 @@ class JointTrajectories:
         await rt.emit({'type': 'run', **rt.run})
 
     @staticmethod
-    def _simulated_paths(planner,start,points):
-        settings = planner.safety.settings
+    def schedule(points, speed, max_velocity):
         q = np.asarray([q for _,q in points])
         times = np.asarray([t for t,_ in points])
-        steps = np.max(np.abs(np.diff(q,axis=0)),axis=1)/settings.max_velocity
-        # Preserve recorded timing, stretching intervals that exceed the
-        # simulated joint-speed limit. Use the standard execution time step.
-        schedule = np.r_[0.,np.cumsum(np.maximum(np.diff(times),steps))]
+        steps = np.max(np.abs(np.diff(q,axis=0)),axis=1)/max_velocity
+        return q, np.r_[0.,np.cumsum(np.maximum(np.diff(times) / speed,steps))]
+
+    @staticmethod
+    def _simulated_paths(planner,start,points,speed=1.):
+        settings = planner.safety.settings
+        q, schedule = JointTrajectories.schedule(points, speed, settings.max_velocity)
         approach = planner.joint(start,q[0],settings.speed)
         n = max(1,math.ceil(schedule[-1]/DT))
         if (n+len(approach)-1)*DT>settings.max_runtime:
@@ -429,6 +431,30 @@ class JointTrajectories:
                 raise ProgramError('JOINT_ARRIVAL', '关节目标未在规定时间内到位，回放已停止。')
             await asyncio.sleep(PERIOD)
 
+    async def play_points(self, driver, points, dof):
+        rt = self.rt
+        first = points[0][1]
+        driver.send_joints(first)
+        issued = time.monotonic()
+        rt.command_q = first
+        await self._arrival(driver, first, issued, dof)
+
+        elapsed = rt.run.get('elapsed', 0.)
+        last_time = 0.
+        for stamp, q in points[1:]:
+            # Avoid bursts if scheduling overruns. Preserve each recorded interval.
+            due = time.monotonic() + stamp - last_time
+            while due > time.monotonic():
+                await rt.checkpoint()
+                await asyncio.sleep(max(0, min(PERIOD, due - time.monotonic())))
+            await rt.checkpoint()
+            driver.send_joints(q)
+            issued = time.monotonic()
+            rt.command_q = q
+            rt.run['elapsed'] = elapsed + float(stamp)
+            last_time = stamp
+        await self._arrival(driver, points[-1][1], issued, dof)
+
     async def _replay(self, driver, header, points):
         rt = self.rt
         sent = False
@@ -451,25 +477,7 @@ class JointTrajectories:
                     raise ProgramError('ENABLE_TIMEOUT', '回放使能超时。')
                 await asyncio.sleep(PERIOD)
             await rt.checkpoint()
-            driver.send_joints(first)
-            issued = time.monotonic()
-            rt.command_q = first
-            await self._arrival(driver, first, issued, header['dof'])
-
-            last_time = 0.
-            for stamp, q in points[1:]:
-                # Avoid bursts if scheduling overruns. Preserve each recorded interval.
-                due = time.monotonic() + stamp - last_time
-                while due > time.monotonic():
-                    await rt.checkpoint()
-                    await asyncio.sleep(max(0, min(PERIOD, due - time.monotonic())))
-                await rt.checkpoint()
-                driver.send_joints(q)
-                issued = time.monotonic()
-                rt.command_q = q
-                rt.run['elapsed'] = stamp
-                last_time = stamp
-            await self._arrival(driver, points[-1][1], issued, header['dof'])
+            await self.play_points(driver, points, header['dof'])
             rt.run['status'] = 'completed'
             await rt.log(f'关节轨迹回放完成，发送 {len(points)} 个记录点。')
         except asyncio.CancelledError:

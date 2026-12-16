@@ -28,6 +28,8 @@ type Hooks = {
  nameFile: (file: JointTrajectoryFile) => void;
  confirmReplay: (file: JointTrajectoryFile) => void;
  confirmDelete: (file: JointTrajectoryFile) => void;
+ setTracks: (files: JointTrajectoryFile[]) => void;
+ insert: (id: string) => void;
 };
 
 const endpoint='/api/joint-trajectories';
@@ -40,6 +42,7 @@ export class JointTrajectoriesPanel {
  private files: JointTrajectoryFile[]=[];
  private selected='';
  private requestedRevision=-1;
+ private request=0;
  private pending=false;
 
  constructor(private hooks: Hooks){}
@@ -52,6 +55,7 @@ export class JointTrajectoriesPanel {
    <div class="button-row joint-trajectory-actions">
     <select id="joint-trajectory-files" aria-label="选择关节轨迹文件"><option value="">选择轨迹文件</option></select>
     <button type="button" id="joint-trajectory-play" disabled>真机回放</button>
+    <button type="button" id="joint-trajectory-insert" disabled>加入程序</button>
     <button type="button" id="joint-trajectory-delete" title="删除选中的轨迹文件" disabled>删除</button>
    </div>
    <p class="panel-caption" id="joint-trajectory-detail"></p>`;
@@ -61,6 +65,9 @@ export class JointTrajectoriesPanel {
   this.element<HTMLButtonElement>('play').onclick=()=>{
    const selected=this.files.find(file=>file.id===this.selected);
    if(selected)this.hooks.confirmReplay(selected);
+  };
+  this.element<HTMLButtonElement>('insert').onclick=()=>{
+   if(this.selected)this.hooks.insert(this.selected);
   };
   this.element<HTMLButtonElement>('delete').onclick=()=>{
    const selected=this.files.find(file=>file.id===this.selected);
@@ -86,21 +93,27 @@ export class JointTrajectoriesPanel {
  }
 
  async reload(){
-  if(!this.root?.isConnected||!this.hooks.owner())return;
-  const root=this.root;
+  if(!this.hooks.owner())return;
+  const request=++this.request;
   try{
-   this.files=await (await this.hooks.api(endpoint)).json();
-   if(this.root!==root||!root.isConnected)return;
-   this.showFiles();
-   this.update();
+   const files=await (await this.hooks.api(endpoint)).json() as JointTrajectoryFile[];
+   if(request!==this.request||!this.hooks.owner())return;
+   this.files=files;
+   this.hooks.setTracks(files);
+   if(this.root?.isConnected){this.showFiles();this.update();}
   }catch(error){
-   if(this.root===root&&root.isConnected)this.hooks.notify(String(error),'error');
+   if(request===this.request)this.hooks.notify(String(error),'error');
   }
  }
 
  update(){
-  if(!this.root?.isConnected)return;
   const state=this.hooks.state(), capture=state?.joint_trajectory, owner=this.hooks.owner();
+  if(!owner)this.requestedRevision=-1;
+  if(owner&&capture&&this.requestedRevision!==capture.revision){
+   this.requestedRevision=capture.revision;
+   void this.reload();
+  }
+  if(!this.root?.isConnected)return;
   const active=!!capture?.recording, occupied=['running','paused'].includes(state?.run.status);
   const record=this.element<HTMLButtonElement>('record');
   const sim=state?.mode==='sim';
@@ -130,10 +143,7 @@ export class JointTrajectoriesPanel {
   this.element<HTMLButtonElement>('delete').disabled=!owner||!file||this.pending||playing;
   const detailText=file?`${sourceLabels[file.source]} · ${file.sample_count} 点 · ${file.duration.toFixed(2)} s · ${file.sample_hz.toFixed(1)} Hz`:'';
   if(detail.textContent!==detailText)detail.textContent=detailText;
-  if(owner&&capture&&this.requestedRevision!==capture.revision){
-   this.requestedRevision=capture.revision;
-   void this.reload();
-  }
+  this.element<HTMLButtonElement>('insert').disabled=!owner||!file||occupied||this.pending||active;
  }
 
  async rename(id: string, name: string){

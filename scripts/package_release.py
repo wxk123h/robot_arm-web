@@ -68,6 +68,7 @@ for model_dir in ("frontend/public/urdf/piper_x", "frontend/dist/urdf/piper_x"):
         collision="flange" if visual=="flange_link" else visual
         REQUIRED_FILES.update({f"{model_dir}/{visual}.visual.glb",f"{model_dir}/collision/{collision}.stl"})
 REQUIRED_FILES.update({"frontend/public/urdf/nero/nero.urdf","frontend/public/urdf/midi/midi.urdf","frontend/dist/urdf/nero/nero.urdf","frontend/dist/urdf/midi/midi.urdf","backend/connections.py","backend/classroom.py","backend/ai.py","frontend/src/ai_panel.ts","scripts/can_tools.py","backend/drivers/nero.py","backend/drivers/midi.py","vendor/nero_sdk/LICENSE","examples/nero/01-hello-nero.piper.json","examples/midi/01-hello-midi.piper.json"})
+REQUIRED_FILES.add("examples/12-mujoco-sort.piper.json")
 REQUIRED_FILES.update(f"examples/{name}{ext}" for name in EXAMPLES
                       for ext in (".piper.json", ".gif"))
 
@@ -78,7 +79,8 @@ REQUIRED_FILES.update({
     "backend/piper_wrist.py", "backend/scenery/wrist-camera.urdf", "backend/piper_rgb_window.py", "backend/vision_workcell.py",
     "docs/PiPER视觉工位.md", "frontend/src/vision-workcell.ts", "scripts/piper_native_visuals.mjs",
     "vendor/meshoptimizer/meshopt_decoder.cjs", "vendor/licenses/npm/meshoptimizer/LICENSE.md",
-    "vendor/mujoco-wheels.json",
+    "vendor/mujoco-wheels.json", "backend/block_resources.py", "backend/python_runner.py",
+    "backend/agilex_blocks/__init__.py", "backend/agilex_blocks/archive.py", "frontend/src/python-panel.ts",
 })
 
 

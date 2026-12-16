@@ -264,6 +264,17 @@ async def test_estop_interrupts_condition_wait_without_receipt(rt):
 
 @pytest.mark.parametrize('path',sorted((ROOT/'examples').glob('*.piper.json')),ids=lambda p:p.stem)
 async def test_existing_example_completes_full_accelerated_mock(path,monkeypatch,request):
+    if path.name=='12-mujoco-sort.piper.json':
+        # This example relies on contact physics. Test the Mock boundary here,
+        # and run the complete program with scripts.check_blockly_sort.
+        rt=Runtime(hardware=None)
+        rt.owner='offline'
+        try:
+            with pytest.raises(ProgramError) as error:
+                await rt.launch('offline',json.loads(path.read_text()))
+            assert error.value.code=='OBB_SCENE' and not rt.sim.commands
+        finally:await rt.shutdown()
+        return
     # Verify every interpreter action and Mock command, not physical timing.
     # time_scale advances Mock's explicit model clock; yielding without a wall
     # delay keeps this offline regression finite and does not touch any driver.

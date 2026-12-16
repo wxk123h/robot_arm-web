@@ -41,6 +41,7 @@ export const conditionChoices = [
   ['关节到达角度','JOINT_AT','p_joint_at'],
   ['已移动到姿态','POSE_AT','p_pose_at'],
   ['关节角度比较','JOINT_TEST','p_joint_test'],
+  ['夹爪是否夹持物体','HOLDING','p_holding'],
   ['夹爪开度比较','GRIPPER','p_gripper_test'],
   ['末端坐标比较','TCP','p_tcp_test'],
   ['运行时间达到','TIME','p_time_test'],
@@ -51,6 +52,7 @@ B.defineBlocksWithJsonArray([
     [joint,number('TARGET',30),number('TOL',0.5,0.001)],
     '用当前关节反馈判断。目标 30°、误差 ±0.5° 时，29.5° 到 30.5°（含边界）均成立。'),
   predicate('p_joint_test','%1 当前角度 %2 %3 °',[joint,order,number('TARGET',30)],'每次判断时读取指定关节的角度。'),
+  predicate('p_holding','夹爪是否夹持物体',[],'仅原生 MuJoCo 工位。两侧指垫对同一工件的接触力均超过 0.08 N。不能保证后续不会滑落。'),
   predicate('p_gripper_test','夹爪开度 %1 %2 mm',[order,number('TARGET',5,0)],'比较当前开度与阈值。开度本身不能证明已经抓牢。'),
   predicate('p_tcp_test','末端 %1 %2 %3 mm',[
     {type:'field_dropdown',name:'AXIS',options:[['X','1'],['Y','2'],['Z','3']]}, order, number('TARGET',100)],
@@ -70,6 +72,7 @@ export function compilePredicate(b:B.Block) {
   const target=Number(b.getFieldValue('TARGET'));
   const axis=()=>({get:'joint',index:Number(b.getFieldValue('J'))});
   switch(b.type){
+    case 'p_holding': return {get:'holding'};
     case 'p_pose_at': {
       const pose=b.getFieldValue('POSE'),tolerance=b.getFieldValue('TOL');
       if(!validPoseName(pose))throw new Error('请选择要判断的姿态；此条件不会移动机械臂。');
@@ -88,6 +91,7 @@ export function compilePredicate(b:B.Block) {
 // Restore a readable robot predicate when importing an AST without a workspace.
 // Only recognize an exact shape representable by its fields; leave other expressions intact.
 export function identifyPredicate(x:any):{type:string;fields:Record<string,number|string>}|undefined {
+  if(x?.get==='holding')return {type:'p_holding',fields:{}};
   if(x?.get==='at_pose') {
     const tolerance=x.tolerance===undefined?.5:x.tolerance;
     if(validPoseName(x.pose)&&typeof tolerance==='number'&&Number.isFinite(tolerance)&&tolerance>=0&&tolerance<=1e9)

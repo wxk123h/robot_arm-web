@@ -6,7 +6,7 @@ from .safety import ProgramError,finite,sdk_speed_percent
 from .models import robot_profile
 from .planner import simulation_motion_samples
 
-OPS={'enable','disable','home','zero','rest','speed','wait','wait_until','print','movej','joint','relative_joint','movel','linear_pose','shift','rotate','gripper','record','set','change','repeat','while','for','if','call','checkpoint','list_set','list_remove'}
+OPS={'trajectory','capture_rgbd','enable','disable','home','zero','rest','speed','wait','wait_until','print','movej','joint','relative_joint','movej_xyz','movel','linear_pose','shift','rotate','gripper','record','set','change','repeat','while','for','if','call','checkpoint','list_set','list_remove'}
 CONDITION_POLL_SECONDS=.02
 
 def without_pose_images(project):
@@ -38,6 +38,9 @@ def validate_project(project,robot_id=None):
     for name,pose in project.get('poses',{}).items():
         if not isinstance(pose,dict) or len(name)>80:raise ProgramError('POSE_FORMAT','姿态名称或数据无效。')
         finite(pose.get('q'),profile['dof']);finite([pose.get('gripper',35)],1)
+    from .block_resources import references, validate_reference
+    for ref in references([project.get('program', []), project.get('functions', {})]):
+        validate_reference(ref)
     count=0
     def visit(nodes,depth=0):
         nonlocal count
@@ -61,7 +64,9 @@ class Context:
     def __init__(self,project,kin,state,settings):
         self.project=copy.deepcopy(project);self.kin=kin;self.state=state;self.settings=settings
         self.vars={};self.elapsed=0;self.speed=30;self.count=0;self.rng=random.Random(0);self.call_depth=0
+        self.preview_only=False
         self.condition_evaluations=0;self._condition_state=None
+        self.resources = None
     @staticmethod
     def boolean(value):
         if not isinstance(value,(bool,np.bool_)):
@@ -108,6 +113,15 @@ class Context:
                     else:self.vars.pop(p,None)
         if 'get' in x:
             state=self._condition_state if self._condition_state is not None else self.state();key=x['get']
+            if key == 'holding':
+                if self.resources is None or self.resources.scene is None:
+                    raise ProgramError('HOLDING_UNAVAILABLE','夹爪是否夹持物体需要原生 MuJoCo 工位的双指接触力反馈。')
+                objects=self.resources.scene.scene_state()['objects']
+                return any(len(o['forces_n'])==2 and min(o['forces_n'])>.08 for o in objects.values())
+            if key == 'obb':
+                if self.resources is None:
+                    raise ProgramError('OBB_SCENE', '请先打开原生 MuJoCo 工位。')
+                return self.resources.read(x['color'], x['metric'])
             if key=='at_pose':
                 name=x.get('pose');tolerance=x.get('tolerance',.5)
                 if not isinstance(name,str) or not name.strip() or len(name)>80 or name=='__none__':
@@ -198,7 +212,10 @@ class Context:
             if self.count>self.settings.max_iterations*20:raise ProgramError('EXECUTION_LIMIT','执行次数超出上限；检查条件循环。',node.get('id'))
             op=node['op']
             try:
-                if op in ('set','change'):
+                if op == 'trajectory':
+                    for _ in range(node.get('times', 1)):
+                        yield {**node, 'times': 1}
+                elif op in ('set','change'):
                     name=node['name'];v=self.value(node.get('value',0));self.vars[name]=v if op=='set' else self.vars.get(name,0)+v
                     yield {**node,'op':'checkpoint'}
                 elif op=='list_set':
@@ -230,6 +247,13 @@ class Context:
                             cond=self.condition(node['condition'])
                             if self.boolean(node.get('until',False)):cond=not cond
                             if not cond:break
+                            # An OBB visibility test alone cannot predict removal of a
+                            # workpiece in a kinematic preview. Never approve a
+                            # truncated loop or churn through 1000 identical frames.
+                            test=node['condition']
+                            if (self.preview_only and i and isinstance(test,dict)
+                                    and test.get('get')=='obb' and test.get('metric')=='visible'):
+                                raise ProgramError('VISION_LOOP','预检时可见性条件仍成立。预检不会搬动物体，放入托盘后物体也可能仍可见。单件分拣请用「如果」，多件请设置有限次数并在每轮重新识别。')
                             if i==self.settings.max_iterations:raise ProgramError('LOOP_LIMIT','条件循环仍未结束，已达到次数上限。')
                         if op=='for':self.vars[node['name']]=i
                         yield {**node,'op':'checkpoint',**({'condition_poll':True} if op=='while' else {})}
@@ -274,7 +298,7 @@ def motion_target(action,context,state,planner,*,geometry=False,sdk_speed=None):
     elif op in ('joint','relative_joint'):
         idx=context.index(action['joint'],planner.kin.dof);target=q.copy();target[idx]=(q[idx] if op=='relative_joint' else 0)+action['angle']
         return planner.joint(q,target,speed,held_axes=[i for i in range(planner.kin.dof) if i!=idx],**path_options)
-    elif op in ('movel','linear_pose','shift','rotate'):
+    elif op in ('movej_xyz','movel','linear_pose','shift','rotate'):
         t=planner.kin.fk(q)
         if op=='linear_pose':
             ref=action['pose'];name=ref.get('pose') if isinstance(ref,dict) else ref
@@ -282,7 +306,8 @@ def motion_target(action,context,state,planner,*,geometry=False,sdk_speed=None):
             if pose is None:raise ProgramError('POSE_MISSING','直线目标姿态不存在。')
             t=planner.kin.fk(pose['q']);t[:3,3]+=finite(action.get('offset',[0,0,0]),3)/1000
             if isinstance(ref,dict):t[:3,3]+=finite(ref.get('offset',[0,0,0]),3)/1000
-        elif op=='movel':
+        elif op in ('movel','movej_xyz'):
+            if op=='movej_xyz':path_options['joint_space']=True
             t[:3,3]=finite(action['xyz'],3)/1000
             if sum(key in action for key in ('rpy','quat','tool_z'))>1:
                 raise ProgramError('INVALID_POSE','同一动作只能指定一种朝向。')
@@ -294,6 +319,7 @@ def motion_target(action,context,state,planner,*,geometry=False,sdk_speed=None):
             if 'tool_z' in action:
                 return planner.linear_intent(q,t,speed,tool_z=action['tool_z'],**path_options)
             if 'rpy' in action:t[:3,:3]=R.from_euler('xyz',finite(action['rpy'],3),degrees=True).as_matrix()
+            if op=='movej_xyz':return planner.linear_intent(q,t,speed,**path_options)
         elif op=='shift':
             delta=finite(action['delta'],3)/1000
             if action.get('frame','base') not in ('base','tool'):raise ProgramError('FRAME','坐标系必须为基座或工具。')
@@ -316,10 +342,12 @@ def motion_target(action,context,state,planner,*,geometry=False,sdk_speed=None):
     else:return None
     return planner.joint(q,target,speed,**path_options)
 
-MOTION_OPS={'home','zero','rest','movej','joint','relative_joint','movel','linear_pose','shift','rotate'}
+MOTION_OPS={'home','zero','rest','movej','joint','relative_joint','movej_xyz','movel','linear_pose','shift','rotate'}
 
-def preflight(project,planner,settings,start,cancelled=None,elapsed_start=0,*,sdk_speed=None,fast_simulation=False):
+def preflight(project,planner,settings,start,cancelled=None,elapsed_start=0,*,sdk_speed=None,fast_simulation=False,resources=None):
     validate_project(project,planner.kin.robot_id);state=copy.deepcopy(start);ctx=Context(project,planner.kin,lambda:state,settings)
+    ctx.resources = resources
+    ctx.preview_only=True
     ctx.elapsed=elapsed_start
     trace=[];steps=[];enabled=False;total=0;bounds=np.array([state.q,state.q]);last_block=None;deadline=time.perf_counter()+15
     conditions=[];warnings=[]
@@ -338,10 +366,20 @@ def preflight(project,planner,settings,start,cancelled=None,elapsed_start=0,*,sd
             elif op=='speed':
                 ctx.speed=float(action['value'])
                 if not 1<=ctx.speed<=100:raise ProgramError('SPEED_LIMIT','速度需为 1%～100%。')
-            elif op in MOTION_OPS:
+            elif op == 'capture_rgbd':
+                if resources is None:
+                    raise ProgramError('OBB_SCENE', '请先打开原生 MuJoCo 工位。')
+                resources.capture()
+            elif op in MOTION_OPS or op == 'trajectory':
                 if not enabled:raise ProgramError('MISSING_ENABLE','运动前需要“使能机械臂”积木。')
-                path=motion_target(action,ctx,state,planner,sdk_speed=sdk_speed)
-                qs=simulation_motion_samples(path) if fast_simulation else path
+                if op == 'trajectory':
+                    if resources is None:
+                        raise ProgramError('JOINT_FILE', '轨迹积木需要本机轨迹库。')
+                    approach, recorded = resources.paths(planner, state.q, action)
+                    qs = path = np.vstack((approach, recorded[1:]))
+                else:
+                    path=motion_target(action,ctx,state,planner,sdk_speed=sdk_speed)
+                    qs=simulation_motion_samples(path) if fast_simulation else path
                 duration=(len(qs)-1)*.02
                 if op=='zero' and not np.allclose(qs[-1],planner.kin.profile['zero_q']):
                     angles=' / '.join(f'{v:.2f}' for v in qs[-1])

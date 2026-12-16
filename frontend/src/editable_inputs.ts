@@ -157,6 +157,16 @@ export function migrateLiteralInputs(state:any) {
         block.inputs=offset?pose.inputs:{};
       }
     }
+    const orientations:Record<string,string>={p_xyz:'keep',p_pose6:'rpy',p_pose_quat:'quat',p_pose_direction:'tool_z'};
+    if(Object.hasOwn(orientations,block.type)){
+      block.fields={MODE:'movel',ATT:orientations[block.type]};
+      block.type='p_cartesian';
+    }
+    if(['p_pose','p_linear_pose','p_offset_pose'].includes(block.type)){
+      const offset=block.type==='p_offset_pose';
+      block.fields={...block.fields,MODE:offset?(block.fields?.MODE??'linear_pose'):block.type==='p_pose'?'movej':'linear_pose',OFFSET:offset?'on':'off'};
+      block.type='p_teach';
+    }
     for (const [name, entry] of Object.entries(block.inputs ?? {}) as [string,any][]) {
       const child = entry.block;
       if (child && !entry.shadow && ['math_number','text','logic_boolean'].includes(child.type)

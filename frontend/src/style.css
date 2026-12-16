@@ -187,3 +187,21 @@ html{--piper-alu:#a7adb5;--piper-gun:#383b41;--graphite:#1f2125;--graphite-2:var
  body[data-mode=real] .speed-control{display:flex}
  body[data-mode=real] .speed-control input{width:48px}
 }
+
+.python-views{display:flex;gap:3px;padding:3px;border-radius:7px;background:var(--surface-alt);border:1px solid var(--line);margin:12px 0}
+.python-views button{flex:1;background:transparent;border:1px solid transparent;color:var(--muted);font-size:12px}
+.python-views button[aria-pressed=true]{background:var(--surface);color:var(--brand);border-color:var(--line);font-weight:600}
+.python-panel .button-row{flex-wrap:wrap;gap:6px}
+.python-panel .button-row button{white-space:nowrap;padding-inline:7px}
+.python-panel #python-code{position:relative;padding:9px 0;font:12px/1.75 "IBM Plex Mono",monospace;max-height:52vh;scrollbar-width:thin}
+#python-code span{display:block;padding-right:12px;width:max-content;min-width:100%;min-height:1.75em}
+#python-code span::before{content:attr(data-line);display:inline-block;color:var(--muted);opacity:.7;text-align:right;width:3.3em;margin-right:1em;user-select:none;font-size:10px}
+#python-code [data-block]{cursor:pointer}
+#python-code [data-block]:hover{background:color-mix(in srgb,var(--brand) 8%,transparent)}
+#python-code .current-line{box-shadow:inset 3px 0 var(--brand);background:color-mix(in srgb,var(--brand) 16%,transparent)}
+#python-output{white-space:pre-wrap;overflow-wrap:anywhere;max-height:10em;font-size:12px}
+
+#download-python-package{font-size:12px;margin-top:4px}
+#download-python-package[hidden]{display:none}
+.python-panel #python-code span{position:relative;width:100%;white-space:pre-wrap;word-break:break-all;padding:0 6px 0 3em}
+#python-code span::before{position:absolute;left:0;width:2.7em;top:2px}

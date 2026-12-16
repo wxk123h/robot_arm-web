@@ -88,8 +88,8 @@ class Planner:
             return np.asarray(waypoints)
         return self.time_linear_path(waypoints,speed)
 
-    def linear_intent(self,start,target,speed,*,tool_z=None,geometry=False):
-        """Check the endpoint before planning a straight Cartesian path."""
+    def linear_intent(self,start,target,speed,*,tool_z=None,geometry=False,joint_space=False):
+        """Resolve a Cartesian endpoint, then plan in the requested space."""
         self.safety.workspace(target[:3,3]*1000)
         rotations=(R.from_matrix(target[:3,:3]),)
         if tool_z is not None:
@@ -112,17 +112,20 @@ class Planner:
             pose=target.copy()
             pose[:3,:3]=rotation.as_matrix()
             try:
-                self.safety.joints(self.kin.ik(pose,start))
+                goal=self.safety.joints(self.kin.ik(pose,start))
             except ProgramError as error:
                 if error.code not in ('IK_UNREACHABLE','JOINT_LIMIT','WORKSPACE_LIMIT'):raise
                 continue
             try:
+                if joint_space:
+                    return self.joint(start,goal,speed,geometry=geometry)
                 path=self.linear(start,pose,speed,geometry=True)
             except ProgramError as error:
                 if error.code not in ('IK_JUMP','IK_UNREACHABLE','JOINT_LIMIT','WORKSPACE_LIMIT'):raise
                 if path_error is None:path_error=error
                 continue
             return path if geometry else self.time_linear_path(path,speed)
+        if path_error and joint_space:raise path_error
         if path_error:
             raise ProgramError(path_error.code,'终点找到关节解，但当前直线路径未通过校验。'+path_error.msg)
         xyz=', '.join(f'{value*1000:g}' for value in target[:3,3])

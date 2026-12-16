@@ -1,3 +1,4 @@
+import {attachFunctionFold} from './function_fold';
 import * as B from 'blockly';
 import 'blockly/blocks';
 import {fillValueSockets, migrateLiteralInputs, readLiteral, toolboxSockets} from './editable_inputs';
@@ -106,12 +107,54 @@ function cartesianRows(type:string,title:string,rows:(string|[string,string])[],
 const positionRows:[string,string][]=positionFields.map(name=>[name,name]);
 const quaternionRows:[string,string][]=quaternionFields.map(name=>[name,name.slice(1).toLowerCase()]);
 const directionRows:[string,string][]=directionFields.map(name=>[name,name.slice(1).toLowerCase()]);
-cartesianRows('p_shift','坐标系移动',['位移 mm',...positionRows],true);
+cartesianRows('p_shift','坐标系相对移动',['位移 mm',...positionRows],true);
 cartesianRows('p_xyz','末端直线移动',['位置 mm',...positionRows]);
 cartesianRows('p_pose6','末端直线移动',['位置 mm',...positionRows,'朝向 °',['RX','RX'],['RY','RY'],['RZ','RZ']]);
 cartesianRows('p_pose_quat','基座直线移动',['位置 mm',...positionRows,'四元数',...quaternionRows]);
 cartesianRows('p_pose_direction','基座直线移动',['位置 mm',...positionRows,'工具 +Z 方向',...directionRows]);
 cartesianRows('p_rotate_quat','坐标系相对旋转',['四元数',...quaternionRows],true);
+let tracks: {id:string; name:string}[] = [];
+const trackOptions = (id?: string): [string,string][] => {
+ const choices: [string,string][] = [['选择关节轨迹','__none__']];
+ const counts = new Map<string, number>();
+ for(const file of tracks)counts.set(file.name,(counts.get(file.name)??0)+1);
+ for(const file of tracks){
+  const name=counts.get(file.name)!>1 ? file.name+' · '+file.id.slice(-6) : file.name;
+  choices.push([name,file.id]);
+ }
+ if(id && id!=='__none__'&&!tracks.some(file=>file.id===id)){
+  choices.push(['轨迹未找到 · '+id.slice(-6),id]);
+ }
+ return choices;
+};
+
+class TrackField extends B.FieldDropdown {
+ constructor(){super(()=>trackOptions());}
+ protected doClassValidation_(value?:string):string|null {
+  if(value && /^[a-f0-9]{24}$/.test(value))return value;
+  return super.doClassValidation_(value);
+ }
+ protected doValueUpdate_(value:string){
+  this.menuGenerator_=()=>trackOptions(value);
+  this.getOptions(false);
+  super.doValueUpdate_(value);
+ }
+ refresh(){
+  this.doValueUpdate_(this.getValue()||'__none__');
+  this.forceRerender();
+ }
+}
+B.Blocks.p_trajectory={init:function(this:B.Block){
+ this.appendDummyInput().appendField('回放').appendField<string>(new TrackField(),'TRACK');
+ this.appendDummyInput().appendField('重复').appendField(new B.FieldNumber(1,1,100,1),'TIMES')
+  .appendField('次  倍速').appendField(new B.FieldNumber(1,.25,2,.05),'SPEED');
+ this.setInputsInline(false);
+ this.setPreviousStatement(true);
+ this.setNextStatement(true);
+ this.setColour(colours.joint);
+ this.setTooltip('先使能。引用本机轨迹库，重命名后仍可用。真机仅接受真机轨迹。');
+}};
+const workpiece=()=>dropdown('COLOR',[['红方块','red'],['蓝长方块','blue'],['黄圆柱','yellow']]);
 const poseChoice=()=>new B.FieldDropdown(()=>[['选择姿态','__none__'],...poseNames().map(name=>[name,name] as [string,string])]);
 function recordingNames(nodes:Instruction[]):string[]{
  return nodes.flatMap(node=>node.op==='record'?[node.name]:
@@ -119,6 +162,15 @@ function recordingNames(nodes:Instruction[]):string[]{
 }
 B.defineBlocksWithJsonArray([
  definition('p_start','程序开始',[],colours.base,{previousStatement:undefined,hat:'cap',deletable:false}),
+ definition('p_capture_rgbd','更新 RGB-D 识别',[],colours.sensor,
+  {tooltip:'采集原生 MuJoCo 当前画面。全局相机被遮挡时由腕部相机补充。'}),
+ {type:'p_obb_visible',tooltip:'移动后再次判断可见性会更新识别。物体放入托盘后仍可能可见，每种物体只抓一次时请用如果。',message0:'识别到 %1',args0:[workpiece()],output:'Boolean',colour:colours.sensor},
+ {type:'p_obb_camera',message0:'%1 的识别相机',args0:[workpiece()],output:'String',colour:colours.sensor},
+ {type:'p_obb',message0:'%1 OBB %2',args0:[workpiece(),dropdown('METRIC',[
+  ['中心 X mm','x'],['中心 Y mm','y'],['中心 Z mm','z'],['顶面 Z mm','top_z'],
+  ['长 mm','length'],['宽 mm','width'],['高 mm','height'],['长轴角 °','yaw']
+ ])],output:'Number',colour:colours.sensor,
+ tooltip:'基座系。长轴角从 +X 向 +Y 为正。直立圆柱无唯一长轴。移动后请更新识别。'},
  definition('p_enable','使能机械臂',[],colours.base),definition('p_home','回到起始位',[],colours.base),definition('p_zero','关节归零',[],colours.base),definition('p_rest','回到参考休息位',[],colours.base),
  definition('p_speed','设置速度 %1 %%',[num('VALUE')],colours.base),definition('p_wait','等待 %1 秒',[num('SECONDS')],colours.base),
  definition('p_wait_until','等待 %1 成立，最多 %2 秒',[{type:'input_value',name:'CONDITION',check:'Boolean'},num('TIMEOUT')],colours.base,{tooltip:'反复检查条件，成立后执行下一块，超时则停止并报告。'}),
@@ -146,7 +198,7 @@ for(const [type,action] of [['p_open','张开'],['p_close','闭合']]){
  }};
 }
 B.Blocks.p_gripper={init:function(this:B.Block){this.appendValueInput('WIDTH').setCheck('Number').appendField('夹爪开到');this.appendValueInput('EFFORT').setCheck('Number').appendField('mm 力度');this.appendDummyInput().appendField(gripperUnit,'EFFORT_UNIT');this.setPreviousStatement(true);this.setNextStatement(true);this.setColour(colours.gripper);this.setInputsInline(true);this.setTooltip(()=>`目标开度 ${gripperMin}～${gripperMax} mm`);}};
-B.Blocks.p_movej={init:function(this:B.Block){for(const n of jointNumbers())this.appendValueInput('Q'+n).setCheck('Number').appendField(n===1?'所有关节 J1':'J'+n);this.setPreviousStatement(true);this.setNextStatement(true);this.setColour(colours.joint);this.setInputsInline(false);}};
+B.Blocks.p_movej={init:function(this:B.Block){for(const n of jointNumbers())this.appendValueInput('Q'+n).setCheck('Number').appendField(n===1?'关节绝对移动 MoveJ · J1':'J'+n);this.setPreviousStatement(true);this.setNextStatement(true);this.setColour(colours.joint);this.setInputsInline(false);}};
 B.Blocks.p_sensor={init:function(this:B.Block){
  this.appendDummyInput().appendField('读取').appendField(new B.FieldDropdown(()=>[
   ...jointNumbers().map(n=>['J'+n+' 角度 °','j'+n] as [string,string]),['夹爪开度 mm','gripper'],
@@ -188,6 +240,81 @@ for(const [type,text,colour,offset] of [['p_pose','移动到姿态',colours.join
   this.setTooltip(offset?'选好基准姿态，填入沿基座坐标轴的偏移，例如 Z 填 10 表示向上 10 mm':'直接从下拉框选择已记录的姿态');
  }};
 }
+const attitudeInputs:Record<string,string[]>={keep:[],rpy:['RX','RY','RZ'],quat:quaternionFields,tool_z:directionFields};
+class AxisMenu extends B.FieldDropdown {
+ override isSerializable(){return false;}
+ constructor(b:B.Block,axis:string){
+  super(()=>{
+   const variables=b.workspace.getVariableMap().getVariablesOfType('');
+   const match=(name:string)=>name.toUpperCase().replace(/\s/g,'').endsWith(axis+'坐标')||name.toUpperCase()===axis;
+   return [[axis,'menu'],['手填数值','number'],...variables.slice().sort((a,c)=>Number(match(c.getName()))-Number(match(a.getName())))
+    .map(v=>[v.getName(),'var:'+v.getId()] as [string,string])] as [string,string][];
+  },choice=>{
+   if(choice==='menu'||b.isInFlyout||!b.isEditable())return null;
+   const old=b.getInputTargetBlock(axis);
+   queueMicrotask(()=>{
+    if(b.isDisposed()||b.getInputTargetBlock(axis)!==old)return;
+    const slot=b.getInput(axis)!.connection!;
+    const id=choice.slice(4),ws=b.workspace;
+    if(choice!=='number'&&!ws.getVariableMap().getVariableById(id))return;
+    const group=B.Events.getGroup();
+    if(!group)B.Events.setGroup(true);
+    try{
+     if(old?.type==='variables_get'&&choice!=='number'){old.setFieldValue(id,'VAR');return;}
+     if(old&&!old.isShadow())old.dispose(false);
+     if(choice==='number'){fillValueSockets(b);return;}
+     const value=ws.newBlock('variables_get') as B.BlockSvg;
+     value.setFieldValue(id,'VAR');value.initSvg();value.render();
+     slot.connect(value.outputConnection!);
+    }finally{B.Events.setGroup(group);}
+   });
+   return null;
+  });
+ }
+}
+function numericRows(b:B.Block,names:string[]){
+ for(const name of names){
+  const input=b.appendValueInput(name).setCheck('Number');
+  if(positionFields.includes(name))input.appendField(new AxisMenu(b,name),'PICK_'+name);
+  else input.appendField(new B.FieldLabel(name,'piper-axis-label'));
+  b.appendEndRowInput('row_'+name);
+ }
+}
+function switchRows(b:B.Block,options:[string,string][],rows:Record<string,string[]>){
+ let current=options[0][1];
+ return new B.FieldDropdown(options,(next:string)=>{
+  if(current===next)return next;
+  for(const name of rows[current]){
+   b.removeInput(name);
+   b.removeInput('row_'+name);
+  }
+  numericRows(b,rows[next]);
+  current=next;
+  if(B.Events.isEnabled())fillValueSockets(b);
+  return next;
+ });
+}
+function motionMenu(joint:string,linear:string){
+ return new B.FieldDropdown([['关节移动 MoveJ',joint],['直线移动 MoveL',linear]]);
+}
+B.Blocks.p_cartesian={init:function(this:B.Block){
+ this.appendEndRowInput().appendField('笛卡尔绝对移动 · 基座系');
+ this.appendEndRowInput().appendField('运动方式').appendField(motionMenu('movej_xyz','movel'),'MODE');
+ this.appendEndRowInput().appendField('位置 mm');
+ numericRows(this,positionFields);
+ this.appendEndRowInput().appendField('朝向').appendField(switchRows(this,[
+  ['保持当前','keep'],['欧拉角 RPY °','rpy'],['四元数 XYZW','quat'],['工具 +Z 方向','tool_z']
+ ],attitudeInputs),'ATT');
+ this.setPreviousStatement(true);this.setNextStatement(true);this.setColour(colours.cart);this.setInputsInline(true);
+ this.setTooltip('基座系 TCP 目标。MoveJ 先求逆解再做关节运动，MoveL 让 TCP 位置沿直线移动。工具 +Z 方向不限定绕轴旋转。');
+}};
+B.Blocks.p_teach={init:function(this:B.Block){
+ this.appendEndRowInput().appendField('移动到示教点').appendField(poseChoice(),'POSE');
+ this.appendEndRowInput().appendField('运动方式').appendField(motionMenu('movej','linear_pose'),'MODE');
+ this.appendEndRowInput().appendField(switchRows(this,[['无偏移','off'],['基座系偏移 mm','on']],{off:[],on:positionFields}),'OFFSET');
+ this.setPreviousStatement(true);this.setNextStatement(true);this.setColour(colours.joint);this.setInputsInline(true);
+ this.setTooltip('无偏移时 MoveJ 直接回到记录的关节角。偏移沿基座 XYZ 叠加，保持示教点朝向。');
+}};
 const shadow=(v:number)=>({shadow:{type:'math_number',fields:{NUM:v}}});
 const block=(type:string,inputs?:any,fields?:Record<string,string|number>)=>({kind:'block',type,inputs:{...toolboxSockets(type),...inputs},...fields&&{fields}});
 const label=(text:string)=>({kind:'label',text});
@@ -225,12 +352,21 @@ const listExamples=()=>[
 ];
 const toolbox=(level:string):any=>({kind:'categoryToolbox',contents:[
  {kind:'category',name:'基础',colour:colours.base,contents:[block('p_enable'),block('p_home'),block('p_zero'),block('p_speed',{VALUE:shadow(30)}),block('p_wait',{SECONDS:shadow(1)}),block('p_wait_until',{TIMEOUT:shadow(10)}),block('controls_if'),...(level!='beginner'?[block('p_print',{VALUE:{shadow:{type:'text',fields:{TEXT:'完成'}}}})]:[]),...(level=='advanced'?[block('p_disable')]:[])]},
- {kind:'category',name:'关节',colour:colours.joint,contents:[block('p_pose'),block('p_joint',{ANGLE:shadow(30)}),block('p_relative',{ANGLE:shadow(10)}),...(level!='beginner'?[block('p_movej',Object.fromEntries(initialQ.map((v,i)=>['Q'+(i+1),shadow(v)])))]:[])]},
- {kind:'category',name:'末端',colour:colours.cart,contents:[block('p_direction',{DIST:shadow(10)}),...(level!='beginner'?[block('p_linear_pose'),block('p_offset_pose',{X:shadow(0),Y:shadow(0),Z:shadow(10)}),block('p_xyz',{X:shadow(250),Y:shadow(0),Z:shadow(300)})]:[]),...(level=='advanced'?[block('p_shift',{X:shadow(10),Y:shadow(0),Z:shadow(0)}),block('p_rotate',{ANGLE:shadow(5)}),block('p_pose6')]:[])]},
+ {kind:'category',name:'关节控制',colour:colours.joint,contents:[
+  block('p_movej',Object.fromEntries(initialQ.map((v,i)=>['Q'+(i+1),shadow(v)]))),
+  block('p_joint',{ANGLE:shadow(30)}),block('p_relative',{ANGLE:shadow(10)}),block('p_trajectory')]},
+ {kind:'category',name:'笛卡尔控制',colour:colours.cart,contents:[
+  block('p_cartesian',{X:shadow(250),Y:shadow(0),Z:shadow(300)}),
+  block('p_direction',{DIST:shadow(10)}),block('p_shift',{X:shadow(10),Y:shadow(0),Z:shadow(0)}),
+  block('p_rotate',{ANGLE:shadow(5)}),...(level==='advanced'?[block('p_rotate_quat')]:[])]},
+ {kind:'category',name:'示教点',colour:colours.joint,contents:[block('p_record'),block('p_teach')]},
  {kind:'category',name:'夹爪',colour:colours.gripper,contents:[block('p_open'),block('p_close'),...(level!='beginner'?[block('p_gripper',{WIDTH:shadow(Math.min(35,gripperMax)),EFFORT:shadow(gripperDefaultEffort)})]:[])]},
  ...(level!='beginner'?[{kind:'category',name:'感知',colour:colours.sensor,contents:[
+  ...(robotKey==='midi'?[]:[
+   label('MuJoCo · RGB-D'),block('p_capture_rgbd'),block('p_obb_visible'),block('p_obb'),block('p_obb_camera')
+  ]),
   label('读取数值 · 插入打印或算式'),block('p_sensor'),
-  label('记录姿态 · 在动作积木中选择'),block('p_record'),
+
  ]}]:[]),
  {kind:'category',name:'循环',colour:colours.loop,contents:[block('controls_repeat_ext',{TIMES:shadow(2)}),block('controls_whileUntil'),...(level!='beginner'?[block('controls_for',{FROM:shadow(1),TO:shadow(9),BY:shadow(1)})]:[])]},
  {kind:'category',name:'条件',colour:colours.logic,contents:[
@@ -267,6 +403,8 @@ export function expression(b:B.Block|null):any{
  case 'logic_operation':return calc(f('OP').toLowerCase(),[v('A'),v('B')]);case 'logic_negate':return calc('not',[v('BOOL')]);
  case 'math_single':case 'math_trig':case 'math_round':if(f('OP')=='POW10')return calc('**',[10,v('NUM')]);return calc(({ROOT:'sqrt',ABS:'abs',NEG:'neg',LN:'ln',LOG10:'log10',EXP:'exp',SIN:'sin',COS:'cos',TAN:'tan',ASIN:'asin',ACOS:'acos',ATAN:'atan',ROUND:'round',ROUNDUP:'ceil',ROUNDDOWN:'floor'} as any)[f('OP')],[v('NUM')]);
  case 'math_random_int':return calc('random',[v('FROM'),v('TO')]);case 'math_random_float':return calc('random_float',[]);
+ case 'p_obb_visible':case 'p_obb_camera':case 'p_obb':
+  return {get:'obb',color:f('COLOR'),metric:b.type==='p_obb'?f('METRIC'):b.type==='p_obb_visible'?'visible':'camera'};
  case 'p_sensor':{const s=f('SENSOR');return s[0]=='j'?{get:'joint',index:+s[1]}:s[0]=='e'?{get:'ee',index:+s[1]}:{get:s};}
  case 'lists_create_with':return Array.from({length:(b as any).itemCount_},(_,i)=>v('ADD'+i));case 'lists_length':return calc('length',[v('VALUE')]);case 'lists_isEmpty':return calc('empty',[v('VALUE')]);
  case 'lists_getIndex':return calc('list_get',[v('VALUE'),f('MODE'),storedListWhere(f('WHERE')),b.getInput('AT')?.connection?v('AT'):1]);
@@ -287,13 +425,25 @@ function statements(b:B.Block|null):Instruction[]{
   if(!b.isEnabled())continue;const current=b;const v=(n:string)=>expression(current.getInputTargetBlock(n)),f=(n:string)=>current.getFieldValue(n),body=(n:string)=>statements(current.getInputTargetBlock(n));
   let a:Instruction={op:'checkpoint',id:b.id};
   switch(b.type){
+   case 'p_capture_rgbd':a.op='capture_rgbd';break;
+   case 'p_trajectory':
+    if(f('TRACK')==='__none__')throw new Error('请先选择要回放的关节轨迹。');
+    a={...a,op:'trajectory',trajectory_id:f('TRACK'),times:Number(f('TIMES')),speed:Number(f('SPEED'))};
+    break;
    case 'p_start':continue;case 'p_enable':a.op='enable';break;case 'p_disable':a.op='disable';break;case 'p_home':a.op='home';break;case 'p_zero':a.op='zero';break;case 'p_rest':a.op='rest';break;
    case 'p_speed':a={...a,op:'speed',value:v('VALUE')};break;case 'p_wait':a={...a,op:'wait',seconds:v('SECONDS')};break;case 'p_wait_until':a={...a,op:'wait_until',condition:v('CONDITION'),timeout:v('TIMEOUT')};break;case 'p_print':a={...a,op:'print',value:v('VALUE')};break;
+   case 'p_cartesian':{
+    const att=f('ATT');
+    a={...a,op:f('MODE'),xyz:positionFields.map(v)};
+    if(att!=='keep')a[att]=attitudeInputs[att].map(v);
+    break;
+   }
    case 'p_move_value':a={...a,op:f('MODE'),pose:v('POSE')};break;
-   case 'p_pose':case 'p_linear_pose':case 'p_offset_pose':{
+   case 'p_teach':case 'p_pose':case 'p_linear_pose':case 'p_offset_pose':{
     const pose=f('POSE');
     if(pose==='__none__')throw new Error('请选择姿态，或先记录一个姿态。');
-    if(b.type!=='p_offset_pose')a={...a,op:b.type==='p_pose'?'movej':'linear_pose',pose};
+    if(b.type==='p_teach'&&f('OFFSET')==='off')a={...a,op:f('MODE'),pose};
+    else if(b.type!=='p_offset_pose'&&b.type!=='p_teach')a={...a,op:b.type==='p_pose'?'movej':'linear_pose',pose};
     else{
      const offset=positionFields.map(v);
      a=f('MODE')==='movej'?{...a,op:'movej',pose:{pose_ref:pose,offset}}:{...a,op:'linear_pose',pose,offset};
@@ -332,6 +482,7 @@ function statements(b:B.Block|null):Instruction[]{
 export class Editor{
  workspace:B.WorkspaceSvg;level='beginner';onChange=()=>{};themes!:{light:B.Theme;dark:B.Theme};
  onListExample=()=>{};
+ onSelect:(id:string|null)=>void=()=>{};
  private selection:BlockSelection;
  private importingPoseNames:string[]=[];
  setTheme(dark:boolean){this.workspace.setTheme(this.themes[dark?'dark':'light']);}
@@ -371,6 +522,11 @@ export class Editor{
   });
   this.minimap=document.createElement('canvas');this.minimap.className='workspace-minimap';this.minimap.width=112;this.minimap.height=74;this.minimap.title='积木概览 · 点击定位';this.minimap.tabIndex=0;this.minimap.setAttribute('aria-label','积木迷你地图，按 Enter 整理积木');element.append(this.minimap);this.minimap.onkeydown=e=>{if(e.key=='Enter')this.arrange();};
   this.workspace.addChangeListener(event => {
+   if(event instanceof B.Events.Selected){
+    let block=event.newElementId?this.workspace.getBlockById(event.newElementId):null;
+    while(block?.outputConnection && block.getParent())block=block.getParent();
+    this.onSelect(block?.id??null);
+   }
    if (event instanceof B.Events.BlockMove) {
     for (const id of [event.oldParentId,event.newParentId]) {
      const parent=id && this.workspace.getBlockById(id);
@@ -382,7 +538,7 @@ export class Editor{
      event instanceof B.Events.BlockChange && (event.element === 'mutation' || event.element === 'field') ? [event.blockId] : [];
    for (const id of ids) {
     const block = id && this.workspace.getBlockById(id);
-    if (block && !block.isShadow()) { fillValueSockets(block); syncConditionMenus(block); }
+    if (block && !block.isShadow()) { attachFunctionFold(block); fillValueSockets(block); syncConditionMenus(block); }
    }
   });
   this.workspace.addChangeListener(e=>{if(!e.isUiEvent&&!this.workspace.isDragging()){this.drawMinimap();this.validateNumbers();this.onChange();}});
@@ -396,6 +552,29 @@ export class Editor{
   this.workspace.updateToolbox(toolbox(this.level));
  }
  setLevel(level:string){this.level=level;this.workspace.updateToolbox(toolbox(level));}
+ setTracks(files:{name:string;id:string}[]){
+  tracks=files;
+  for(const block of this.workspace.getBlocksByType('p_trajectory',false)){
+   (block.getField('TRACK') as TrackField).refresh();
+  }
+ }
+ insertTrajectory(id:string){
+  const starts=this.workspace.getTopBlocks(false).filter(block=>block.type==='p_start');
+  const connection=starts.length===1?starts[0].lastConnectionInStack(false):null;
+  if(!connection)throw new Error('请保留一个可接动作的「程序开始」。');
+  const group=B.Events.getGroup();
+  B.Events.setGroup(true);
+  try{
+   let previous:B.Block|null=connection.getSourceBlock();
+   while(previous&&!['p_enable','p_disable'].includes(previous.type))previous=previous.getPreviousBlock();
+   const first=this.appendInstructions([
+    ...(previous?.type==='p_enable'?[]:[{op:'enable'}]),
+    {op:'trajectory',trajectory_id:id,times:1,speed:1}
+   ])!;
+   connection.connect(first.previousConnection!);
+   this.workspace.centerOnBlock(first.id);
+  }finally{B.Events.setGroup(group);}
+ }
  insertListExample(){
   const starts=this.workspace.getTopBlocks(false).filter(block=>block.type==='p_start');
   const connection=starts.length===1?starts[0].lastConnectionInStack(false):null;
@@ -441,10 +620,10 @@ export class Editor{
   try{
    if(project.workspace)B.serialization.workspaces.load(migrateLiteralInputs(project.workspace),this.workspace);
    else{
-    let y=30;for(const [name,fn] of Object.entries(project.functions||{})){const b=this.newBlock('return' in fn?'procedures_defreturn':'procedures_defnoreturn',{NAME:name});if(fn.args?.length)(b as any).loadExtraState({params:fn.args.map((name:string)=>({name}))});if('return' in fn)this.attach(b,'RETURN',fn.return);const head=this.appendInstructions(fn.body);if(head)b.getInput('STACK')!.connection!.connect(head.previousConnection!);b.moveBy(400,y);y+=180;}
+    let y=30;for(const [name,fn] of Object.entries(project.functions||{})){const b=this.newBlock('return' in fn?'procedures_defreturn':'procedures_defnoreturn',{NAME:name});if(fn.args?.length)(b as any).loadExtraState({params:fn.args.map((name:string)=>({name}))});if('return' in fn)this.attach(b,'RETURN',fn.return);const head=this.appendInstructions(fn.body);if(head)b.getInput('STACK')!.connection!.connect(head.previousConnection!);B.renderManagement.triggerQueuedRenders(this.workspace);b.moveBy(480,y);y+=b.getHeightWidth().height+60;}
     const start=this.newBlock('p_start',{},'program-start');const first=this.appendInstructions(project.program);if(first)start.nextConnection!.connect(first.previousConnection!);start.moveBy(28,28);
    }
-   for(const b of this.workspace.getAllBlocks(false)){fillValueSockets(b);syncConditionMenus(b);b.getField('EFFORT_UNIT')?.setValue(gripperUnit);}
+   for(const b of this.workspace.getAllBlocks(false)){attachFunctionFold(b);fillValueSockets(b);syncConditionMenus(b);b.getField('EFFORT_UNIT')?.setValue(gripperUnit);}
   }finally{this.importingPoseNames=[];B.Events.enable();this.resize();this.drawMinimap();this.validateNumbers();}
  }
  newBlock(type:string,fields:Record<string,any>={},id?:string){const b=this.workspace.newBlock(type,id);for(const [key,value] of Object.entries(fields))b.setFieldValue(String(value),key);b.initSvg();b.render();return b;}
@@ -457,6 +636,10 @@ export class Editor{
   if(Array.isArray(x)){const b=this.newBlock('lists_create_with');(b as any).loadExtraState({itemCount:x.length});x.forEach((v,i)=>this.attach(b,'ADD'+i,v));return b;}
   if(x?.var){const variable=this.workspace.getVariable(x.var)||this.workspace.createVariable(x.var);return this.newBlock('variables_get',{VAR:variable!.getId()});}
   const predicate=identifyPredicate(x);if(predicate)return this.newBlock(predicate.type,predicate.fields);
+  if(x?.get==='obb'){
+   const type=x.metric==='visible'?'p_obb_visible':x.metric==='camera'?'p_obb_camera':'p_obb';
+   return this.newBlock(type,{COLOR:x.color,...(type==='p_obb'?{METRIC:x.metric}:{})});
+  }
   if(x?.get)return this.newBlock('p_sensor',{SENSOR:x.get=='joint'?'j'+x.index:x.get=='ee'?'e'+x.index:x.get});
   if(x?.call){const b=this.newBlock('procedures_callreturn');(b as any).loadExtraState({name:x.call,params:functionDefinitions[x.call]?.args||[]});(x.args||[]).forEach((v:any,i:number)=>this.attach(b,'ARG'+i,v));return b;}
   if(x?.pose_ref){const b=this.newBlock(x.offset?'p_pose_offset_value':'p_pose_value',{POSE:x.pose_ref});x.offset?.forEach((v:any,i:number)=>this.attach(b,'XYZ'[i],v));return b;}
@@ -490,6 +673,8 @@ export class Editor{
   let first:B.Block|null=null,last:B.Block|null=null;
   for(const a of nodes){let b:B.Block;const create=(type:string,fields:any={})=>this.newBlock(type,fields,a.id);const input=(key:string,v:any)=>this.attach(b,key,v);
    switch(a.op){
+    case 'capture_rgbd':b=create('p_capture_rgbd');break;
+    case 'trajectory':b=create('p_trajectory',{TRACK:a.trajectory_id,TIMES:a.times??1,SPEED:a.speed??1});break;
     case 'enable':case 'disable':case 'home':case 'zero':case 'rest':b=create('p_'+a.op);break;
     case 'speed':b=create('p_speed');input('VALUE',a.value);break;case 'wait':b=create('p_wait');input('SECONDS',a.seconds);break;
     case 'wait_until':b=create('p_wait_until');input('CONDITION',a.condition);input('TIMEOUT',a.timeout||10);break;
@@ -504,9 +689,9 @@ export class Editor{
       :poseOffset??explicitOffset;
      if(typeof name==='string'){
       if(offset){
-       b=create('p_offset_pose',{POSE:name,MODE:a.op});
+       b=create('p_teach',{POSE:name,MODE:a.op,OFFSET:'on'});
        positionFields.forEach((axis,i)=>input(axis,offset[i]));
-      }else b=create(a.op==='movej'?'p_pose':'p_linear_pose',{POSE:name});
+      }else b=create('p_teach',{POSE:name,MODE:a.op});
      }else if(a.pose&&typeof a.pose==='object'){
       b=create('p_move_value',{MODE:a.op});input('POSE',a.pose);
      }else{
@@ -515,8 +700,8 @@ export class Editor{
      break;
     }
     case 'shift':b=create('p_shift',{FRAME:a.frame||'base'});a.delta.forEach((v:any,i:number)=>input('XYZ'[i],v));break;
-    case 'movel':
-     b=create(a.quat?'p_pose_quat':a.tool_z?'p_pose_direction':a.rpy?'p_pose6':'p_xyz');
+    case 'movej_xyz':case 'movel':
+     b=create('p_cartesian',{MODE:a.op,ATT:a.quat?'quat':a.tool_z?'tool_z':a.rpy?'rpy':'keep'});
      positionFields.forEach((name,i)=>input(name,a.xyz[i]));
      if(a.quat)quaternionFields.forEach((name,i)=>input(name,a.quat[i]));
      if(a.tool_z)directionFields.forEach((name,i)=>input(name,a.tool_z[i]));
@@ -586,5 +771,32 @@ export class Editor{
    block.getSvgRoot()?.classList.toggle('piper-invalid',!!warning);
   }
  }
- drawMinimap(){const blocks=this.workspace.getAllBlocks(false),ctx=this.minimap.getContext('2d')!;ctx.clearRect(0,0,112,74);if(!blocks.length)return;const rects=blocks.map(b=>({b,p:b.getRelativeToSurfaceXY(),s:b.getHeightWidth()}));const minx=Math.min(...rects.map(r=>r.p.x)),miny=Math.min(...rects.map(r=>r.p.y)),maxx=Math.max(...rects.map(r=>r.p.x+r.s.width)),maxy=Math.max(...rects.map(r=>r.p.y+r.s.height));const scale=Math.min(102/Math.max(1,maxx-minx),64/Math.max(1,maxy-miny));for(const r of rects){ctx.fillStyle=r.b.getColour();ctx.globalAlpha=.65;ctx.fillRect(5+(r.p.x-minx)*scale,5+(r.p.y-miny)*scale,Math.max(1,r.s.width*scale),Math.max(1,Math.min(r.s.height,28)*scale));}ctx.globalAlpha=1;this.minimap.onclick=e=>{const x=(e.offsetX-5)/scale+minx,y=(e.offsetY-5)/scale+miny;const nearest=[...rects].sort((a,b)=>Math.hypot(a.p.x-x,a.p.y-y)-Math.hypot(b.p.x-x,b.p.y-y))[0];this.workspace.centerOnBlock(nearest.b.id);this.highlight(nearest.b.id);};}
+ drawMinimap(){
+  const canvas=this.minimap,ctx=canvas.getContext('2d')!;
+  canvas.style.background='var(--surface, #fff)';
+  canvas.style.opacity='1';
+  canvas.style.left=((this.workspace.getToolbox()?.getWidth()??0)+10)+'px';
+  ctx.clearRect(0,0,112,74);
+  canvas.onclick=null;
+  const rects=this.workspace.getAllBlocks(false)
+   .filter(b=>b.getSvgRoot()?.style.display!=='none')
+   .map(b=>({b,p:b.getRelativeToSurfaceXY(),w:b.width,h:b.height}))
+   .filter(r=>r.w>0&&r.h>0);
+  if(!rects.length)return;
+  const minX=Math.min(...rects.map(r=>r.p.x)),minY=Math.min(...rects.map(r=>r.p.y));
+  const width=Math.max(...rects.map(r=>r.p.x+r.w))-minX;
+  const height=Math.max(...rects.map(r=>r.p.y+r.h))-minY;
+  const sx=102/width,sy=64/height;
+  const points=rects.map(({b,p,w,h})=>{
+   const x=5+(p.x-minX)*sx,y=5+(p.y-minY)*sy;
+   ctx.fillStyle=b.getColour();
+   ctx.fillRect(x,y,Math.max(1,w*sx),Math.max(1,Math.min(h,40)*sy));
+   return {x,y,b};
+  });
+  canvas.onclick=e=>{
+   const distance=(p:typeof points[number])=>Math.hypot(p.x-e.offsetX,p.y-e.offsetY);
+   const nearest=points.reduce((a,b)=>distance(a)<distance(b)?a:b);
+   this.workspace.centerOnBlock(nearest.b.id);this.highlight(nearest.b.id);
+  };
+ }
 }

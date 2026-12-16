@@ -734,6 +734,8 @@ export class Viewer{
    await new Promise<void>(resolve=>{if(window.requestIdleCallback)window.requestIdleCallback(()=>resolve(),{timeout:500});else window.setTimeout(resolve,0);});
    if(!this.ghost)throw new Error('模型尚未加载，无法生成姿态缩略图。');
    const robot=this.ghost.clone() as URDFRobot;
+   // MuJoCo feedback can hide the source robot in the main scene.
+   robot.visible=true;
    robot.traverse(o=>{
     if(o instanceof T.Mesh){
      o.visible=true;o.material=this.solidForMaterial.get(o.material as T.Material)||o.material;

@@ -9,6 +9,7 @@ import {Viewer} from './viewer';
 import {Quaternion,Euler,MathUtils} from 'three';
 import {TargetStream} from './target_stream';
 import {TeachingPanel} from './teaching_panel';
+import {PythonPanel} from './python-panel';
 import {JointTrajectoriesPanel,type JointTrajectoryFile} from './joint-trajectories';
 import {AIProgramming} from './ai_panel';
 import type {Project,State,Pose,TeachingTarget,TeachingPlan,RobotProfile} from './types';
@@ -82,7 +83,7 @@ let viewer:Viewer;
 try{viewer=new Viewer($('#stage'),robot);viewer.onError=msg=>{$('#model-loading').textContent=msg;toast(msg,'error');};viewer.onReady=()=>{$('#model-loading').classList.add('hidden');performance.mark('piper-model-ready');viewer.poses(project.poses);void poseLibrary.ensureAll();maybeStartDirectTarget();};}catch(e){$('#model-loading').textContent='WebGL 不可用，请在浏览器启用硬件加速。';throw e;}
 const visionWorkcell=new VisionWorkcellPanel({state:()=>state,controlled,api});
 let thumbnailSaveTimer:number|undefined;
-let pythonTimer:number|undefined;
+
 const thumbnailErrors=new Set<string>();
 const poseLibrary=new PoseLibraryPreview({
  getPoses:()=>project.poses,ready:()=>viewer.loaded,
@@ -155,8 +156,30 @@ const teachingPanel=new TeachingPanel();
 teachingPanel.configureJoints(robot.dof);
 const jointTrajectories=new JointTrajectoriesPanel({
  state:()=>state,owner:()=>!!client&&controlled()&&socket?.readyState===WebSocket.OPEN,
- api,notify:toast,nameFile:nameJointTrajectory,confirmReplay:confirmJointReplay,confirmDelete:confirmJointDelete
+ api,notify:toast,nameFile:nameJointTrajectory,confirmReplay:confirmJointReplay,confirmDelete:confirmJointDelete,
+ setTracks:files=>editor.setTracks(files),
+ insert:id=>{
+  if(!controlled())return;
+  try{editor.insertTrajectory(id);toast('轨迹已加入程序。');}
+  catch(error){toast(String(error),'error');}
+ }
 });
+const pythonPanel=new PythonPanel({
+ robot:robot.id,api,notify:toast,download,owner:()=>!!client&&controlled()&&socket?.readyState===WebSocket.OPEN,
+ project:()=>{
+  const current=projectWithoutPoseImages(currentProject());
+  delete current.workspace;
+  delete current.target;
+  return current;
+ },
+ state:()=>state,confirm:confirmReal,
+ locate:id=>{editor.highlight(id);editor.workspace.centerOnBlock(id);},
+ beforeRun:()=>{
+  exitPoseReference();playback=false;clearTeachingLocal();
+  viewer.clearTrail();viewer.clearFailure();
+ }
+});
+editor.onSelect=id=>pythonPanel.select(id);
 const targetStream=new TargetStream(send);
 targetStream.onSequence=seq=>viewer.noteInputSequence(seq);
 targetStream.canTransmit=()=>canEditTarget()&&socket.bufferedAmount<65536;
@@ -371,6 +394,7 @@ function saveLocal(){
  }
 }
 function changed(){if(loadLock)return;
+ pythonPanel.changed();
  if(robot.id==='piper_x'&&activeProjectUnit!==currentStationUnit()&&
     !editor.workspace.getAllBlocks(false).some(b=>['p_gripper','p_open','p_close'].includes(b.type)))setProjectUnit(currentStationUnit());
  if(state?.motion_unlocked && controlled())send({type:'motion_lock'});dirty=true;$('#save-indicator').textContent='有未保存修改';$('#block-count').textContent=editor.workspace.getAllBlocks(false).length+' 个积木';preview=null;}
@@ -451,6 +475,7 @@ function showEstop(active:boolean){
 function updateState(){visionWorkcell.update();
  if(!state)return;const s=state;
  jointTrajectories.update();
+ pythonPanel.update();
  if(s.gripper_command_unit&&config.gripper_command_unit!==s.gripper_command_unit){
   config.gripper_command_unit=s.gripper_command_unit;
   if(!editor.workspace.getAllBlocks(false).some(b=>['p_gripper','p_open','p_close'].includes(b.type)))setProjectUnit(currentStationUnit());
@@ -533,9 +558,10 @@ async function run(single=false,from_block?:string){
   }
  }catch(e){toast(String(e),'error');}
 }
-function confirmReal(p:any){openDialog('开始真机运行',`<p>机械臂将执行 <strong>${p.duration.toFixed(1)} 秒</strong>的程序。请确认以下关节范围和现场条件。</p>${p.warnings?.length?'<ul>'+p.warnings.map((w:string)=>'<li>'+esc(w)+'</li>').join('')+'</ul>':''}<div class="range-grid">${p.ranges.map((r:number[],i:number)=>`<div><span>J${i+1}</span><b>${r[0].toFixed(1)}° ～ ${r[1].toFixed(1)}°</b></div>`).join('')}</div><label class="check-row"><input type="checkbox" id="clear-area">周围无人、无障碍物，夹爪与负载已检查；实体急停可触及</label><p class="muted">运动学预演不验证碰撞、接触或负载能力。</p>${state?.motion_unlocked?'':codeField()}<div class="dialog-actions"><button id="real-cancel">返回</button><button id="real-start" class="primary orange" disabled>${state?.motion_unlocked?'执行本次':'解锁并执行本次'}</button></div>`);const update=()=>{$<HTMLButtonElement>('#real-start').disabled=!$<HTMLInputElement>('#clear-area').checked;};$('#clear-area').onchange=update;$('#real-cancel').onclick=closeDialog;$('#real-start').onclick=()=>{const code=readCode();if(code===null)return;closeDialog();send({type:'run',mode:'real',confirmed:true,project:currentProject(),cycles:p.cycles||1,unlock_code:code});};}
+function confirmReal(p:any,submit?:(code?:string)=>void){openDialog('开始真机运行',`<p>机械臂将执行 <strong>${p.duration.toFixed(1)} 秒</strong>的程序。请确认以下关节范围和现场条件。</p>${p.warnings?.length?'<ul>'+p.warnings.map((w:string)=>'<li>'+esc(w)+'</li>').join('')+'</ul>':''}<div class="range-grid">${p.ranges.map((r:number[],i:number)=>`<div><span>J${i+1}</span><b>${r[0].toFixed(1)}° ～ ${r[1].toFixed(1)}°</b></div>`).join('')}</div><label class="check-row"><input type="checkbox" id="clear-area">周围无人、无障碍物，夹爪与负载已检查；实体急停可触及</label><p class="muted">运动学预演不验证碰撞、接触或负载能力。</p>${state?.motion_unlocked?'':codeField()}<div class="dialog-actions"><button id="real-cancel">返回</button><button id="real-start" class="primary orange" disabled>${state?.motion_unlocked?'执行本次':'解锁并执行本次'}</button></div>`);const update=()=>{$<HTMLButtonElement>('#real-start').disabled=!$<HTMLInputElement>('#clear-area').checked;};$('#clear-area').onchange=update;$('#real-cancel').onclick=closeDialog;$('#real-start').onclick=()=>{const code=readCode();if(code===null)return;closeDialog();if(submit){submit(code);return;}send({type:'run',mode:'real',confirmed:true,project:currentProject(),cycles:p.cycles||1,unlock_code:code});};}
 function switchTab(name:string){if(tab==='vision'&&name!=='vision')visionWorkcell.leave();tab=name;document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('active',(el as HTMLElement).dataset.tab==name));renderTab();}
 function renderTab(){const panel=$('#panel');
+ pythonPanel.leave();
  if(tab==='vision'){visionWorkcell.mount(panel);return;}
  if(tab=='state'){
   panel.innerHTML=`<div id="feedback-controls"></div><div class="panel-heading"><h3 id="joint-panel-title">关节状态</h3><span class="unit-tag">${angleLabel()} / mm</span></div><p id="state-panel-caption" class="panel-caption">显示各轴角度。示教调整在三维视图下方完成。</p><div class="joint-list">${jointNumbers().map((n,i)=>`<div class="joint-row"><div><span class="joint-label">J${n}</span><span class="joint-name">${robot.id==='piper'?['基座旋转','大臂','小臂','腕部旋转','腕部俯仰','末端旋转'][i]:robot.id==='nero'?['基座旋转','肩部俯仰','上臂旋转','肘部俯仰','前臂旋转','腕部俯仰','末端旋转'][i]:''}</span><output id="joint-value-${n}">—</output><small>${angleLabel()}</small></div></div>`).join('')}</div>${robot.id==='midi'?'<p class="panel-caption">模型未定义夹指开合关节。末端参考点取 Link6，工具偏移待标定。</p>':''}<div class="panel-heading section-border"><h3 id="ee-panel-title">末端位姿</h3><span class="unit-tag">基座坐标系</span></div><div class="ee-grid">${['X','Y','Z','RX','RY','RZ'].map((n,i)=>`<div><label>${n}</label><b id="ee-${i}">—</b><small>${i<3?'mm':angleLabel()}</small></div>`).join('')}</div><div class="panel-heading"><h3>四元数</h3><span class="unit-tag">[x, y, z, w]</span></div><div class="ee-grid ee-quat">${['x','y','z','w'].map((label,i)=>`<div><label>${label}</label><b id="ee-quat-${i}">—</b></div>`).join('')}</div><div class="panel-heading section-border"><h3>最近 10 秒</h3><span class="unit-tag">关节角</span></div><canvas id="joint-chart" width="320" height="100"></canvas><details class="telemetry"><summary>设备诊断</summary><pre id="diagnostics">未连接真机，不显示模拟温度。</pre></details><div class="tip-card">${icon('shield-check')}<div><strong>先完成预演</strong><p>运动预演检查关节范围和工作空间。PiPER 原生 mujoco 工位可模拟物理接触。</p></div></div>`;
@@ -546,71 +572,7 @@ function renderTab(){const panel=$('#panel');
  }else if(tab=='logs'){
   panel.innerHTML=`<div class="panel-heading"><h3>运行日志</h3><button id="export-log" class="icon-button" title="导出日志">${icon('download')}</button></div><div class="log-list" id="log-list"></div>`;logs.forEach(appendLog);$('#export-log').onclick=()=>download('piper-log.txt',logs.map(l=>new Date(l.t*1000).toLocaleTimeString()+' '+l.msg).join('\n'),'text/plain');
  }else{
-  const sdkExport=['piper','piper_x','nero'].includes(robot.id);
-  const exportPath=sdkExport?'/api/export-python-sdk':'/api/export-python';
-  const filename=sdkExport?`${robot.id}_sdk.py`:'piper_program.py';
-  panel.innerHTML=`
-   <div class="panel-heading"><h3>Python 程序</h3><button id="refresh-python" class="icon-button" title="更新代码">${icon('refresh-cw')}</button></div>
-   <div class="button-row">
-    <button id="run-python" class="primary">▶ 运行</button>
-    <select id="python-mode" aria-label="运行模式"><option value="sim">仿真</option><option value="real">真机</option></select>
-    <button id="copy-python" title="复制当前显示的代码" disabled>${icon('copy')} 复制</button>
-   </div>
-   <div class="button-row">
-    <button id="download-python">${icon('download')} 下载 .py</button>
-   </div>
-   ${sdkExport?'<label class="check-row"><input type="checkbox" id="python-full-source"> 显示完整运行代码</label>':''}
-   <pre class="code-preview" id="python-code">点击刷新生成代码。</pre>
-   <pre class="code-preview" id="python-output">（运行输出）</pre>`;
-  const code=$('#python-code');
-  const output=$('#python-output');
-  const copyButton=$<HTMLButtonElement>('#copy-python');
-  const downloadButton=$<HTMLButtonElement>('#download-python');
-  const fullSource=panel.querySelector<HTMLInputElement>('#python-full-source');
-  const sourceBoundary='# ==== SDK 运行支持（完整脚本所需） ====';
-  let displayedSource:string|undefined;
-  let exportRevision=0;
-  const showCode=()=>{
-   if(!displayedSource)return;
-   const boundary=displayedSource.indexOf(sourceBoundary);
-   code.textContent=fullSource&&!fullSource.checked&&boundary>=0
-    ?displayedSource.slice(0,boundary).trimEnd():displayedSource;
-  };
-  if(fullSource)fullSource.onchange=showCode;
-  const update=async()=>{
-   const revision=++exportRevision;
-   displayedSource=undefined;
-   copyButton.disabled=true;
-   downloadButton.disabled=true;
-   code.textContent='正在生成代码…';
-   try{
-    const response=await api(exportPath,'POST',projectWithoutPoseImages(currentProject()));
-    const source=await response.text();
-    if(revision!==exportRevision||!code.isConnected)return;
-    displayedSource=source;
-    showCode();
-    copyButton.disabled=false;
-    return source;
-   }catch(error){
-    if(revision!==exportRevision||!code.isConnected)return;
-    code.textContent=error instanceof Error?error.message:String(error);
-   }finally{
-    if(revision===exportRevision)downloadButton.disabled=false;
-   }
-  };
-  const stopPythonPolling=()=>{if(pythonTimer){clearInterval(pythonTimer);pythonTimer=undefined;}};
-  const runPython=async()=>{const button=$<HTMLButtonElement>('#run-python');button.disabled=true;stopPythonPolling();try{const started=await(await api('/api/python/run','POST',{project:projectWithoutPoseImages(currentProject()),mode:$<HTMLSelectElement>('#python-mode').value})).json();output.textContent='运行中…（'+started.path+'）';pythonTimer=window.setInterval(async()=>{try{const status=await(await api('/api/python/run/'+started.id)).json();const lines=(status.output||'').split('\n');const poseLine=lines.filter((l:string)=>l.startsWith('STATE ')).pop();if(poseLine){try{const pose=JSON.parse(poseLine.slice(6));if(Array.isArray(pose.q))viewer.setExternalPose(pose.q);}catch{}}const visible=lines.filter((l:string)=>!l.startsWith('STATE ')).join('\n');output.textContent=(visible||'（等待输出）')+(status.status==='running'?'\n\n[运行中]':status.returncode===0?'\n\n[完成]':'\n\n[失败，返回码 '+status.returncode+']');if(status.status!=='running'){stopPythonPolling();button.disabled=false;viewer.clearExternalPose();}}catch(error){stopPythonPolling();button.disabled=false;toast(String(error),'error');}},250);}catch(error){button.disabled=false;toast(String(error),'error');}};
-  $('#refresh-python').onclick=update;
-  $('#run-python').onclick=runPython;
-  copyButton.onclick=()=>{
-   if(!displayedSource)return;
-   navigator.clipboard.writeText(code.textContent||'').then(()=>toast('代码已复制。')).catch(()=>toast('复制失败，请下载文件。'));
-  };
-  downloadButton.onclick=async()=>{
-   const source=await update();
-   if(source)download(filename,source,'text/x-python');
-  };
-  void update();
+  pythonPanel.mount(panel);
  }
  refreshIcons();
 }
@@ -939,7 +901,7 @@ new AIProgramming({
 async function init(){try{
  editor.limits=config.limits;viewer.setJointLimits(config.limits);viewer.tcp=config.settings.tcp_mm.map((v:number)=>v/1000);viewer.setWorkspace(config.settings.workspace_min,config.settings.workspace_max,config.settings.table_z);
  const theme=localStorage.getItem('piper-theme')||'light';document.documentElement.dataset.theme=theme;viewer.setTheme(theme=='dark');editor.setTheme(theme=='dark');connect();
- const fallback:Project=robot.id==='piper'?await(await api('/api/examples/01-hello.piper.json')).json():{schema:1,robot_id:robot.id,name:'Hello '+robot.name,poses:{},program:[{op:'enable'},{op:'speed',value:30},{op:'joint',joint:robot.dof,angle:robot.home_q[robot.dof-1]+5},{op:'joint',joint:robot.dof,angle:robot.home_q[robot.dof-1]}]};
+ const fallback:Project=robot.id==='piper'?await(await api('/api/examples/12-mujoco-sort.piper.json')).json():{schema:1,robot_id:robot.id,name:'Hello '+robot.name,poses:{},program:[{op:'enable'},{op:'speed',value:30},{op:'joint',joint:robot.dof,angle:robot.home_q[robot.dof-1]+5},{op:'joint',joint:robot.dof,angle:robot.home_q[robot.dof-1]}]};
  let initial=fallback;const saved=localStorage.getItem(storageKey);if(saved){try{initial=JSON.parse(saved);}catch{toast('本机工程格式损坏，已打开初始工程。','error');}}
  ready=true;if(isRetiredGraspLesson(initial)){
   retiredAutosave=saved;

@@ -3,8 +3,8 @@ import type {Pose} from './types';
 export type PoseView={q:number[];gripper:number};
 export type PoseReference={pose:PoseView;label:string;key?:string};
 type StoredPose=Pose&{thumbnailPoseKey?:string};
-const THUMBNAIL_VERSION='robot-pose-png-v4';
-const PIPER_THUMBNAIL_VERSION='piper-dae-v1';
+const THUMBNAIL_VERSION='robot-pose-png-v5';
+const PIPER_THUMBNAIL_VERSION='piper-dae-v2';
 let robotId='piper',jointCount=6;
 export function configurePoseLibraryRobot(id:string,dof:number){robotId=id;jointCount=dof;}
 const PNG=/^data:image\/png;base64,[A-Za-z0-9+/=]+$/;

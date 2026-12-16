@@ -14,10 +14,12 @@ from pprint import pformat
 
 from . import config, connections, interpreter, kinematics, planner, safety
 from .drivers import base, mock, nero, piper_x
+from .agilex_blocks import Arm
 
 
 SUPPORTED_ROBOTS = ('piper', 'piper_x', 'nero')
 COMMANDS = {
+    'capture_rgbd': ('capture_rgbd', ()),
     'enable': ('enable', ()),
     'disable': ('disable', ()),
     'home': ('home', ()),
@@ -26,6 +28,7 @@ COMMANDS = {
     'speed': ('set_speed', ('value',)),
     'joint': ('move_joint', ('joint', 'angle')),
     'relative_joint': ('move_joint_by', ('joint', 'angle')),
+    'movej_xyz': ('move_j_xyz', ('xyz',)),
     'movel': ('move_linear', ('xyz',)),
     'linear_pose': ('move_to_pose_linear', ('pose',)),
     'shift': ('shift', ('delta',)),
@@ -37,6 +40,7 @@ COMMANDS = {
 MOTION_OPTIONS = {
     'movej': ('speed',), 'joint': ('speed',), 'relative_joint': ('speed',),
     'home': ('speed',), 'zero': ('speed',), 'rest': ('speed',),
+    'movej_xyz': ('rpy', 'quat', 'tool_z', 'speed'),
     'movel': ('rpy', 'quat', 'tool_z', 'speed'), 'linear_pose': ('offset', 'speed'),
     'shift': ('frame', 'speed'), 'rotate': ('frame', 'speed'), 'gripper': ('effort',),
 }
@@ -131,6 +135,8 @@ class Compiler:
         self.functions = {name: python_name('函数_' + name, used, '函数') for name in functions}
         self.returning = {name for name, definition in functions.items() if 'return' in definition}
         self.loop_id = 0
+        self.line_blocks = {}
+        self._origins = []
 
     def condition(self, expression):
         code = self.expression(expression, grouping=False)
@@ -180,6 +186,9 @@ class Compiler:
             return f'arm.function_value({self.functions[name]}, {args})'
         if 'get' in value:
             key = value['get']
+            if key == 'holding':return 'arm.is_holding()'
+            if key == 'obb':
+                return f'arm.read_obb({value["color"]!r}, {value["metric"]!r})'
             if key == 'at_pose':
                 return f'arm.at_pose({value.get("pose")!r}, {value.get("tolerance", .5)!r})'
             if key in ('joint', 'ee'):
@@ -223,7 +232,10 @@ class Compiler:
 
             if node.get('breakpoint'):
                 lines.append(pad + 'arm.breakpoint()')
-            if op in COMMANDS or op == 'movej':
+            if op == 'trajectory':
+                code = (f'arm.play_trajectory({node["trajectory_id"]!r}, '
+                        f'times={node.get("times", 1)!r}, speed={node.get("speed", 1)!r})')
+            elif op in COMMANDS or op == 'movej':
                 method, fields = COMMANDS.get(op, ('move_j', ('pose',) if 'pose' in node else ('q',)))
                 if op=='rotate' and 'quat' in node:
                     method, fields = 'rotate_quaternion', ('quat',)
@@ -287,6 +299,10 @@ class Compiler:
                 code = 'arm.checkpoint()'
             else:
                 raise safety.ProgramError('SDK_EXPORT_OPERATION', f'无法导出指令 {op!r}。', node.get('id'))
+            if node.get('id'):
+                # Track generated statement positions without putting Blockly IDs into source.
+                self._origins.append(node['id'])
+                lines.append(f'@block:{len(self._origins) - 1}')
             lines.append(pad + code)
             if op in ('repeat', 'for', 'while', 'if'):
                 key = 'then' if op == 'if' else 'body'
@@ -302,6 +318,9 @@ class Compiler:
         return lines or [pad + 'pass']
 
     def program(self, project):
+        self.loop_id = 0
+        self._origins.clear()
+        self.line_blocks.clear()
         lines = ['def run(arm):', *self.statements(project.get('program', []))]
         if self.names:
             # Retain the existing diagnostic variable snapshot without making users
@@ -320,7 +339,15 @@ class Compiler:
             lines.extend(self.statements(function.get('body', []), 8))
             if pure:
                 lines.append(f'        return {self.expression(function["return"], grouping=False)}')
-        return '\n'.join(lines)
+        source = []
+        for line in lines:
+            if line.startswith('@block:'):
+                index = int(line[7:])
+                self.line_blocks[len(source) + 1] = self._origins[index]
+            else:
+                source.append(line)
+        self.source = '\n'.join(source)
+        return self.source
 
 
 def class_source(cls, exclude=()):
@@ -431,7 +458,7 @@ def sources(module, names):
                          isinstance(target, ast.Name) and target.id in names for target in node.targets)))
 
 
-def implementation(robot, program):
+def implementation(robot, program, *, linked=False):
     driver_module = nero if robot == 'nero' else piper_x
     driver_cls = nero.NeroDriver if robot == 'nero' else piper_x.PiperXDriver
     can_source = (config.ROOT/'scripts/can_tools.py').read_text(encoding='utf-8')
@@ -445,13 +472,47 @@ def implementation(robot, program):
         driver_parts.insert(0, class_source(piper_x.ReceiveOnlyCAN))
     template = (config.ROOT/'backend/sdk_script_runtime.py.template').read_text(encoding='utf-8')
     imports, runtime = template.split('# SDK_EXPORT_RUNTIME\n', 1)
+    if linked:
+        # The shorter SDK edition inherits the installed driver checks while showing
+        # the very same unit conversions that are used to issue SDK commands.
+        driver = driver_cls.__name__
+        grip = '_write_gripper' if robot == 'nero' else '_write_gripper_target'
+        methods = [driver_cls._write_joint_target, getattr(driver_cls, grip)]
+        adapter = '\n\n'.join(inspect.getsource(method).rstrip() for method in methods)
+        action_code = f"""import math
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path.cwd()))
+from backend.agilex_blocks import Arm as BaseArm
+from backend.drivers.{driver_module.__name__.split('.')[-1]} import {driver} as BaseDriver
+from backend.safety import ProgramError, finite
+
+
+class {driver}(BaseDriver):
+{adapter}
+"""
+        dependencies = """from backend.config import Settings
+from backend.kinematics import Kinematics
+from backend.drivers.mock import MockDriver
+from backend.safety import SDK_SPEED_MAX
+from backend.sdk_export import load_sdk
+from scripts.can_tools import CanError, check_binding, inventory, valid_name
+"""
+        runtime = runtime.replace('# SDK_ARM_CLASS', """class Arm(BaseArm):
+    def __init__(self, driver, settings, *, preview):
+        super().__init__(driver, settings, preview=preview, kin=Kinematics(), poses=POSES)
+""")
+        return action_code, '\n'.join((imports, dependencies, runtime))
+
+    runtime = runtime.replace('# SDK_ARM_CLASS', inspect.getsource(Arm))
     methods = program_methods(program)
     runtime = used_methods(runtime, 'Arm', {'__init__', *methods})
     action_code, runtime = action_class(runtime, 'Arm', methods)
     if 'function_scope' in methods:
         action_code = 'from contextlib import contextmanager\n\n' + action_code
     method_names = set(methods)
-    needs_inverse = bool(method_names & {'move_linear', 'move_to_pose_linear', 'shift', 'rotate', 'rotate_quaternion', 'pose_reference'})
+    needs_inverse = bool(method_names & {'move_j_xyz', 'move_linear', 'move_to_pose_linear', 'shift', 'rotate', 'rotate_quaternion', 'pose_reference'})
     # An expression returning a recorded/offset pose may also request inverse kinematics.
     if 'move_j' in method_names and method_names & {'variable', 'function_value', 'calculate', 'save_variables'}:
         needs_inverse = True
@@ -476,7 +537,7 @@ def implementation(robot, program):
     ))
 
 
-def render_sdk_python(project, *, compact=True):
+def render_sdk_python(project, *, compact=True, linked=False, compiler=None):
     robot = project.get('robot_id', 'piper')
     if robot not in SUPPORTED_ROBOTS:
         raise safety.ProgramError('SDK_EXPORT_ROBOT', '直调 SDK 导出支持 PiPER、PiPER X 和 NERO。')
@@ -488,12 +549,14 @@ def render_sdk_python(project, *, compact=True):
     profile = profile_path.read_text(encoding='utf-8') if profile_path.is_file() else None
     reference = piper_x.PIPER_SOURCES[robot] if robot in piper_x.PIPER_SOURCES else (
         config.ROOT/'frontend/public'/kin.profile['urdf'].lstrip('/'))
-    program = Compiler(project.get('functions', {}), project.get('program', [])).program(project)
+    compiler = compiler or Compiler(project.get('functions', {}), project.get('program', []))
+    program = compiler.program(project)
     native = native_joint_ops(project) if compact else None
     if native:
         return render_joint_script(project, program, native, settings, kin, binding, profile, reference)
     constants = {
         'ROBOT_ID': robot, 'PROJECT_NAME': project.get('name', '新工程'),
+        'STATION_ACTIONS': sorted(set(program_methods(program)) & {'play_trajectory','capture_rgbd','read_obb','is_holding'}),
         'POSES': interpreter.without_pose_images(project).get('poses', {}),
         'GRIPPER_EFFORT_UNIT': project.get('gripper_effort_unit'),
         'USES_GRIPPER': _uses_gripper(project.get('program', [])) or any(
@@ -513,7 +576,7 @@ def render_sdk_python(project, *, compact=True):
                                constants.pop('POSES'))
     metadata = '\n'.join(f'{key} = {pformat(value, width=100, sort_dicts=False)}'
                          for key, value in constants.items())
-    action_code, support = implementation(robot, program)
+    action_code, support = implementation(robot, program, linked=linked)
     source = '\n\n'.join((heading + editable + '\n', program, action_code,
                           '# ==== 工位、硬件和 CAN 配置 ====', metadata, support))
     compile(source, '<sdk-export>', 'exec')

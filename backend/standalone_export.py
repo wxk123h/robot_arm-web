@@ -23,6 +23,7 @@ RUNTIME_FILES = (
     'backend/gripper_control.py',
     'backend/interaction.py',
     'backend/interpreter.py',
+    'backend/block_resources.py',
     'backend/joint_trajectories.py',
     'backend/kinematics.py',
     'backend/models.py',

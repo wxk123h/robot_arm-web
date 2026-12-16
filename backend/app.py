@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlparse
 from fastapi import FastAPI,WebSocket,WebSocketDisconnect,HTTPException,Request
-from fastapi.responses import FileResponse,PlainTextResponse,JSONResponse
+from fastapi.responses import FileResponse,PlainTextResponse,JSONResponse,Response
 from fastapi.staticfiles import StaticFiles
 from .models import robot_profile,robot_profiles
 from .connections import load_connections,resolve_launch,connection_metadata
@@ -17,7 +17,8 @@ from .safety import ProgramError,SDK_SPEED_MAX
 from .interpreter import validate_project,without_pose_images
 from .ai import AIService
 from .export_runner import render_python
-from .python_runner import PythonRuns
+from .python_runner import PythonProgram, PythonRuns, render_source
+from .agilex_blocks.archive import teaching_archive
 from .standalone_export import render_standalone_python
 from .sdk_export import SUPPORTED_ROBOTS, render_sdk_python
 
@@ -111,7 +112,6 @@ def create_app(runtime=None):
                     reconnect_task.cancel()
                     await asyncio.gather(reconnect_task,return_exceptions=True)
                 await rt.shutdown()
-                python_runs.close()
     app=FastAPI(title='Piper Blocks',version='1.0.0',lifespan=lifespan);app.state.runtime=rt
     @app.middleware('http')
     async def guard_http(request,call_next):
@@ -212,16 +212,76 @@ def create_app(runtime=None):
             raise ProgramError('AI_STALE','导出期间工程或机型已变化，请重新生成。')
         return result
 
+    async def python_source(request):
+        owner = authorize(request)
+        data = await body(request)
+        if not isinstance(data, dict) or 'source' in data:
+            raise ProgramError('PYTHON_INPUT', '请从当前积木工程生成 Python。')
+        project = validate_project(data.get('project'), rt.robot_id)
+        check_model(project)
+        try:
+            source = await asyncio.to_thread(render_source, project, data.get('view', 'teaching'))
+        except (KeyError, TypeError, ValueError, SyntaxError, RecursionError) as error:
+            raise ProgramError('PYTHON_EXPORT', f'请检查积木参数：{error}') from error
+        rt.require_owner(owner)
+        check_model(project)
+        return owner, data, project, source
+
+    @app.post('/api/python/source')
+    async def python_preview(request: Request):
+        _, _, _, source = await python_source(request)
+        return source.response()
+
+    @app.post('/api/python/teaching-package')
+    async def python_package(request: Request):
+        owner, data, project, source = await python_source(request)
+        if data.get('view') != 'teaching' or data.get('digest') != source.digest:
+            raise ProgramError('PYTHON_STALE', '请更新教学代码后重新下载。')
+        robot = rt.robot_id
+        archive = await asyncio.to_thread(teaching_archive, robot, project, source, rt.joint_trajectories)
+        rt.require_owner(owner)
+        check_model(project)
+        return Response(archive, media_type='application/zip', headers={
+            'Content-Disposition': f'attachment; filename="{robot}_teaching.zip"'})
+
+    @app.post('/api/python/preview')
+    async def python_rehearse(request: Request):
+        owner, data, project, source = await python_source(request)
+        if data.get('digest') != source.digest:
+            raise ProgramError('PYTHON_STALE', '请更新代码后重新预演。')
+        async with rt.command_lock:
+            rt.require_owner(owner)
+            if rt.mode != 'real' or data.get('mode') != 'real' or rt.estop or rt.busy:
+                raise ProgramError('MODE', '请先进入空闲的真机工位。')
+            return await rt.prepare(project, 'real')
+
     @app.post('/api/python/run')
-    async def python_run(request:Request):
-        authorize(request);data=await body(request)
-        project=validate_project(data.get('project'),rt.robot_id);check_model(project)
-        mode=data.get('mode','sim')
-        if mode not in ('sim','real'):raise HTTPException(400,'模式必须是 sim 或 real')
-        source=render_python(project);run_id,script=python_runs.start(source,mode)
-        return {'id':run_id,'mode':mode,'path':str(script),'source':source}
+    async def python_run(request: Request):
+        stamp = (rt.generation, rt.config_revision, rt.driver, rt.motion_lock.revision)
+        owner, data, project, source = await python_source(request)
+        mode = data.get('mode', 'sim')
+        if data.get('digest') != source.digest:
+            raise ProgramError('PYTHON_STALE', '代码已变化，请更新后重新运行。')
+        program = PythonProgram(source)
+        async with rt.command_lock:
+            authorize(request)
+            if mode != rt.mode or mode not in ('sim', 'real'):
+                raise ProgramError('MODE', '请先在工作台切换到对应运行模式。')
+            if (stamp[:3] != (rt.generation, rt.config_revision, rt.driver)
+                    or mode == 'real' and stamp[3] != rt.motion_lock.revision):
+                raise ProgramError('CANCELLED', '准备期间工位或授权已变化。')
+            if rt.busy or rt.interaction.rehearsing:
+                raise ProgramError('RUN_BUSY', '请先停止当前程序或预演。')
+            rt.end_tcp_drag()
+            rt.grip_control.ticket = None
+            await rt.launch(owner, project, mode, confirmed=data.get('confirmed') is True,
+                            unlock_code=data.get('unlock_code'), python_program=program)
+            python_runs.track(program, rt)
+        return {'id': program.run_id, 'mode': mode, 'path': source.filename, 'digest': source.digest}
+
     @app.get('/api/python/run/{run_id}')
-    def python_run_status(run_id:str):
+    def python_run_status(run_id:str,request:Request):
+        authorize(request)
         result=python_runs.status(run_id)
         if result is None:raise HTTPException(404,'运行记录不存在')
         return result

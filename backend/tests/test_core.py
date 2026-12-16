@@ -80,7 +80,17 @@ def test_digest_includes_poses_settings(stack):
     original=digest(p,s);s.speed=20;assert digest(p,s)!=original
 @pytest.mark.parametrize('path',sorted((ROOT/'examples').glob('*.piper.json')),ids=lambda p:p.stem)
 def test_all_examples_preflight(path,stack):
-    s,k,p=stack;result=preflight(json.loads(path.read_text()),p,s,ArmState());assert result['duration']>0 and result['trace']
+    s,k,p=stack
+    example=json.loads(path.read_text())
+    if path.name=='12-mujoco-sort.piper.json':
+        # Plain model preflight must refuse a vision project without a station.
+        rt=Runtime()
+        with pytest.raises(ProgramError) as error:
+            preflight(example,rt.planner,rt.settings,rt.start_snapshot("sim"))
+        assert error.value.code=='OBB_SCENE'
+        return
+    result=preflight(example,p,s,ArmState())
+    assert result['duration']>0 and result['trace']
 
 async def beat(rt,owner='a'):
     while True:await rt.command(owner,{'type':'heartbeat'});await asyncio.sleep(.04)
