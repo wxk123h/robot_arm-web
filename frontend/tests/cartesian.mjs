@@ -82,6 +82,19 @@ try{
   await settle();
   e.workspace.undo(false);await settle();
   if(!e.workspace.getBlockById(first).isCollapsed())throw Error('undo expand failed');
+  const defs=()=>e.workspace.getBlocksByType('procedures_defnoreturn',false);
+  for(const b of defs())if(!b.isCollapsed()){
+   b.getIcons().find(i=>String(i.getType())==='piper_function_fold').onClick();
+   await settle();
+  }
+  const map=()=>e.minimap.toDataURL();
+  const collapsed=map();
+  e.load(e.compile(project));await settle();
+  if(map()!==collapsed)throw Error('minimap changed on reload');
+  const ctx=e.minimap.getContext('2d');
+  const pixels=ctx.getImageData(0,0,112,74).data;
+  const rows=Array.from({length:74},(_,y)=>pixels.slice((y*112+60)*4,(y+1)*112*4).some(v=>v));
+  if(rows.filter((v,i)=>v&&!rows[i-1]).length!==3)throw Error('expected three separate function headers');
   const calc={...project,program:[],functions:{计算高度:{args:[],body:[],return:{calc:'+',args:[10,20]}}}};
   e.load(calc);window.foldTest.calc=calc;
   await settle();

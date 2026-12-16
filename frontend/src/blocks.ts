@@ -771,31 +771,53 @@ export class Editor{
    block.getSvgRoot()?.classList.toggle('piper-invalid',!!warning);
   }
  }
+ private minimapPending=false;
  drawMinimap(){
+  if(this.minimapPending)return;
+  this.minimapPending=true;
+  void B.renderManagement.finishQueuedRenders().then(()=>{
+   this.minimapPending=false;
+   this.paintMinimap();
+  });
+ }
+ private paintMinimap(){
   const canvas=this.minimap,ctx=canvas.getContext('2d')!;
   canvas.style.background='var(--surface, #fff)';
   canvas.style.opacity='1';
   canvas.style.left=((this.workspace.getToolbox()?.getWidth()??0)+10)+'px';
   ctx.clearRect(0,0,112,74);
   canvas.onclick=null;
-  const rects=this.workspace.getAllBlocks(false)
-   .filter(b=>b.getSvgRoot()?.style.display!=='none')
+  // A collapsed block hides its inputs, but not the next statement.
+  const visible:B.BlockSvg[]=[];
+  const pending=this.workspace.getTopBlocks(false);
+  while(pending.length){
+   const b=pending.pop()!;
+   if(b.isInsertionMarker())continue;
+   visible.push(b);
+   if(b.isCollapsed()){
+    const next=b.getNextBlock();
+    if(next)pending.push(next);
+   }else pending.push(...b.getChildren(false));
+  }
+  const rects=visible
    .map(b=>({b,p:b.getRelativeToSurfaceXY(),w:b.width,h:b.height}))
    .filter(r=>r.w>0&&r.h>0);
   if(!rects.length)return;
   const minX=Math.min(...rects.map(r=>r.p.x)),minY=Math.min(...rects.map(r=>r.p.y));
   const width=Math.max(...rects.map(r=>r.p.x+r.w))-minX;
   const height=Math.max(...rects.map(r=>r.p.y+r.h))-minY;
-  const sx=102/width,sy=64/height;
+  const scale=Math.min(102/width,64/height);
   const points=rects.map(({b,p,w,h})=>{
-   const x=5+(p.x-minX)*sx,y=5+(p.y-minY)*sy;
+   const x=(112-width*scale)/2+(p.x-minX)*scale,y=(74-height*scale)/2+(p.y-minY)*scale;
    ctx.fillStyle=b.getColour();
-   ctx.fillRect(x,y,Math.max(1,w*sx),Math.max(1,Math.min(h,40)*sy));
-   return {x,y,b};
+   const rw=Math.max(1,w*scale),rh=Math.max(1,Math.min(h,40)*scale);
+   ctx.fillRect(x,y,rw,rh);
+   return {x,y,rw,rh,b};
   });
   canvas.onclick=e=>{
    const distance=(p:typeof points[number])=>Math.hypot(p.x-e.offsetX,p.y-e.offsetY);
-   const nearest=points.reduce((a,b)=>distance(a)<distance(b)?a:b);
+   const nearest=points.slice().reverse().find(p=>e.offsetX>=p.x&&e.offsetX<=p.x+p.rw&&e.offsetY>=p.y&&e.offsetY<=p.y+p.rh)
+    ??points.reduce((a,b)=>distance(a)<distance(b)?a:b);
    this.workspace.centerOnBlock(nearest.b.id);this.highlight(nearest.b.id);
   };
  }
