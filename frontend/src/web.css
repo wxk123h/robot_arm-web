@@ -1,0 +1,11 @@
+@media(max-width:1023px){
+ .web-static .workbench{overflow:auto;grid-template-columns:minmax(0,1fr);grid-template-rows:480px 460px 540px}
+ .web-static .workbench .editor-pane,.web-static .workbench .inspector{display:flex;flex-direction:column}
+ .web-static .workbench .viewer-pane{grid-row:1}
+ .web-static .controlbar :is(#run,#pause,#stop){display:inline-flex}
+ .web-static .controlbar .connection,.web-static .controlbar kbd{display:none}
+}
+.web-static .vision-workcell output{white-space:nowrap}
+.web-static #web-status,.web-static #detections{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.web-static .vision-workcell details{margin-top:8px}
+.web-static .vision-workcell summary{cursor:pointer;padding:5px 0}

@@ -1,6 +1,27 @@
 {
-  "name": "piper-blocks", "version": "1.0.0", "private": true, "type": "module",
-  "scripts": {"dev":"vite --host 127.0.0.1", "build":"tsc --noEmit && vite build", "test:e2e":"node tests/e2e.mjs"},
-  "dependencies": {"blockly":"12.0.0", "three":"0.175.0", "urdf-loader":"0.12.6", "lucide":"0.468.0", "meshoptimizer":"0.18.1"},
-  "devDependencies": {"jsdom":"26.1.0", "typescript":"5.8.3", "vite":"6.3.5", "@types/three":"0.175.0", "playwright":"1.58.2"}
+  "name": "piper-blocks",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build:web": "tsc --noEmit && vite build --mode static --outDir dist-web && cp -R web-assets dist-web/",
+    "build": "tsc --noEmit && vite build",
+    "test:e2e": "node tests/e2e.mjs"
+  },
+  "dependencies": {
+    "@mujoco/mujoco": "3.10.0",
+    "blockly": "12.0.0",
+    "lucide": "0.468.0",
+    "meshoptimizer": "0.18.1",
+    "three": "0.175.0",
+    "urdf-loader": "0.12.6"
+  },
+  "devDependencies": {
+    "@types/three": "0.175.0",
+    "jsdom": "26.1.0",
+    "playwright": "1.58.2",
+    "typescript": "5.8.3",
+    "vite": "6.3.5"
+  }
 }

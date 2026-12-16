@@ -497,7 +497,7 @@ export class Editor{
   this.themes={light:B.Theme.defineTheme('piper',{name:'piper',base:B.Themes.Classic,blockStyles,componentStyles:{workspaceBackgroundColour:'#fafafb',toolboxBackgroundColour:'#ffffff',toolboxForegroundColour:'#3a3d42',flyoutBackgroundColour:'#f0f1f3',flyoutForegroundColour:'#3a3d42',flyoutOpacity:1,scrollbarColour:'#c3c6cb',insertionMarkerColour:'#2f6bff',insertionMarkerOpacity:.35},fontStyle}),
    dark:B.Theme.defineTheme('piper-dark',{name:'piper-dark',base:B.Themes.Classic,blockStyles,componentStyles:{workspaceBackgroundColour:'#141518',toolboxBackgroundColour:'#17181b',toolboxForegroundColour:'#d7d9dc',flyoutBackgroundColour:'#1d1f23',flyoutForegroundColour:'#d7d9dc',flyoutOpacity:1,scrollbarColour:'#41444a',insertionMarkerColour:'#4c82ff',insertionMarkerOpacity:.45},fontStyle})};
   const theme=this.themes[document.documentElement.dataset.theme=='dark'?'dark':'light'];
-  this.workspace=B.inject(element,{toolbox:toolbox(this.level),theme,renderer:'zelos',media:'/blockly-media/',grid:{spacing:24,length:2,colour:'#d6dce7',snap:true},zoom:{controls:true,wheel:true,startScale:.82,maxScale:1.5,minScale:.35},trashcan:true,move:{scrollbars:true,drag:true,wheel:true},sounds:false});
+  this.workspace=B.inject(element,{toolbox:toolbox(this.level),theme,renderer:'zelos',media:'./blockly-media/',grid:{spacing:24,length:2,colour:'#d6dce7',snap:true},zoom:{controls:true,wheel:true,startScale:.82,maxScale:1.5,minScale:.35},trashcan:true,move:{scrollbars:true,drag:true,wheel:true},sounds:false});
   this.selection=new BlockSelection(this.workspace,element);
   const dynamicSlots = (item:B.utils.toolbox.FlyoutItemInfo) => {
    if (!('type' in item) || !item.type) return item;
