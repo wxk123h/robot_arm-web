@@ -3,7 +3,9 @@ import {build} from 'esbuild';
 import assert from 'node:assert/strict';
 const bundle=await build({entryPoints:['src/physics.worker.ts'],bundle:true,write:false,platform:'node',format:'esm',
  plugins:[{name:'wasm',setup(b){b.onResolve({filter:/wasm\?url$/},()=>({path:'wasm',namespace:'local'}));b.onLoad({filter:/.*/,namespace:'local'},()=>({contents:'export default '+JSON.stringify(process.cwd()+'/node_modules/@mujoco/mujoco/mujoco.wasm')}));}}]});
-const lifts=new Set();
+const lifts=new Set(),aligned=new Set();
+let seen={};
+const released=new Set();
 let rejection='';
 let now=0,advance,frame,last,seq=0;
 const scene=process.env.SCENE||'desk';
@@ -16,6 +18,7 @@ const timer=globalThis.setInterval;
 globalThis.setInterval=(cb,ms)=>ms===8?advance=cb:timer(cb,ms);
 globalThis.postMessage=f=>{
  if(f.type==='failure'){rejection=f.message;return;}
+ if(f.type==='images')seen=f.detections;
  if(f.type==='images'&&!lifts.size){
   for(const sensor of [f.overhead,f.wrist]){
    manifest.geoms.slice(-3).forEach((g,i)=>{
@@ -27,6 +30,15 @@ globalThis.postMessage=f=>{
  if(f.type!=='frame')return;
  frame=structuredClone(f);
  manifest.geoms.slice(-3).forEach((g,i)=>{
+  if(process.env.PICK&&!aligned.has(g.name)&&manifest.pads.every(id=>f.contacts.some(([a,b,v])=>[a,b].includes(id)&&[a,b].includes(g.id)&&v>.08))){
+   const [x,y,z,w]=f.quat;
+   const angle=Math.atan2(1-2*(x*x+z*z),2*(x*y-w*z));
+   const mismatch=Math.asin(Math.abs(Math.sin(angle-seen[g.name].yaw-Math.PI/2)))*180/Math.PI;
+   console.log('alignment',g.name,mismatch);
+   assert(mismatch<2);aligned.add(g.name);
+  }
+  if(lifts.has(g.name)&&f.ee[1]>100&&f.ee[2]<115&&f.gripper>=64)released.add(g.name);
+  if(lifts.has(g.name)&&f.ee[1]>100&&f.ee[2]>120&&f.gripper>55)assert(released.has(g.name),'抬升前未张开 '+g.name);
   const z=f.poses.at(i-3)[2],h=g.cylinder?g.size[1]:g.size[2];
   if(z-h-.062>=.025&&manifest.pads.every(id=>f.contacts.filter(([a,b])=>[a,b].includes(id)&&[a,b].includes(g.id)).reduce((s,c)=>s+c[2],0)>.08))lifts.add(g.name);
  });
@@ -45,7 +57,7 @@ for(let i=0;i<10;i++)step();
 function execute(type,c){
  send(type,c);step();
  while(frame.run.status==='running'&&now<180000)step();
- assert.equal(frame.run.status,'completed');
+ assert.equal(frame.run.status,'completed',rejection);
 }
 send('run',{project:{schema:1,program:[{op:'wait',seconds:.2},{op:'joint',joint:1,angle:40}]}});
 step();send('pause');step();const paused=frame.time;step();assert.equal(frame.time,paused);
@@ -55,11 +67,22 @@ if(scene==='park'){
  send('drive',{point:[-2.75,.12,0]});
  assert.match(rejection,/碰撞/);rejection='';
  step();assert(Math.hypot(frame.base[0]-before[0],frame.base[1]-before[1])<.0001);
+ if(process.env.DETOUR){
+  for(const point of [[-1.45,0,0],[-5,0,0]]){
+   execute('drive',{point});
+   assert(Math.hypot(frame.base[0]-point[0],frame.base[1]-point[1])<.003);
+   assert(Math.abs(Math.atan2(Math.sin(frame.base[2]),Math.cos(frame.base[2])))<.006);
+   console.log('detour',frame.base);
+  }
+ }
  execute('drive',{destination:'dock'});
 }
 const project=JSON.parse(fs.readFileSync('web-assets/12-mujoco-sort.piper.json'));
-execute('run',{project,tracks:{}});
-assert.equal(lifts.size,3);
+if(process.env.PICK){
+ for(const color of ['red','yellow','blue'])execute('pick',{color,tilt:process.env.TILT?Number(process.env.TILT):undefined});
+}else execute('run',{project,tracks:{}});
+assert.equal(lifts.size,3);assert.equal(released.size,3);
+if(process.env.PICK)assert.equal(aligned.size,3);
 for(let i=0;i<15;i++)step();
 manifest.geoms.slice(-3).forEach((g,i)=>{
  const [x,y,z,...r]=frame.poses.at(i-3);
@@ -74,3 +97,5 @@ if(scene==='park'){
  assert(Math.hypot(frame.base[0]+5,frame.base[1])<.003);
 }
 assert.equal(rejection,'');
+console.log('peak finger penetration mm',frame.peakDepth*1000);
+assert(frame.peakDepth>0&&frame.peakDepth<.0006);

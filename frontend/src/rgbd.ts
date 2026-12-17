@@ -1,6 +1,6 @@
 // Pixel centres, camera -Z forward, Y up. Depth is optical-axis distance in metres.
 export function capture(mj:any,m:any,d:any,id:number){
- const width=256,height=192,count=width*height;
+ const width=320,height=240,count=width*height;
  const f=height/2/Math.tan(m.cam_fovy[id]*Math.PI/360);
  const eye=Array.from<number>(d.cam_xpos.slice(id*3,id*3+3)),R=d.cam_xmat.slice(id*9,id*9+9);
  const rays:number[]=[],lengths:number[]=[];
@@ -28,7 +28,7 @@ export function capture(mj:any,m:any,d:any,id:number){
  }finally{ids.delete();range.delete();normals.delete();}
  const detections:Record<string,any>={};
  for(const [color,cloud] of Object.entries(clouds)){
-  const top=Math.max(...cloud.map(v=>v[2]));
+  const top=cloud.reduce((h,v)=>Math.max(h,v[2]),-Infinity);
   const points=cloud.filter(v=>top-v[2]<.001);
   if(points.length<12||top<.075||top>.13)continue;
   let area=Infinity;
@@ -41,9 +41,12 @@ export function capture(mj:any,m:any,d:any,id:number){
    area=size;
    const x=((l+r)*c-(b+t)*s)/2,y=((l+r)*s+(b+t)*c)/2;
    if(x<.13||x>.53||Math.abs(y)>.19)continue;
-   detections[color]={x:x*1000,y:y*1000,z:(top+.062)*500,visible:true,
-    yaw:color==='yellow'?Math.atan2(y,x):a+(r-l<t-b?-Math.PI/2:0),width:Math.min(r-l,t-b)*1000};
+   const pixel=(eye[2]-top)/f;
+   const support=y>.088?.076:.062;
+   detections[color]={top,support,length:Math.max(r-l,t-b)+pixel,breadth:Math.min(r-l,t-b)+pixel,
+    heading:a+(r-l<t-b?-Math.PI/2:0),x:x*1000,y:y*1000,z:(top+.062)*500,visible:true,
+    yaw:color==='yellow'?Math.atan2(y,x):color==='red'&&a>Math.PI/4?a-Math.PI/2:color==='red'?a:a+(r-l<t-b?-Math.PI/2:0),width:Math.min(r-l,t-b)*1000};
   }
  }
- return {width,height,rgb,depth,detections};
+ return {width,height,rgb,depth,detections,camera:[...eye,...R],fovy:m.cam_fovy[id]};
 }

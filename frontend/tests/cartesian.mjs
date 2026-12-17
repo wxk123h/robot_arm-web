@@ -94,6 +94,8 @@ try{
   const ctx=e.minimap.getContext('2d');
   const pixels=ctx.getImageData(0,0,112,74).data;
   const rows=Array.from({length:74},(_,y)=>pixels.slice((y*112+60)*4,(y+1)*112*4).some(v=>v));
+  const left=Array.from({length:74},(_,y)=>pixels.slice(y*112*4,(y*112+50)*4).some(v=>v));
+  if(left.filter((v,i)=>v&&!left[i-1]).length!==1)throw Error('main program is fragmented in minimap');
   if(rows.filter((v,i)=>v&&!rows[i-1]).length!==3)throw Error('expected three separate function headers');
   const calc={...project,program:[],functions:{计算高度:{args:[],body:[],return:{calc:'+',args:[10,20]}}}};
   e.load(calc);window.foldTest.calc=calc;

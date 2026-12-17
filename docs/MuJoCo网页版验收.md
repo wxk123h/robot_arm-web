@@ -4,10 +4,10 @@
 
 ## 运行
 
-从仓库根目录执行。构建机需要原后端 Python 环境、MuJoCo 3.10.0 和相邻的 scout_park 源目录。可以把下方路径换成实际位置。前端需要按 package-lock.json 准备依赖。学生端只需浏览器和静态 HTTP 服务。
+从仓库根目录执行。构建机需要原后端 Python 环境、MuJoCo 3.10.0 和外部 scout_park 源目录。最新的同页机械臂服务模式和测试记录见 MuJoCo网页版迁移日志.md 第四至六课。可以把下方路径换成实际位置。前端需要按 package-lock.json 准备依赖。学生端只需浏览器和静态 HTTP 服务。
 
 ```bash
-python3 -m backend.export_web ../scout_park
+python3 -m backend.export_web
 ```
 
 ```bash
@@ -23,10 +23,10 @@ python3 -m http.server 4187 --bind 127.0.0.1 --directory frontend/dist-web
 ## 接口与范围
 
 - 静态模式以本地 manifest 替代 /api/config。/ws 消息经本地适配器送到 Worker。示例从静态文件读取，工程、示教点和 joint-trajectories 保存在当前浏览器源。下载工程附加引用的 webTracks。清理站点数据前应先导出。
-- /api/vision 的采集、控制和图像由本地工位承担。相机采用 MuJoCo 射线、几何体颜色与光轴深度，256 × 192。图像没有光照纹理。位置为基座系毫米，角度为度，外部四元数为 xyzw。园区渲染使用简化底盘，动力学使用组合 MJCF。
+- /api/vision 的采集、控制和图像由本地工位承担。相机采用 MuJoCo 射线、几何体颜色与光轴深度，320 × 240。另有 640 × 480 离屏彩色预览。位置为基座系毫米，角度为度，外部四元数为 xyzw。园区渲染使用原生网格，动力学使用组合 MJCF。
 - AI、linkage、Python、硬件配置与连接继续依赖原服务版。静态版只提供标准 PiPER。保留服务版原有构建命令与原生工位。
 - 当前解释器接受 enable、disable、speed、wait、wait_until、home、zero、rest、print、movej、joint、relative_joint、movej_xyz、movel、gripper、record、set、change、repeat、for、while、if、call、checkpoint、trajectory、capture_rgbd。具体表达式见 frontend/src/web-program.ts。linear_pose、shift、rotate、list_set、list_remove、部分表达式、单步、指定起点及服务端预演尚未移植。未知操作码在运行前报错，部分表达式和目标在执行时才校验。
-- 视觉取点来自像素和深度。默认示例沿用各颜色函数中的姿态，尚未完整迁移原生 OBB 多方向候选规划。轨迹按反馈帧采样，未实现原生速度与力控制的全部语义。
+- 视觉取点来自像素和深度。默认示例沿用各颜色函数中的姿态，面板单色抓放另用 OBB 多方向候选规划。轨迹按反馈帧采样，未实现原生速度与力控制的全部语义。
 
 ## 本机回归
 

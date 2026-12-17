@@ -26,7 +26,7 @@ sudo apt install -y git ca-certificates python3 python3-venv python3-tk nodejs l
 ### 2. 克隆仓库
 
 ```bash
-git clone https://github.com/wxk123h/robot_arm-web.git
+git clone --branch web https://github.com/wxk123h/robot_arm-web.git
 cd robot_arm-web
 ```
 
@@ -39,13 +39,25 @@ cd robot_arm-web
 ./start.sh --robot piper
 ```
 
-安装脚本在项目目录创建或复用 `.venv`，从仓库附带的 wheels 安装网页后端和 MuJoCo 3.10.0。服务在当前终端前台运行，按 `Ctrl+C` 停止。
+安装脚本在项目目录创建或复用 `.venv`，从仓库附带的 wheels 安装网页后端。默认跳过 Python MuJoCo，保留已经安装的组件。服务在当前终端前台运行，按 `Ctrl+C` 停止。
 
 ### 4. 运行第一个网页仿真示例
 
-在浏览器打开 `http://127.0.0.1:8000/`。首次打开时点 **开始使用 PiPER**，再依次点 **示例库 → Hello Piper → 仿真运行**，等底部状态显示 **运行完成**。仿真模式无需配置 CAN 或 AI 密钥。
+在浏览器打开 `http://127.0.0.1:8000/`。首次打开时点 **开始使用 PiPER**，再依次点 **示例库 → Action · 目标与反馈 → 仿真运行**，等底部状态显示 **运行完成**。仿真模式无需配置 CAN 或 AI 密钥。
 
-### 5. 打开 MuJoCo 工位并运行视觉抓放
+### 5. 选择 MuJoCo 工位
+
+**浏览器版**　选择 PiPER，进入右侧 mujoco 面板并点击「浏览器 MuJoCo」。网页自带 WASM 引擎，无需另装 Python MuJoCo。可在桌面与 SCOUT MINI 工业园区间切换。园区先到达抓取区。纯静态部署只提供浏览器仿真。
+
+**原生窗口（可选）**　在项目根目录执行以下命令，安装配套 Python MuJoCo 3.10.0 后重启服务。需要图形桌面、OpenGL 和第 1 步的原生依赖。
+
+```bash
+./install.sh --offline --native
+```
+
+选择 PiPER 后，在「原生仿真场景」下拉框选择桌面或 SCOUT MINI + PiPER 工业园区，再打开原生窗口。切换前先退出工位。原生园区从抓取区启动，移动导航请使用浏览器版。两端均可选工件和 GraspNet 课程倾角，再点击「抓放所选候选」。候选由 OBB 几何估算，不加载网络权重。
+
+#### 原生视觉抓放
 
 1. 在仿真模式选择 **PiPER、PiPER X 或 NERO**，点右侧 **mujoco → 打开原生窗口**。
 2. 等待 MuJoCo 主窗口、俯视 RGB 窗口和腕部 RGB 窗口打开。两台虚拟相机随仓库提供，无需连接实体 D435 或下载相机 CAD。

@@ -1,12 +1,14 @@
 """Native MuJoCo controls on the existing owner-authenticated web service."""
 import asyncio
+import importlib.util
+import os
 import time
 
 import numpy as np
 from fastapi import Request
 
 from .interpreter import Context
-from .piper_vision import (LAYOUTS, OBJECTS, TRAY_CENTER, TRAY_HALF, WORKCELL_API_VERSION,
+from .piper_vision import (CANDIDATE_ANGLES, LAYOUTS, OBJECTS, TRAY_CENTER, TRAY_HALF, WORKCELL_API_VERSION,
                            PiperVisionDriver, WORKCELL_HOME, grasp_plan_with_heading, observe, verify_grasp, workcell_direction)
 from .safety import ProgramError
 
@@ -31,7 +33,7 @@ def register_vision_workcell(app, rt, authorize, read_body):
 
     @app.get('/api/vision/capabilities')
     async def capabilities():
-        return {'version':WORKCELL_API_VERSION,'robots':list(WORKCELL_HOME)}
+        return {'native':bool(os.getenv('PIPER_MUJOCO_PYTHON') or importlib.util.find_spec('mujoco')),'version':WORKCELL_API_VERSION,'robots':list(WORKCELL_HOME)}
 
     @app.get('/api/vision/frame')
     async def camera_frame(request: Request):
@@ -45,6 +47,10 @@ def register_vision_workcell(app, rt, authorize, read_body):
             if owner != rt.owner or driver is not rt.vision:
                 raise ProgramError('CANCELLED', '工位或控制权已改变。')
             if not rt.busy:
+                color = request.query_params.get('color')
+                angle = request.query_params.get('tilt')
+                if color in frame['detections'] and angle in map(str,CANDIDATE_ANGLES):
+                    frame['detections'][color]['tilt'] = int(angle)
                 await asyncio.to_thread(driver.overlay,frame['detections'])
             return frame
 
@@ -81,10 +87,15 @@ def register_vision_workcell(app, rt, authorize, read_body):
                 raise ProgramError('RUN_BUSY', '请在仿真空闲且急停解除后操作工位。')
             if action == 'grasp':
                 driver = current()
+                tilt = payload.get('tilt')
+                if tilt is not None and (rt.robot_id!='piper' or tilt not in CANDIDATE_ANGLES):
+                    raise ProgramError('PIPER_VISION_TARGET','候选角度无效')
                 color = payload.get('color')
                 if not isinstance(color,str) or color not in OBJECTS:
                     raise ProgramError('PIPER_VISION_TARGET', '请选择一个工件。')
                 state = driver.read_state()
+                if not driver.scene_state().get('docked',True):
+                    raise ProgramError('PIPER_VISION_TARGET','请先在园区窗口点击「到达抓取区」，停稳后再抓放。')
                 if state.error:
                     raise ProgramError('PIPER_VISION_COLLISION', state.error+'。请使用「解除碰撞并归零」或重置摆位。')
                 driver.hold()
@@ -95,7 +106,7 @@ def register_vision_workcell(app, rt, authorize, read_body):
                 rt.deadline = time.monotonic()+rt.settings.max_runtime
                 rt.run = {'status':'running','operation':'vision-grasp','cycle':1,'block':None,
                           'completed':[],'elapsed':0,'vision_color':color,'vision_phase':'采集 RGB-D'}
-                rt.task = asyncio.create_task(run_grasp(rt, driver, color, rt.generation))
+                rt.task = asyncio.create_task(run_grasp(rt, driver, color, rt.generation, tilt))
                 await rt.emit({'type':'run',**rt.run})
             else:
                 layout = payload.get('layout', 'standard')
@@ -119,7 +130,10 @@ def register_vision_workcell(app, rt, authorize, read_body):
                                 await rt.emit(rt.state())
                                 return {'active':True}
                         robot_id = rt.robot_id
-                        replacement = await asyncio.to_thread(PiperVisionDriver,rt.kin,rt.settings.max_velocity,layout,show_viewer=True)
+                        scene = payload.get('scene','desk')
+                        if scene not in ('desk','park') or (scene=='park' and robot_id!='piper'):
+                            raise ProgramError('PIPER_VISION_MODE','该机型不支持所选场景')
+                        replacement = await asyncio.to_thread(PiperVisionDriver,rt.kin,rt.settings.max_velocity,layout,show_viewer=True,scene=scene)
                         if owner != rt.owner or rt.estop or rt.busy or rt.robot_id != robot_id:
                             replacement.close()
                             raise ProgramError('CANCELLED','启动期间工位或控制权已改变。')
@@ -131,7 +145,7 @@ def register_vision_workcell(app, rt, authorize, read_body):
             return {'active':rt.vision is not None}
 
 
-async def run_grasp(rt, driver, color, generation):
+async def run_grasp(rt, driver, color, generation, tilt=None):
     ctx = Context({'schema':1,'program':[]}, rt.kin, driver.read_state, rt.settings)
 
     async def phase(name):
@@ -159,7 +173,8 @@ async def run_grasp(rt, driver, color, generation):
             raise ProgramError('PIPER_VISION_TARGET', '所选工件已经位于放置区，请重置工位。')
         rt.run['vision_target_mm'] = (1000*np.asarray(detection['top_m'])).tolist()
         rt.run['vision_camera'] = detection['camera']
-        plan,heading = await asyncio.to_thread(grasp_plan_with_heading,rt.settings,driver.read_state().q,detection,rt.robot_id)
+        plan,heading = await asyncio.to_thread(grasp_plan_with_heading,rt.settings,driver.read_state().q,detection,rt.robot_id,tilt)
+        detection['tilt'] = tilt
         detection['grasp_heading_rad'] = heading
         rt.run['vision_yaw_deg'] = float(np.rad2deg(heading))
         pick_q = next(path[-1] for name, path in plan if name == 'descend')
@@ -175,6 +190,8 @@ async def run_grasp(rt, driver, color, generation):
             if name == 'retreat':
                 driver.send_gripper(60, 3)
                 await rt.delay(.55, ctx)
+                if driver.read_state().gripper < 59:
+                    raise ProgramError('PIPER_VISION_RELEASE','夹爪未张开到位，停止撤离。')
             await rt.move(path, ctx)
             # The arm stays on servo targets while the object and pads settle.
             await rt.delay(.25, ctx)

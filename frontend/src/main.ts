@@ -1,3 +1,5 @@
+import {labs,library} from './course-examples';
+import {courses} from './courses';
 import {confirmControllerContact} from './control-heartbeat';
 import {VisionWorkcellPanel} from './vision-workcell';
 import {FeedbackPanel} from './feedback-panel';
@@ -66,7 +68,7 @@ function compactProjectJSON(source:Project):string{
 }
 
 $('#app').innerHTML=`
- <header class="topbar"><a class="brand" href="/" aria-label="Piper Blocks 首页"><img src="/agilex-logo-cn.png" alt="松灵机器人 AGILE·X" width="420" height="129"><span class="brand-name">${esc(robot.name)} <b>Blocks</b></span></a><span class="header-divider"></span><label class="robot-picker"><span>机械臂</span><span class="robot-select-wrap"><select id="robot-select" aria-label="选择机械臂">${config.robots.map((model:RobotProfile)=>`<option value="${esc(model.id)}" ${model.id===robot.id?'selected':''}>${esc(model.name)} · ${model.dof} 轴</option>`).join('')}</select></span></label><button id="project-title" class="project-title" title="重命名工程">Hello Piper ${icon('chevron-down')}</button><span id="save-indicator" class="saved">已保存到本机</span><div class="top-spacer"></div><button id="examples" class="quiet">${icon('library-big')} 示例库</button><button id="files" class="icon-button" title="工程文件">${icon('folder-open')}</button><button id="theme" class="icon-button" title="切换主题">${icon('sun-moon')}</button><button id="settings" class="icon-button" title="设置">${icon('settings-2')}</button><button id="estop" class="estop" title="软件急停 · 空格 / Esc">${icon('octagon-pause')} <span>急停</span><kbd>Esc</kbd></button></header>
+ <header class="topbar"><a class="brand" href="/" aria-label="Piper Blocks 首页"><img src="/agilex-logo-cn.png" alt="松灵机器人 AGILE·X" width="420" height="129"><span class="brand-name">${esc(robot.name)} <b>Blocks</b></span></a><span class="header-divider"></span><label class="robot-picker"><span>机械臂</span><span class="robot-select-wrap"><select id="robot-select" aria-label="选择机械臂">${config.robots.map((model:RobotProfile)=>`<option value="${esc(model.id)}" ${model.id===robot.id?'selected':''}>${esc(model.name)} · ${model.dof} 轴</option>`).join('')}</select></span></label><button id="project-title" class="project-title" title="重命名工程">Hello Piper ${icon('chevron-down')}</button><span id="save-indicator" class="saved">已保存到本机</span><div class="top-spacer"></div>${robot.id==='piper'?'<button id="courses" class="quiet" title="配套课程" aria-label="配套课程">'+icon('graduation-cap')+' 课程</button>':''}<button id="examples" class="quiet">${icon('library-big')} 示例库</button><button id="files" class="icon-button" title="工程文件">${icon('folder-open')}</button><button id="theme" class="icon-button" title="切换主题">${icon('sun-moon')}</button><button id="settings" class="icon-button" title="设置">${icon('settings-2')}</button><button id="estop" class="estop" title="软件急停 · 空格 / Esc">${icon('octagon-pause')} <span>急停</span><kbd>Esc</kbd></button></header>
  <section class="controlbar"><div class="mode-switch" role="group" aria-label="运行模式"><button data-mode="sim" class="active">${icon('box')} 仿真</button><button data-mode="real" title="完成实机验收后可用">${icon('bot')} 真机</button></div><span class="control-divider"></span><button id="run" class="primary">${icon('play')} <span>仿真运行</span><kbd>F5</kbd></button><button id="pause" class="quiet" title="暂停 / 继续 · F6">${icon('pause')} <span>暂停</span></button><button id="step" class="quiet" title="执行下一块积木 · F10">${icon('step-forward')} 单步</button><button id="stop" class="quiet" title="停止 · Shift+F5">${icon('square')} 停止</button><label class="speed-control"><span id="speed-label">速度</span> <input id="speed" type="range" min="10" max="50" step="1" value="30"><output id="speed-value">30%</output></label><label class="loop-control" title="有限次循环；受总时长限制"><input id="loop" type="checkbox">${icon('repeat')} <input id="cycles" type="number" value="3" min="1" max="1000" aria-label="循环次数">次</label><div class="top-spacer"></div><button id="connection" class="connection"><span class="status-dot"></span><span id="connection-text">正在连接服务</span>${icon('chevron-down')}</button></section>
  <div id="banner" class="banner hidden" role="alert"></div><div id="readonly" class="readonly hidden">${icon('eye')} 另一窗口拥有控制权，本窗口只读。<button id="takeover">接管并停止旧程序</button></div>
  <main class="workbench">
@@ -168,6 +170,8 @@ const jointTrajectories=new JointTrajectoriesPanel({
  }
 });
 const pythonPanel=new PythonPanel({
+ browserSimulation:()=>!!local,
+ simulate:source=>send({type:'run',project:source}),
  robot:robot.id,api,notify:toast,download,owner:()=>!!client&&controlled()&&socket?.readyState===WebSocket.OPEN,
  project:()=>{
   const current=projectWithoutPoseImages(currentProject());
@@ -359,7 +363,14 @@ function rememberOnboarding(){const dialog=$<HTMLDialogElement>('#dialog');if(di
 function closeDialog(){rememberOnboarding();$<HTMLDialogElement>('#dialog').close();}
 $('#dialog').addEventListener('close',()=>{rememberOnboarding();clearCodeField();});
 function confirmAction(title:string,body:string,label:string,callback:()=>void){openDialog(title,`<p>${body}</p><div class="dialog-actions"><button id="cancel-dialog">返回</button><button id="confirm-dialog" class="primary">${label}</button></div>`);$('#cancel-dialog').onclick=closeDialog;$('#confirm-dialog').onclick=()=>{closeDialog();callback();};}
-function send(message:any){if(['stop','pause','estop','set_mode','takeover'].includes(message.type))feedbackPanel.cancelPending();if(!socket||socket.readyState!=WebSocket.OPEN){toast('服务未连接。请确认 start.sh 仍在运行。','error');return;}const payload=message.project?{...message,project:projectWithoutPoseImages(message.project)}:message;socket.send(JSON.stringify(payload));}
+function send(message:any){
+ if(['stop','pause','estop','set_mode','takeover'].includes(message.type))feedbackPanel.cancelPending();
+ const payload=message.project?{...message,project:projectWithoutPoseImages(message.project)}:message;
+ if(local&&message.type!=='heartbeat'){local.send(JSON.stringify(payload));return;}
+ if(['drive','pick','sense','joints','grip','freeze'].includes(message.type))return;
+ if(!socket||socket.readyState!==WebSocket.OPEN){toast('服务未连接。请确认 start.sh 仍在运行。','error');return;}
+ socket.send(JSON.stringify(payload));
+}
 function controlled(){return client===owner;}
 function realDirectAllowed(){return state?.mode==='real'&&controlled()&&socket?.readyState===WebSocket.OPEN&&!state?.estop&&!['running','paused'].includes(state?.run?.status||'');}
 function currentProject(){return {...editor.compile(project),robot_id:robot.id,target:teachingTarget?{q:[...teachingTarget.q],gripper:teachingTarget.gripper}:null,...(robot.id==='piper_x'?{gripper_effort_unit:activeProjectUnit}:{})};}
@@ -421,8 +432,47 @@ function isRetiredGraspLesson(project:Project){
 }
 function loadProject(next:Project,save=true){if(isRetiredGraspLesson(next)){toast('此工程使用已移除的桌面方块核验实验。','error');return;}if((next.robot_id||'piper')!==robot.id){toast('该工程属于另一种机械臂，请先在顶栏切换机械臂。','error');return;}if(Object.values(next.poses||{}).some(p=>!Array.isArray(p.q)||p.q.length!==robot.dof)){toast('姿态关节数量与当前机械臂不符。','error');return;}if(state&&['running','paused'].includes(state.run.status)){toast('请先停止当前程序再打开工程。');return;}loadLock=true;try{if(next.schema!=1||!Array.isArray(next.program)||!next.poses)throw new Error('文件不是受支持的 .piper.json 工程。');local?.unpack(next);const nextUnit=projectUnit(next,robot.id,currentStationUnit());exitPoseReference();selectedPose=null;thumbnailErrors.clear();setProjectUnit(nextUnit);project={...next,robot_id:robot.id,...(robot.id==='piper_x'?{gripper_effort_unit:nextUnit}:{})};$('#project-title').innerHTML=esc(project.name)+icon('chevron-down');editor.load(project);setLevel(project.level&&project.level>=3?'advanced':project.level==2?'standard':'beginner');preview=null;playback=false;viewer.clearTrail();viewer.poses(project.poses);void poseLibrary.ensureAll();renderTab();}catch(e){toast(String(e),'error');}finally{loadLock=false;refreshIcons();changed();if(save)saveLocal();}}
 function setLevel(level:string){$<HTMLSelectElement>('#level').value=level;editor.setLevel(level);$('#python-tab').classList.remove('hidden');}
-async function api(path:string,method='GET',data?:any,signal?:AbortSignal){if(local)return local.api(path,method,data);const res=await fetch(path,{method,signal,headers:{'Content-Type':'application/json','X-Piper-Session':session},...(data?{body:JSON.stringify(data)}:{})});if(!res.ok){const err=await res.json();throw new Error(err.msg||err.detail||'请求失败');}return res;}
+async function api(path:string,method='GET',data?:any,signal?:AbortSignal){const conversion=!manifest&&method==='POST'&&['/api/python/source','/api/python/teaching-package'].includes(path);
+ if(local&&!conversion)return local.api(path,method,data);const res=await fetch(path,{method,signal,headers:{'Content-Type':'application/json','X-Piper-Session':session},...(data?{body:JSON.stringify(data)}:{})});if(!res.ok){const err=await res.json();throw new Error(err.msg||err.detail||'请求失败');}return res;}
 function download(name:string,content:string,type='application/json'){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([content],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
+let serviceState:State|undefined,serviceSeen=0,entering=false;
+function serviceReady(){
+ const s=serviceState;
+ return socket.readyState===WebSocket.OPEN&&client&&s?.owner===client&&performance.now()-serviceSeen<1000
+  &&s.mode==='sim'&&!s.vision&&!s.estop&&!['running','paused'].includes(s.run.status)
+  &&!s.joint_trajectory?.recording&&!s.joint_trajectory?.unsaved;
+}
+function exitBrowser(){
+ if(!local||manifest)return;
+ if(local.hasRecording||state?.estop||!serviceReady()){
+  toast('请保存轨迹，并确认服务已连接、拥有控制权且处于空闲仿真。','error');return;
+ }
+ local.dispose();local=undefined;
+ clearTeachingLocal();clearRunPreview();state=undefined;
+ autoDirectTarget=false;viewer.setInteractionPermission(false);
+ receiveMessage(serviceState);switchTab('state');
+}
+async function enterBrowser(){
+ if(entering||local)return;
+ entering=true;
+ try{
+  if(!serviceReady()||viewer.dragging||teachingPlan?.status==='rehearsing')throw Error('请先取得控制权，退出原生工位，并切换到空闲仿真。');
+  const res=await fetch('./web-assets/manifest.json');
+  if(!res.ok)throw Error('缺少网页场景资源，请先运行 backend.export_web 并重启服务。');
+  const model=await res.json();
+  if(!serviceReady()||tab!=='vision'||viewer.dragging||robot.id!=='piper'||model.config.robot.id!==robot.id)throw Error('状态已变更，取消切换。');
+  saveLocal();feedbackPanel.cancelPending();visionWorkcell.leave();clearTeachingLocal();clearRunPreview();state=undefined;
+  local=new LocalWorkcell(model,viewer,msg=>toast(msg,'error'),exitBrowser);
+  local.onmessage=e=>{
+   const m=JSON.parse(e.data);
+   if(m.type==='welcome')return;
+   if(m.type==='state')m.owner=client;
+   receiveMessage(m);
+  };
+  renderTab();
+ }catch(e){toast(String(e),'error');}
+ finally{entering=false;}
+}
 function connect(){
  if(manifest){
   document.querySelectorAll<HTMLElement>('[data-mode="real"],[data-mode="observe"],[data-tab="python"]').forEach(el=>el.style.display='none');
@@ -431,9 +481,24 @@ function connect(){
  }else{
  const token=new URL(location.href).searchParams.get('access')||'';socket=new WebSocket(`${location.protocol=='https:'?'wss':'ws'}://${location.host}/ws${token?'?access='+encodeURIComponent(token):''}`);
  socket.onopen=()=>{reconnectDelay=500;clearInterval(heartbeatTimer);heartbeatTimer=window.setInterval(()=>send({type:'heartbeat',sent:performance.now()}),80);};
- socket.onclose=()=>{feedbackPanel.disconnected();if(state?.real){state.real={...state.real,connected:false,feedback_age_ms:null,gripper_report_age_ms:null,gripper_feedback_age_ms:null,gripper_mode:null,gripper_angle_deg:null,gripper_effort:null,gripper_status_code:null,gripper_enabled:null,gripper_fault:null,flange_feedback_age_ms:null};if(state.comparison)Object.assign(state.comparison,{fresh:false,measured_q:null,delta_q:null,tcp_mm:null,rotation_deg:null});viewer.setState(state);}if(stopPending||state?.mode==='real'){stopPending=true;stopDeliveryUnknown=true;showEstop(!!state?.estop);}if(state)state.motion_unlocked=false;targetStream.clear();viewer.setInteractionPermission(false);beginRequested=false;autoRehearse=false;updateTeachingUI(true);clearInterval(heartbeatTimer);$('#connection-text').textContent='服务连接中断';$('#connection').classList.remove('connected');clearTimeout(connectionTimer);connectionTimer=window.setTimeout(connect,reconnectDelay);reconnectDelay=Math.min(10000,reconnectDelay*2);};
+ socket.onclose=()=>{
+  serviceState=undefined;
+  if(local&&!manifest)local.send('{"type":"stop"}');
+  feedbackPanel.disconnected();if(state?.real){state.real={...state.real,connected:false,feedback_age_ms:null,gripper_report_age_ms:null,gripper_feedback_age_ms:null,gripper_mode:null,gripper_angle_deg:null,gripper_effort:null,gripper_status_code:null,gripper_enabled:null,gripper_fault:null,flange_feedback_age_ms:null};if(state.comparison)Object.assign(state.comparison,{fresh:false,measured_q:null,delta_q:null,tcp_mm:null,rotation_deg:null});viewer.setState(state);}if(stopPending||state?.mode==='real'){stopPending=true;stopDeliveryUnknown=true;showEstop(!!state?.estop);}if(state)state.motion_unlocked=false;targetStream.clear();viewer.setInteractionPermission(false);beginRequested=false;autoRehearse=false;updateTeachingUI(true);clearInterval(heartbeatTimer);$('#connection-text').textContent='服务连接中断';$('#connection').classList.remove('connected');clearTimeout(connectionTimer);connectionTimer=window.setTimeout(connect,reconnectDelay);reconnectDelay=Math.min(10000,reconnectDelay*2);};
  }
- socket.onmessage=e=>{const m=JSON.parse(e.data);switch(m.type){
+ socket.onmessage=e=>{
+  const m=JSON.parse(e.data);
+  if(!manifest&&m.type==='state'){serviceState=m;serviceSeen=performance.now();}
+  if(!manifest&&local){
+   if(m.type==='welcome'){client=m.client;session=m.session;}
+   if(m.type==='state'&&(m.estop||m.mode!=='sim'||m.owner!==client))local.send('{"type":"stop"}');
+   return;
+  }
+  receiveMessage(m);
+ };
+}
+function receiveMessage(m:any){
+ switch(m.type){
  case 'pong':latency=Math.max(0,performance.now()-m.sent);break;
  case 'robot_selected':saveLocal();ready=false;location.reload();break;
  case 'welcome':client=m.client;owner=m.owner;session=m.session;updateOwnership();break;
@@ -469,9 +534,14 @@ function connect(){
  case 'pose_recorded':project.poses[m.name]=m.pose;viewer.poses(project.poses);void poseLibrary.ensure(m.name);saveLocal();if(tab=='poses')renderTab();break;
  case 'ik_result':viewer.ikResult(m.ok);if(m.ok)viewer.clearFailure();break;
  case 'tcp_drag_result':viewer.receiveRealDrag(m.drag_id,m.reached,!!m.error);if(m.error)toast(m.error,'error');break;
- }};
+ }
 }
-function updateOwnership(){const readonly=!!owner&&client!=owner;$('#readonly').classList.toggle('hidden',!readonly);document.body.classList.toggle('is-readonly',readonly);for(const el of document.querySelectorAll<HTMLButtonElement>('#run,#pause,#step,[data-mode],#json-editor,#arrange,#undo,#redo,#project-title,#settings'))el.disabled=readonly;editor.workspace.options.readOnly=readonly;$<HTMLSelectElement>('#robot-select').disabled=readonly||!controlled()||['running','paused'].includes(state?.run.status||'')||teachingPlan?.status==='rehearsing';if(readonly){targetStream.clear();autoRehearse=false;viewer.setInteractionPermission(false);}updateTeachingUI();}
+function syncRobotPicker(){
+ const picker=$<HTMLSelectElement>('#robot-select');
+ const locked=!!local||!controlled()||['running','paused'].includes(state?.run.status||'')||teachingPlan?.status==='rehearsing';
+ if(picker.disabled!==locked)picker.disabled=locked;
+}
+function updateOwnership(){const readonly=!!owner&&client!=owner;$('#readonly').classList.toggle('hidden',!readonly);document.body.classList.toggle('is-readonly',readonly);for(const el of document.querySelectorAll<HTMLButtonElement>('#run,#pause,#step,[data-mode],#json-editor,#arrange,#undo,#redo,#project-title,#settings'))el.disabled=readonly;editor.workspace.options.readOnly=readonly;syncRobotPicker();if(readonly){targetStream.clear();autoRehearse=false;viewer.setInteractionPermission(false);}updateTeachingUI();}
 function showEstop(active:boolean){
  if(active){stopPending=false;stopDeliveryUnknown=false;}
  document.body.classList.toggle('estopped',active);
@@ -494,7 +564,7 @@ function updateState(){visionWorkcell.update();
  const disableDevice=document.querySelector<HTMLButtonElement>('#disable-arm');
  if(disableDevice)disableDevice.disabled=!s.motion_allowed||s.mode!=='real'||!s.real?.connected;
 
- $<HTMLSelectElement>('#robot-select').disabled=!controlled()||['running','paused'].includes(s.run.status)||teachingPlan?.status==='rehearsing';
+ syncRobotPicker();
  // Permission changes cannot wait for the throttled text/layout paint.
  viewer.setInteractionPermission(canEditTarget()||realDirectAllowed());if(!controlled()||s.estop){targetStream.clear();autoRehearse=false;}
  if(!playback){viewer.setState(s);viewer.setModeColour(s.mode);}
@@ -519,7 +589,7 @@ function quaternionComponent(value:number|undefined){
 }
 function paintStateUI(){if(!state)return;lastStatePaint=performance.now();const s=state;
  paintSpeed();
- $<HTMLSelectElement>('#robot-select').disabled=!controlled()||['running','paused'].includes(s.run.status)||teachingPlan?.status==='rehearsing';updateOwnership();showEstop(s.estop);const localMode=s.mode;
+ updateOwnership();showEstop(s.estop);const localMode=s.mode;
  if(document.body.dataset.mode!==localMode)document.body.dataset.mode=localMode;document.querySelectorAll('[data-mode]').forEach(b=>{b.classList.toggle('active',(b as HTMLElement).dataset.mode==localMode);if((b as HTMLElement).dataset.mode!='sim')(b as HTMLButtonElement).disabled=!controlled()||!s.real?.connected||((b as HTMLElement).dataset.mode=='real'&&!s.motion_allowed);});
  paintText('#mode-pill',localMode=='sim'?state?.vision?'MuJoCo · 物理仿真':'仿真 · 不驱动真机':localMode=='observe'?'观察 · 只读反馈':'真机 · 直接执行');paintText('#run span',localMode=='real'?'真机运行':'仿真运行');$('#run').classList.toggle('real',localMode=='real');
  $('#connection').classList.add('connected');paintText('#connection-text',s.real?.connected?`CAN 已连接 · ${s.real.enabled?'已使能':'未使能'}`:fresh(s.real?.feedback_age_ms)?'CAN 关节反馈 · 等待完整状态':config.hardware_requested?'本地已连接 · 等待 CAN 反馈':'本地已连接 · 无真机');
@@ -571,7 +641,16 @@ function confirmReal(p:any,submit?:(code?:string)=>void){openDialog('开始真�
 function switchTab(name:string){if(tab==='vision'&&name!=='vision')visionWorkcell.leave();tab=name;document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('active',(el as HTMLElement).dataset.tab==name));renderTab();}
 function renderTab(){const panel=$('#panel');
  pythonPanel.leave();
- if(tab==='vision'){(local??visionWorkcell).mount(panel);return;}
+ if(tab==='vision'){
+  (local??visionWorkcell).mount(panel);
+  if(!local&&robot.id==='piper'&&!panel.querySelector('#open-browser-physics')){
+   const button=document.createElement('button');
+   button.id='open-browser-physics';button.className='primary';
+   button.innerHTML=icon('box')+' 浏览器 MuJoCo';
+   button.onclick=enterBrowser;panel.prepend(button);refreshIcons();
+  }
+  return;
+ }
  if(tab=='state'){
   panel.innerHTML=`<div id="feedback-controls"></div><div class="panel-heading"><h3 id="joint-panel-title">关节状态</h3><span class="unit-tag">${angleLabel()} / mm</span></div><p id="state-panel-caption" class="panel-caption">显示各轴角度。示教调整在三维视图下方完成。</p><div class="joint-list">${jointNumbers().map((n,i)=>`<div class="joint-row"><div><span class="joint-label">J${n}</span><span class="joint-name">${robot.id==='piper'?['基座旋转','大臂','小臂','腕部旋转','腕部俯仰','末端旋转'][i]:robot.id==='nero'?['基座旋转','肩部俯仰','上臂旋转','肘部俯仰','前臂旋转','腕部俯仰','末端旋转'][i]:''}</span><output id="joint-value-${n}">—</output><small>${angleLabel()}</small></div></div>`).join('')}</div>${robot.id==='midi'?'<p class="panel-caption">模型未定义夹指开合关节。末端参考点取 Link6，工具偏移待标定。</p>':''}<div class="panel-heading section-border"><h3 id="ee-panel-title">末端位姿</h3><span class="unit-tag">基座坐标系</span></div><div class="ee-grid">${['X','Y','Z','RX','RY','RZ'].map((n,i)=>`<div><label>${n}</label><b id="ee-${i}">—</b><small>${i<3?'mm':angleLabel()}</small></div>`).join('')}</div><div class="panel-heading"><h3>四元数</h3><span class="unit-tag">[x, y, z, w]</span></div><div class="ee-grid ee-quat">${['x','y','z','w'].map((label,i)=>`<div><label>${label}</label><b id="ee-quat-${i}">—</b></div>`).join('')}</div><div class="panel-heading section-border"><h3>最近 10 秒</h3><span class="unit-tag">关节角</span></div><canvas id="joint-chart" width="320" height="100"></canvas><details class="telemetry"><summary>设备诊断</summary><pre id="diagnostics">未连接真机，不显示模拟温度。</pre></details><div class="tip-card">${icon('shield-check')}<div><strong>先完成预演</strong><p>运动预演检查关节范围和工作空间。PiPER 原生 mujoco 工位可模拟物理接触。</p></div></div>`;
   feedbackPanel.mount($('#feedback-controls'));
@@ -579,7 +658,7 @@ function renderTab(){const panel=$('#panel');
  }else if(tab=='poses'){
   renderPoseLibrary(panel);
  }else if(tab=='logs'){
-  panel.innerHTML=`<div class="panel-heading"><h3>运行日志</h3><button id="export-log" class="icon-button" title="导出日志">${icon('download')}</button></div><div class="log-list" id="log-list"></div>`;logs.forEach(appendLog);$('#export-log').onclick=()=>download('piper-log.txt',logs.map(l=>new Date(l.t*1000).toLocaleTimeString()+' '+l.msg).join('\n'),'text/plain');
+  panel.innerHTML=`<div class="panel-heading"><h3>运行日志</h3><button id="export-log" class="icon-button" title="导出日志">${icon('download')}</button></div><div class="log-list" id="log-list"></div>`;logs.forEach(appendLog);panel.scrollTop=panel.scrollHeight;$('#export-log').onclick=()=>download('piper-log.txt',logs.map(l=>new Date(l.t*1000).toLocaleTimeString()+' '+l.msg).join('\n'),'text/plain');
  }else{
   pythonPanel.mount(panel);
  }
@@ -668,7 +747,7 @@ function confirmJointReplay(file:JointTrajectoryFile){
 function validPoseName(name:string){return !!name&&name.length<=80&&!['__proto__','constructor','prototype'].includes(name);}
 function updateStatePanel(){if(!state||tab!='state'||!document.querySelector("#joint-panel-title"))return;const goal=targetVisual(),q=goal?.q||state.q,ee=goal?.ee||state.ee;$('#joint-panel-title').textContent=goal?'目标关节 · 预览':'当前关节状态';$('#ee-panel-title').textContent=(goal?'目标':'当前')+(robot.id==='midi'?'末端参考点':'末端位姿');$('#state-panel-caption').textContent=goal?'显示当前示教目标的各轴角度。':'显示当前反馈的各轴角度。';for(let i=0;i<robot.dof;i++){const output=$('#joint-value-'+(i+1));if(!output)return;output.textContent=angleString(q[i]);}for(let i=0;i<6;i++)$('#ee-'+i).textContent=i<3?ee[i].toFixed(1):angleString(ee[i]);const quat=goal?.quat||state.ee_quat;for(let i=0;i<4;i++){paintText('#ee-quat-'+i,quaternionComponent(quat?.[i]));}feedbackPanel.update(state,angleUnit);$('#diagnostics').textContent=state.real?`固件：${state.real.firmware||'未查询 / 未知'}\n反馈：${state.real.hz?.toFixed(1)||'—'} Hz\n年龄：${state.real.feedback_age_ms??'—'} ms\n温度：${state.real.temperatures.join(' / ')} ℃\n电流：${state.real.currents.join(' / ')} A\n错误：${state.real.error||'无'}`:'未连接真机，不显示模拟温度。';}
 function drawChart(){const canvas=$<HTMLCanvasElement>('#joint-chart');if(!canvas)return;const c=canvas.getContext('2d')!;c.clearRect(0,0,320,100);c.strokeStyle='#e1e6ee';for(const y of [20,50,80]){c.beginPath();c.moveTo(0,y);c.lineTo(320,y);c.stroke();}['#3564c0','#7090be','#109b98','#9b861a','#8067b1','#6b8395','#bb7052'].slice(0,robot.dof).forEach((colour,j)=>{c.strokeStyle=colour;c.lineWidth=1.5;c.beginPath();history.forEach((q,i)=>{const x=i*320/100,y=50-q[j]*.24;i?c.lineTo(x,y):c.moveTo(x,y);});c.stroke();});}
-function addLog(log:any){logs.push(log);if(logs.length>1000)logs.shift();if(tab=='logs'){appendLog(log);const list=$('#log-list');if(list.childElementCount>1000)list.firstElementChild?.remove();list.scrollTop=list.scrollHeight;}}
+function addLog(log:any){logs.push(log);if(logs.length>1000)logs.shift();if(tab=='logs'){appendLog(log);const list=$('#log-list');if(list.childElementCount>1000)list.firstElementChild?.remove();const panel=$('#panel');panel.scrollTop=panel.scrollHeight;}}
 function appendLog(log:any){const row=document.createElement('div');row.className='log-entry '+log.level;const time=document.createElement('time');time.textContent=new Date(log.t*1000).toLocaleTimeString();const p=document.createElement('p');p.textContent=log.msg;row.append(time,p);$('#log-list').append(row);}
 function recordPose(){if(!state)return;if(!controlled()){toast('只读窗口不能修改工程。');return;}exitPoseReference();if(teachingTarget&&!validTarget()&&!state.vision){toast('当前目标尚未求解成功，请继续调整或等待。');return;}const actualSource=!teachingTarget&&state.mode==='observe';
  if(actualSource&&(!fresh(state.real?.feedback_age_ms)||gripperReading(state.real,currentProtocol()?.protocol==='V3').width===null||(state.comparison?.outside_software_limits??state.comparison?.outside_urdf)?.length)){
@@ -706,7 +785,20 @@ function renameLibraryPose(oldName:string,newName:string){
  loadProject(next);selectedPose=newName;if(wasBrowsing)showPoseReference(project.poses[newName],newName,newName);
 }
 function poseAction(action:string,name:string){if(action==='preview'||action==='move'){if(project.poses[name])showPoseReference(project.poses[name],name,name);return;}if(!controlled()){toast('只读窗口不能修改工程。');return;}if(action=='up'||action=='down'){const keys=Object.keys(project.poses),i=keys.indexOf(name),j=i+(action=='up'?-1:1);if(j>=0&&j<keys.length){[keys[i],keys[j]]=[keys[j],keys[i]];project.poses=Object.fromEntries(keys.map(k=>[k,project.poses[k]]));saveLocal();renderTab();}return;}if(action=='block'){exitPoseReference();addSequence([name]);}else if(action=='delete')confirmAction('删除姿态',`删除“${esc(name)}”后，引用它的积木需要重新选择姿态。`,'删除姿态',()=>{if(poseLibrary.reference?.key===name)exitPoseReference();if(selectedPose===name)selectedPose=null;delete project.poses[name];viewer.poses(project.poses);changed();saveLocal();renderTab();});else{openDialog('重命名姿态',`<input id="rename-value" value="${esc(name)}" maxlength="80"><div class="dialog-actions"><button id="rename-save" class="primary">保存名称</button></div>`);$('#rename-save').onclick=()=>{const newName=$<HTMLInputElement>('#rename-value').value.trim();if(!validPoseName(newName)||project.poses[newName]){toast('名称无效或已存在。');return;}renameLibraryPose(name,newName);closeDialog();};}}
-async function showExamples(){try{const examples=await(await api('/api/examples')).json();openDialog('示例库 · 从第一步到完整任务',`<p class="muted">每个示例都可编辑、预演；真实抓取与示教需接入设备后现场验收。</p><div class="example-grid">${examples.map((e:any,i:number)=>`<button class="example-card" data-example="${esc(e.file)}"><div class="example-art">${e.preview?`<img src="${esc(e.preview)}" alt="${esc(e.name)} 运动预览">`:icon(['bot','hand','move','map-pinned','package','square','circle','layers-3','blocks','music-2','git-branch'][i%11])}<span class="example-number">${String(i+1).padStart(2,'0')}</span></div><div class="example-content"><small>${'★'.repeat(e.level)} · ${e.duration?Math.round(e.duration)+' 秒':'有限程序'}</small><h3>${esc(e.name)}</h3><p>${esc(e.description)}</p><span>打开示例 ${icon('book-open')}</span></div></button>`).join('')}</div>`);document.querySelectorAll<HTMLElement>('[data-example]').forEach(b=>b.onclick=async()=>{const p=await(await api('/api/examples/'+encodeURIComponent(b.dataset.example!))).json();closeDialog();loadProject(p);switchTab('state');});}catch(e){toast(String(e),'error');}}
+async function readExample(file:string){
+ const lab=robot.id==='piper'&&labs.find(l=>l.file===file);
+ return lab?structuredClone(lab):await(await api('/api/examples/'+encodeURIComponent(file))).json();
+}
+function openPractice(p:Project,file:string){
+ loadProject(p);
+ if(file==='08-grasp.piper.json'&&project.name===p.name){
+  switchTab('vision');
+  if(!local)visionWorkcell.showGrasp();
+  if(local)local.showLesson('grasp');
+  else $('#open-browser-physics').onclick=async()=>{await enterBrowser();local?.showLesson('grasp');};
+ }else switchTab('state');
+}
+async function showExamples(){try{const items=await(await api('/api/examples')).json();const examples=robot.id==='piper'?library(items):items;openDialog('示例库 · 从第一步到完整任务',`<p class="muted">${robot.id==='piper'?'配套实验请使用浏览器 MuJoCo 桌面工位，运行前重置，结果见日志。':'示例可编辑，实机效果需现场验收。'}</p><div class="example-grid">${examples.map((e:any,i:number)=>`<button class="example-card" data-example="${esc(e.file)}"><div class="example-art">${e.preview?`<img src="${esc(e.preview)}" alt="${esc(e.name)} 运动预览">`:icon(['bot','hand','move','map-pinned','package','square','circle','layers-3','blocks','music-2','git-branch'][i%11])}<span class="example-number">${String(robot.id==='piper'&&i>=5?i+2:i+1).padStart(2,'0')}</span></div><div class="example-content"><small>${'★'.repeat(e.level)} · ${e.duration?Math.round(e.duration)+' 秒':'有限程序'}</small><h3>${esc(e.name)}</h3><p>${esc(e.description)}</p><span>打开示例 ${icon('book-open')}</span></div></button>`).join('')}</div>`);document.querySelectorAll<HTMLElement>('[data-example]').forEach(b=>b.onclick=async()=>{const p=await readExample(b.dataset.example!);closeDialog();openPractice(p,b.dataset.example!);});}catch(e){toast(String(e),'error');}}
 async function projectWithPoseImages(){
  const source=currentProject();await poseLibrary.ensureAll();const snapshot=await poseLibrary.prepareSnapshot(source);local?.pack(snapshot);compactProjectJSON(snapshot);saveLocal();return snapshot;
 }
@@ -765,6 +857,22 @@ document.querySelectorAll<HTMLElement>('[data-mode]').forEach(b=>b.onclick=()=>{
 document.querySelectorAll<HTMLElement>('[data-tab]').forEach(b=>b.onclick=()=>switchTab(b.dataset.tab!));
 
 document.querySelectorAll<HTMLElement>('[data-view]').forEach(b=>b.onclick=()=>viewer.view(b.dataset.view!));
+document.querySelector('#courses')?.addEventListener('click',()=>courses(openDialog,file=>{
+ const idle=()=>state?.mode==='sim'&&!['running','paused'].includes(state.run.status)&&controlled();
+ if(!idle()){toast('请在取得控制权的空闲仿真中打开练习。','error');return;}
+ confirmAction('打开课程示例','将替换当前编辑区并自动保存到本机。请先导出需要保留的工程。不会自动运行。','替换并打开',async()=>{
+  try{
+   const p=await readExample(file);
+   if(!idle())throw Error('仿真状态已变化，请重新打开。');
+   openPractice(p,file);
+  }catch(e){toast(String(e),'error');}
+ });
+},view=>{
+ closeDialog();switchTab('vision');
+ if(!local&&view==='grasp')visionWorkcell.showGrasp();
+ if(local)local.showLesson(view);
+ else $('#open-browser-physics').onclick=async()=>{await enterBrowser();local?.showLesson(view);};
+}));
 $('#examples').onclick=showExamples;$('#files').onclick=fileMenu;$('#settings').onclick=settingsDialog;
 const toggleGizmo=(mode:'combined'|'translate'|'rotate')=>{
  if(!canEditTarget()||viewer.dragging)return;

@@ -1,0 +1,52 @@
+import {chromium} from 'playwright';
+import assert from 'node:assert/strict';
+const browser=await chromium.launch({executablePath:process.env.CHROME,args:['--enable-unsafe-swiftshader']});
+try{
+ const page=await browser.newPage({viewport:{width:1440,height:900}});
+ const errors=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ page.setDefaultTimeout(15000);
+ await page.addInitScript(()=>localStorage.setItem('piper-onboarded','1'));
+ await page.goto(process.env.COURSE_URL||'http://127.0.0.1:4189/?qa=1');
+ await page.click('#courses');
+ assert.equal(await page.locator('[data-lesson]').count(),9);
+ await page.click('[data-lesson="5"]');
+ assert.equal(await page.locator('.course-layout footer button').count(),1);
+ await page.click('[data-lesson="4"]');
+ await page.screenshot({path:'/tmp/course-menu.png'});
+ await page.click('#course-lab');
+ await page.waitForFunction(()=>document.querySelector('#candidate-note')?.textContent.startsWith('3'));
+ await page.selectOption('#web-color','blue');
+ await page.uncheck('#show-obb');
+ assert.match(await page.innerText('#candidate-note'),/^3/);
+ await page.screenshot({path:'/tmp/course-grasp.png'});
+ await page.uncheck('#show-candidates');
+ await page.click('#courses');
+ await page.click('[data-lesson="2"]');
+ await page.click('#course-lab');
+ assert.equal(await page.inputValue('#sensor-mode'),'mask');
+ await page.click('#courses');
+ await page.click('[data-lesson="0"]');
+ await page.click('[data-practice="03-arc"]');
+ await page.click('#confirm-dialog');
+ await page.waitForFunction(()=>document.querySelector('#project-title').textContent.includes('弦长实验'));
+ await page.click('#examples');
+ const files=await page.locator('[data-example]').evaluateAll(bs=>bs.map(b=>b.dataset.example));
+ assert.equal(files.length,8);
+ assert.equal(files.at(-1),'12-mujoco-sort.piper.json');
+ for(const file of [...files.slice(3,-1),...files.slice(0,3)]){
+  await page.click('[data-example="'+file+'"]');
+  await page.click('[data-tab=vision]');
+  await page.click('#vision-enable');
+  await page.waitForFunction(()=>document.querySelector('#obb-count')?.textContent==='3');
+  await page.click('#run');
+  await page.waitForFunction(()=>['completed','error'].includes(window.__piperQA.getState()?.run.status),null,{timeout:85000});
+  const result=await page.evaluate(()=>window.__piperQA.getState()?.run.status);
+  await page.click('[data-tab=logs]');
+  console.log(file,result,await page.innerText('#toast'),(await page.innerText('#log-list')).slice(-145));
+  assert.equal(result,'completed');assert.doesNotMatch(await page.innerText('#log-list'),/Invalid Date/);
+  if(file!==files[2])await page.click('#examples');
+ }
+ assert.deepEqual(errors,[]);
+ console.log('courses passed');
+}finally{await browser.close();}

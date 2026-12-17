@@ -12,6 +12,10 @@ import numpy as np
 
 from .config import ROOT, Settings
 from .runtime import Runtime
+from .web_camera_mounts import camera_mounts
+from .web_visuals import export_visuals
+from .park_source import park_source
+from .piper_platform import add_platform
 from .piper_native import load_arm, orient_workcell
 from .piper_wrist import attach_wrist, attach_overhead_housing
 from .piper_vision import scene_xml, WORKCELL_HOME, OBJECTS, LAYOUTS, jaw_names
@@ -28,6 +32,17 @@ def export(park=None):
         folder = Path(tmp)
         arm, urdf = load_arm(mujoco, folder, profile)
         scene_xml(arm, urdf, runtime.kin.tcp, profile)
+        # Restore the two finger hulls as secondary collision surfaces.
+        for name in ("link7", "link8"):
+            hull = arm.find(f".//geom[@name='{name}_collision']")
+            hull.attrib.update(contype="16", conaffinity="6", solref=".004 1", solimp=".985 .995 .001",
+                               friction="1.35 .009 .001")
+        for side in ("left", "right"):
+            pad = arm.find(f".//geom[@name='{side}_pad']")
+            pad.attrib.update(pos="0 -.007 .003", size=".012 .007 .003", solref=".004 1", solimp=".985 .995 .001")
+        for actuator in arm.findall("actuator/position"):
+            if actuator.get("joint") in jaw_names("piper"):
+                actuator.set("forcerange", "-2 2")
         attach_wrist(arm, folder, profile)
         if park:
             with contextlib.chdir(Path(park.__file__).parent):
@@ -35,8 +50,10 @@ def export(park=None):
                 park.park(arm.find("worldbody"))
         else:
             attach_overhead_housing(arm)
+            add_platform(arm, folder)
             for geom in arm.findall(".//body[@name='overhead_d435']//geom"):
                 geom.set("group", "3")
+        camera_mounts(arm, park)
         orient_workcell(arm, 1)
         assets = {}
         for element in arm.iter():
@@ -72,23 +89,15 @@ def export(park=None):
                   gripper_width_limits=runtime.safety.gripper_width_limits(), sdk_speed=20,
                   sdk_speed_max=100, hardware_requested=False, motion_allowed=False,
                   protocol_info=runtime.protocol_info(), model="PiPER", warnings=[])
-    env = []
-    if park:
-        for i in range(m.ngeom):
-            if any(g["id"]==i for g in geoms):
-                continue
-            name = m.geom(i).name
-            shape = int(m.geom_type[i])
-            if m.geom_bodyid[i] == 0 and shape in (0, 6):
-                env.append(dict(size=m.geom_size[i].tolist(), color=m.geom_rgba[i].tolist(),
-                                plane=shape==0, pos=d.geom_xpos[i].tolist(), rot=d.geom_xmat[i].tolist()))
-    manifest = dict(base=base, env=env, road=m.geom("road").id if park else -1,
+    visuals = export_visuals(out, m, d, arm, {g["id"] for g in geoms})
+    manifest = dict(base=base, visuals=visuals, road=m.geom("road").id if park else -1,
                     tires=[i for i in range(m.ngeom) if m.geom(i).name.startswith("tire_")],
                     version=mujoco.__version__, config=config, state=runtime.state(),
                     assets=assets, xml="desk.xml", geoms=geoms, q=q.tolist(),
                     joints=names, addresses=m.jnt_qposadr[ids].tolist(),
                     tcp=m.site("tcp").id, layouts=LAYOUTS,
                     cameras={k:m.camera(k).id for k in ("overhead","wrist")},
+                    fingers=[m.geom(n+"_collision").id for n in ("link7","link8")],
                     pads=[m.geom(n+"_pad").id for n in ("left","right")],
                     objects=[int(m.jnt_qposadr[m.body_jntadr[m.body(n).id]]) for n in OBJECTS])
     (out / "manifest.json").write_text(json.dumps(manifest, allow_nan=False))
@@ -107,7 +116,7 @@ def export(park=None):
 
 if __name__ == "__main__":
     export()
-    location = Path(sys.argv[1]).resolve() if len(sys.argv)>1 else ROOT.parent/"scout_park"
+    location = park_source(sys.argv[1] if len(sys.argv)>1 else None)
     sys.path.insert(0,str(location))
     import scene
     export(scene)

@@ -1,3 +1,4 @@
+import {candidateAngles} from './grasp';
 import type {State, WorkcellDisplay} from './types';
 import './vision-workcell.css';
 
@@ -48,6 +49,8 @@ export class VisionWorkcellPanel {
     this.leave();
     this.panel = panel;
     panel.innerHTML = '<section class="vision-workcell"><h3>MuJoCo 原生工位</h3>' +
+      '<small>可选组件 · 未安装原生 MuJoCo 时可使用浏览器工位</small>' +
+      '<select id="native-scene" aria-label="原生仿真场景"><option value="desk">桌面工位</option><option value="park">SCOUT MINI + PiPER 工业园区（鼠标定点导航）</option></select>' +
       '<div class="vision-actions"><button id="vision-enable" class="primary">打开原生窗口</button>' +
       '<button id="vision-reset">重置摆位</button><button id="vision-disable">退出工位</button></div>' +
       '<p id="vision-status" aria-live="polite"></p><div id="vision-output" hidden>' +
@@ -55,6 +58,7 @@ export class VisionWorkcellPanel {
       '<button id="vision-recover" class="primary">解除碰撞并归零</button></div>' +
       '<div class="vision-actions"><select id="vision-color" aria-label="抓取工件"><option value="red">红方块</option><option value="blue">蓝长方块</option><option value="yellow">黄圆柱</option></select>' +
       '<button id="vision-grasp" class="primary">视觉抓放</button></div>' +
+      `<label id="native-grasp">GraspNet · 几何候选<select id="native-tilt"><option value="">自动选择</option>${candidateAngles.map((a,i)=>`<option value="${a}">候选 ${i+1} · ${a}°</option>`).join('')}</select><small>绿色为选中姿态，紫色为其他候选</small></label>` +
       '<p id="vision-coordinate"></p><ul id="vision-checkpoints"></ul>' +
       `<fieldset class="vision-display">
         <label>场景主题<select id="vision-theme">
@@ -106,6 +110,13 @@ export class VisionWorkcellPanel {
     const allowed = !!state?.robot_id && ['piper','piper_x','nero'].includes(state.robot_id) && state.mode === 'sim' &&
       !state.real && this.options.controlled();
     const active = !!state?.vision;
+    const scene=this.el<HTMLSelectElement>('#native-scene');
+    scene.hidden=state?.robot_id!=='piper';
+    scene.disabled=active||this.pending;
+    if(active)scene.value=(state.vision as any).scene||'desk';
+    this.el('#native-grasp').hidden=state?.robot_id!=='piper';
+    this.el<HTMLSelectElement>('#native-tilt').disabled=this.pending||['running','paused'].includes(state?.run.status||'');
+    this.el('#vision-grasp').textContent=this.el<HTMLSelectElement>('#native-tilt').value?'抓放所选候选':'视觉抓放';
     const versionMismatch = active && state.vision?.api_version !== workcellVersion;
     const running = state?.run.status === 'running' || state?.run.status === 'paused';
     const editable = allowed && !versionMismatch && !state?.estop && !running && !this.pending &&
@@ -185,6 +196,17 @@ export class VisionWorkcellPanel {
     }
   }
 
+  showGrasp(){
+    this.el<HTMLSelectElement>('#vision-color').value='blue';
+    this.el<HTMLSelectElement>('#native-tilt').value=String(candidateAngles[0]);
+    this.update();
+  }
+
+  private tilt(){
+    const angle=this.el<HTMLSelectElement>('#native-tilt').value;
+    return this.options.state()?.robot_id==='piper'&&angle?Number(angle):undefined;
+  }
+
   private async action(action: string) {
     const revision = this.revision;
     this.message = '';
@@ -195,9 +217,13 @@ export class VisionWorkcellPanel {
     try {
       if (action === 'enable') {
         const result = await this.options.api('/api/vision/capabilities');
-        if ((await result.json()).version !== workcellVersion) throw new Error('请重启 Piper 网页服务并刷新页面。');
+        const caps=await result.json();
+        if(caps.native===false)throw new Error('原生 MuJoCo 未安装，请选择浏览器 MuJoCo 或运行 ./install.sh --native');
+        if (caps.version !== workcellVersion) throw new Error('请重启 Piper 网页服务并刷新页面。');
       }
-      await this.options.api('/api/vision/workcell', 'POST', {action, color});
+      await this.options.api('/api/vision/workcell', 'POST', {action,color,
+        scene:this.options.state()?.robot_id==='piper'?this.el<HTMLSelectElement>('#native-scene').value:'desk',
+        tilt:this.tilt()});
       if (this.revision === revision && action !== 'grasp') {
         this.frame = undefined;
         this.el('#vision-coordinate').textContent = '';
@@ -222,7 +248,9 @@ export class VisionWorkcellPanel {
     const revision = this.revision;
     this.capture = controller;
     try {
-      const response = await this.options.api('/api/vision/frame', 'GET', undefined, controller.signal);
+      const angle=this.tilt();
+      const query=angle===undefined?'':'?'+new URLSearchParams({color:this.el<HTMLSelectElement>('#vision-color').value,tilt:String(angle)});
+      const response = await this.options.api('/api/vision/frame'+query, 'GET', undefined, controller.signal);
       const frame: CameraFrame = await response.json();
       if (!controller.signal.aborted && revision === this.revision) {
         this.frame = frame;

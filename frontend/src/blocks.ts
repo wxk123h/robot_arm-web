@@ -365,6 +365,10 @@ const toolbox=(level:string):any=>({kind:'categoryToolbox',contents:[
   ...(robotKey==='midi'?[]:[
    label('MuJoCo · RGB-D'),block('p_capture_rgbd'),block('p_obb_visible'),block('p_obb'),block('p_obb_camera')
   ]),
+  ...(robotKey==='piper'?[label('课堂观察 · 先采集并判断可见，再打印'),
+   ...['width','yaw','x'].map(METRIC=>block('p_print',{VALUE:{block:{type:'p_obb',fields:{COLOR:'blue',METRIC}}}})),
+   block('p_print',{VALUE:{block:{type:'p_obb_camera',fields:{COLOR:'blue'}}}})
+  ]:[]),
   label('读取数值 · 插入打印或算式'),block('p_sensor'),
 
  ]}]:[]),
@@ -625,6 +629,12 @@ export class Editor{
    }
    for(const b of this.workspace.getAllBlocks(false)){attachFunctionFold(b);fillValueSockets(b);syncConditionMenus(b);b.getField('EFFORT_UNIT')?.setValue(gripperUnit);}
   }finally{this.importingPoseNames=[];B.Events.enable();this.resize();this.drawMinimap();this.validateNumbers();}
+  const entry=this.workspace.getBlocksByType('p_start',false)[0];
+  if(entry)void B.renderManagement.finishQueuedRenders().then(()=>{
+   if(entry.isDisposed()||this.workspace.isDragging())return;
+   const {x,y}=entry.getRelativeToSurfaceXY();
+   this.workspace.scroll(22-x*this.workspace.scale,24-y*this.workspace.scale);
+  });
  }
  newBlock(type:string,fields:Record<string,any>={},id?:string){const b=this.workspace.newBlock(type,id);for(const [key,value] of Object.entries(fields))b.setFieldValue(String(value),key);b.initSvg();b.render();return b;}
  attach(b:B.Block,name:string,x:any){const connection=b.getInput(name)?.connection;if(!connection)return;if(typeof x==='number'||typeof x==='string'||typeof x==='boolean'){
@@ -810,8 +820,14 @@ export class Editor{
   const points=rects.map(({b,p,w,h})=>{
    const x=(112-width*scale)/2+(p.x-minX)*scale,y=(74-height*scale)/2+(p.y-minY)*scale;
    ctx.fillStyle=b.getColour();
-   const rw=Math.max(1,w*scale),rh=Math.max(1,Math.min(h,40)*scale);
-   ctx.fillRect(x,y,rw,rh);
+   const rw=Math.max(1,w*scale),rh=Math.max(1,h*scale);
+   const outline=b.getSvgRoot().querySelector(':scope > path.blocklyPath')?.getAttribute('d');
+   if(outline){
+    ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);
+    const shape=new Path2D(outline);
+    ctx.fill(shape);
+    ctx.strokeStyle=b.getColour();ctx.lineWidth=.65/scale;ctx.stroke(shape);ctx.restore();
+   }else ctx.fillRect(x,y,rw,rh);
    return {x,y,rw,rh,b};
   });
   canvas.onclick=e=>{

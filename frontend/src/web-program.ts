@@ -32,8 +32,15 @@ export function program(c:any,read:()=>any){
    if(x.get==='obb'){
     const result=s.detections[x.color];
     if(x.metric==='visible')return !!result;
-    if(!result||!Number.isFinite(result[x.metric]))throw Error('当前没有可用识别结果 '+x.color);
-    return result[x.metric];
+    if(!result)throw Error('当前没有可用识别结果 '+x.color);
+    if(x.metric==='camera')return result.camera;
+    if(x.metric==='yaw'&&x.color==='yellow')throw Error('直立圆柱没有唯一长轴方向');
+    // Convert sensor metres and radians at the Blockly boundary only.
+    const metrics:Record<string,number>={x:result.x,y:result.y,z:result.z,
+     length:result.length*1000,width:result.breadth*1000,height:(result.top-result.support)*1000,
+     top_z:result.top*1000,yaw:result.heading*180/Math.PI};
+    if(!Number.isFinite(metrics[x.metric]))throw Error('未知 OBB 指标 '+x.metric);
+    return metrics[x.metric];
    }
    if(x.get==='holding')return s.holding;
    throw Error('未支持的传感量 '+x.get);
@@ -45,6 +52,7 @@ export function program(c:any,read:()=>any){
    case '+':return a+b;case '-':return a-b;case '*':return a*b;case '/':return a/b;case '%':return a%b;
    case '==':return a===b;case '!=':return a!==b;case '>':return a>b;case '<':return a<b;
    case '>=':return a>=b;case '<=':return a<=b;case 'not':return !bool(a);
+   case 'sin':return Math.sin(a*Math.PI/180);case 'cos':return Math.cos(a*Math.PI/180);
    case 'neg':return -a;case 'abs':return Math.abs(a);
    default:throw Error('未支持的表达式 '+JSON.stringify(x).slice(0,80));
   }

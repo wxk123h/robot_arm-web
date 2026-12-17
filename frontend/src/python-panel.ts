@@ -1,6 +1,8 @@
 import type {Project,State} from './types';
 
 type Hooks = {
+  browserSimulation?:()=>boolean;
+  simulate?:(project:Project)=>void;
   robot:string;
   project:()=>Project;
   state:()=>State|undefined;
@@ -202,13 +204,13 @@ export class PythonPanel {
     const busy=['running','paused'].includes(state?.run.status);
     const run=this.get<HTMLButtonElement>('run-python');
     const mode=state?.mode==='real'?'真机':state?.vision?'MuJoCo':'仿真';
-    const caption=mode+'运行';
+    const caption=this.hooks.browserSimulation?.()?'运行积木':mode+'运行';
     if(run.textContent!==caption)run.textContent=caption;
     run.disabled=!this.snapshot||!state||!this.hooks.owner()||busy||this.pending||state.estop||
       state.mode==='observe'||(state.mode==='real'&&!state.motion_allowed);
     if(busy)this.showLine(state?.run.block);
     const hint=this.get('python-hint');
-    const message=this.snapshot?.source.includes('arm.read_obb(')||this.snapshot?.source.includes('arm.capture_rgbd(')
+    const message=this.hooks.browserSimulation?.()?'Python 可复制或下载，仿真执行对应积木。':this.snapshot?.source.includes('arm.read_obb(')||this.snapshot?.source.includes('arm.capture_rgbd(')
       ?'视觉积木需在网页打开原生 MuJoCo 工位后运行。':
       this.view==='teaching'?'单文件在项目根目录预演，教学包可解压后独立预演。':
       this.view==='sdk'?'显示机型 SDK 调用。下载后在项目根目录用 --preview 预演。':
@@ -228,6 +230,9 @@ export class PythonPanel {
     const file=this.snapshot;
     if(!file||this.pending)return;
     const mode=this.hooks.state()?.mode;
+    if(this.hooks.browserSimulation?.()){
+      this.hooks.beforeRun();this.hooks.simulate?.(file.project);return;
+    }
     const request={project:file.project,view:file.view,digest:file.digest,mode};
     const submit=async(code?:string)=>{
       if(file!==this.snapshot||mode!==this.hooks.state()?.mode){

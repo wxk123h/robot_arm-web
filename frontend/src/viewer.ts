@@ -54,6 +54,24 @@ export class Viewer{
  onRealDragEnd=(_id:string)=>{};
  onRealDragInterrupted=(_message:string)=>{};
  private realDrag?:{id:string;constraint:RealDragConstraint;deadline:number;sentAt:number;sentInput:number;waiting:boolean;started:boolean};
+ private nativeActive=false;
+ private handles=false;
+ get nativeDisplay(){return this.nativeActive;}
+ set nativeDisplay(value:boolean){
+  this.nativeActive=value;
+  this.handles=!value;
+  this.transform.setEnabled(this.allowInteraction&&this.handles);
+  this.stage.closest('.stage-wrap')?.classList.toggle('native-scene',value);
+  for(const child of this.scene.children){
+   if(child instanceof T.Mesh&&child.material instanceof T.ShadowMaterial)child.visible=!value;
+  }
+ }
+ toggleNativeHandles(){
+  if(!this.nativeDisplay)return;
+  this.handles=!this.handles;
+  this.transform.setEnabled(this.allowInteraction&&this.handles);
+  return this.handles;
+ }
  private visionActive=false;
  private positionDrag?:{center:T.Vector3;radius:number;deadline:number;rotating:boolean;
   anchor:T.Vector3;lockedRotation?:T.Quaternion};
@@ -255,6 +273,13 @@ export class Viewer{
   this.poseRevisions.set(robot,(this.poseRevisions.get(robot)||0)+1);
  }
  get teachingActive(){return !!this.teaching||this.markerInitialized;}
+ applyPhysics(q:number[],grip:number,jaws:number[]){
+  this.referenceQ=q.slice();this.referenceGrip=grip;
+  if(!this.reference)return;
+  this.apply(this.reference,q,grip);
+  this.profile.gripper_joints.forEach((joint,i)=>this.reference!.setJointValue(joint.name,jaws[i]));
+  this.reference.updateMatrixWorld(true);
+ }
  setState(state:any){
   const visionChanged=this.visionActive!==!!state.vision;
   this.visionActive=!!state.vision;
@@ -296,7 +321,7 @@ export class Viewer{
  setInteractionPermission(allowed:boolean){
   this.requestedInteraction=allowed;allowed=allowed&&!this.poseReference;
   if(this.allowInteraction===allowed)return;
-  this.allowInteraction=allowed;this.transform.setEnabled(allowed);
+  this.allowInteraction=allowed;this.transform.setEnabled(allowed&&(!this.nativeDisplay||this.handles));
   if(!allowed)this.finishRealDrag();
   if(!allowed&&this.positionDrag)this.finishPositionDrag(false);
   if(!allowed){this.controls.enabled=true;this.transform.setJoint(null);}
@@ -531,7 +556,7 @@ export class Viewer{
   const showVisionFeedback=this.visionActive&&this.mode==='sim'&&!this.poseReference;
   const changed=!!this.reference?.visible!==showVisionFeedback;
   if(this.reference)this.reference.visible=showVisionFeedback;
-  if(this.ghost)this.ghost.visible=(this.mode==='sim'&&(!showVisionFeedback||this.teachingActive&&!this.running))||!!this.poseReference;
+  if(this.ghost)this.ghost.visible=(this.mode==='sim'&&(!showVisionFeedback||!this.nativeDisplay&&this.teachingActive&&!this.running))||!!this.poseReference;
   if(force||changed)this.styleArms();
  }
  setModeColour(mode:string){const colour=mode=='real'?0xf07a1a:mode=='observe'?0x12a37f:0x2f6bff;if(colour==this.modeColour&&this.ghost?.userData.styled)return;this.modeColour=colour;this.styleArms();(this.target.material as T.MeshBasicMaterial).color.setHex(this.modeColour);if(this.trail)(this.trail.material as T.LineBasicMaterial).color.setHex(colour);}
@@ -542,7 +567,7 @@ export class Viewer{
  styleArms(){
   const editing=!!this.poseReference||this.teachingActive&&(!this.running||this.gripperMoving);
   const hardwareView=!!this.real?.visible&&this.mode!=='sim'&&!this.poseReference;
-  const localVisionDrag=this.visionActive&&!!this.positionDrag;
+  const localVisionDrag=!this.nativeDisplay&&this.visionActive&&!!this.positionDrag;
   const paint=(arm:URDFRobot|undefined,primary:boolean)=>{if(!arm)return;const casts=primary&&!(editing&&this.dragging);arm.userData.castsShadow=casts;arm.userData.visualRole=primary?'primary':'reference';
    arm.traverse(o=>{if(!(o instanceof T.Mesh))return;const materials=this.armMaterials.get(o);if(!materials)return;
     const goalOverlay=hardwareView&&arm===this.ghost;
@@ -816,8 +841,11 @@ export class Viewer{
   const simJawMoving=this.mode==='sim'&&this.gripperMoving;
   this.q=simExecuting?this.simQ.slice():this.q.map((q,i)=>blend(q,displayQ[i],alpha));
   this.realQ=this.targetReal.slice();this.grip=simExecuting||simJawMoving?this.simGrip:blend(this.grip,displayGrip,alpha);
-  this.referenceQ=this.referenceQ.map((q,i)=>blend(q,this.simQ[i],referenceAlpha));this.referenceGrip=blend(this.referenceGrip,this.simGrip,referenceAlpha);
-  if(this.ghost){this.apply(this.ghost,this.poseReference?.q||this.q,this.poseReference?.gripper??this.grip);if(this.real?.visible)this.apply(this.real,this.realQ,this.realGrip);if(this.reference?.visible)this.apply(this.reference,this.referenceQ,this.referenceGrip);
+  if(!this.nativeDisplay){
+   this.referenceQ=this.referenceQ.map((q,i)=>blend(q,this.simQ[i],referenceAlpha));
+   this.referenceGrip=blend(this.referenceGrip,this.simGrip,referenceAlpha);
+  }
+  if(this.ghost){this.apply(this.ghost,this.poseReference?.q||this.q,this.poseReference?.gripper??this.grip);if(this.real?.visible)this.apply(this.real,this.realQ,this.realGrip);if(this.reference?.visible&&!this.nativeDisplay)this.apply(this.reference,this.referenceQ,this.referenceGrip);
    const arm=this.poseReference?this.ghost:this.mode==='real'&&this.real?.visible?this.real:(this.visionActive||this.running)&&this.reference?.visible?this.reference:!this.teachingActive&&this.mode=='observe'&&this.real?.visible?this.real:this.ghost;
    const flange=arm.links[this.profile.flange_link].matrixWorld;
    const p=this.tcpAxes.position.fromArray(this.tcp).applyMatrix4(flange);
@@ -826,6 +854,10 @@ export class Viewer{
    if(this.jointLabels.visible&&this.frames%4==0)for(const obj of this.jointLabels.children){const label=obj as T.Sprite,i=label.userData.index,canvas=label.userData.canvas as HTMLCanvasElement,ctx=canvas.getContext('2d')!;ctx.clearRect(0,0,192,48);ctx.fillStyle='#fffffff0';ctx.fillRect(0,0,192,48);ctx.fillStyle='#3a3d42';ctx.font='24px sans-serif';const q=T.MathUtils.radToDeg(arm.joints[this.profile.joint_names[i]].jointValue[0]);ctx.fillText(`J${i+1} ${(this.angleUnit=='rad'?q*Math.PI/180:q).toFixed(this.angleUnit=='rad'?3:1)}${this.angleUnit=='rad'?' rad':'°'}`,8,33);(label.material as T.SpriteMaterial).map!.needsUpdate=true;arm.links[this.profile.link_names[i]].getWorldPosition(label.position);label.position.z+=.025;}
    this.updateTrail(p,now);
   }
-  if(!this.dragging)this.controls.update();this.updateJointHandle();this.updateElbowHandle();this.transform.update();this.renderer.render(this.scene,this.camera);this.afterRender();this.frames++;if(performance.now()-this.lastFPS>=1000){this.fps=Math.round(this.frames*1000/(performance.now()-this.lastFPS));this.frames=0;this.lastFPS=performance.now();}
+  if(!this.dragging)this.controls.update();this.updateJointHandle();this.updateElbowHandle();this.transform.update();
+  const hidden=this.nativeDisplay&&!this.handles;
+  const visible=this.target.visible;
+  if(hidden)this.target.visible=false;
+  this.renderer.render(this.scene,this.camera);this.target.visible=visible;this.afterRender();this.frames++;if(performance.now()-this.lastFPS>=1000){this.fps=Math.round(this.frames*1000/(performance.now()-this.lastFPS));this.frames=0;this.lastFPS=performance.now();}
  };
 }

@@ -16,7 +16,7 @@ PRESETS = {
 }
 DEFAULT_DISPLAY = {
     'theme': 'lab', 'view': 'default', 'grid': True, 'base': True,
-    'tcp': False, 'workspace': False, 'frustum': False, 'projection': False,
+    'tcp': False, 'workspace': False, 'frustum': True, 'projection': True,
     'obb': True, 'ghost': False, 'trail': False,
 }
 
@@ -71,12 +71,14 @@ class WorkcellDisplay:
             if not self.trail or np.linalg.norm(point-self.trail[-1]) >= .004:
                 self.trail.append(point.copy())
 
-    def set_grasp(self, joints, goal):
+    def set_grasp(self, joints, goal, data=None):
         """Pose a copy of the actual gripper meshes at the planned pick configuration."""
         self.ghost.clear()
         if goal is None:
             return
         sample = self.mj.MjData(self.model)
+        if data is not None:
+            sample.qpos[:] = data.qpos
         sample.qpos[joints] = np.r_[np.deg2rad(goal), .030, -.030]
         self.mj.mj_forward(self.model, sample)
         bodies = {int(self.model.geom(key).bodyid[0]) for key in ('left_pad', 'right_pad')}
@@ -119,15 +121,19 @@ class WorkcellDisplay:
             for i in range(-3,8):
                 x = self.direction*i*.1
                 line([x,-.36,-.082],[x,.36,-.082],(.26,.32,.36,1),.00087)
+        base, rotation = np.zeros(3), np.eye(3)
+        if getattr(world,'park',False):
+            link = data.body('base_link')
+            base, rotation = link.xpos, link.xmat.reshape(3,3)
         if opts['base']:
             # Show the base orientation at a visible corner instead of burying it in J1.
-            axes(np.array([-.24*self.direction,-.225*self.direction,-.078]),np.eye(3),.095)
+            axes(base+rotation@np.array([-.24*self.direction,-.225*self.direction,-.078]),rotation,.095)
         if opts['tcp']:
             site = data.site('tcp')
             axes(site.xpos,site.xmat.reshape(3,3),.075)
         if opts['workspace']:
             for point in self.workspace:
-                marker(kind.mjGEOM_SPHERE,[.004]*3,point,(.12,.59,.91,.48))
+                marker(kind.mjGEOM_SPHERE,[.004]*3,base+rotation@point,(.12,.59,.91,.48))
         if opts['frustum'] or opts['projection']:
             for name, index in world.cameras.items():
                 camera = data.camera(name)

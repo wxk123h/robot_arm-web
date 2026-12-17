@@ -208,12 +208,13 @@ def native_python():
 
 class PiperVisionDriver:
     """Web driver for one native MuJoCo process and its official viewer."""
-    def __init__(self, kin, speed, layout='standard', clock=time.monotonic, show_viewer=False):
+    def __init__(self, kin, speed, layout='standard', clock=time.monotonic, show_viewer=False, scene='desk'):
         if layout not in LAYOUTS:
             raise ProgramError('PIPER_VISION_LAYOUT','请选择标准或移位工位。')
         if kin.robot_id not in WORKCELL_HOME:
             raise ProgramError('PIPER_VISION_MODE','该机型未配置 MuJoCo 工位。')
         self.lock = threading.Lock()
+        self.scene = scene
         self.layout = layout
         self.clock = clock
         self.speed = float(np.deg2rad(speed))
@@ -234,7 +235,7 @@ class PiperVisionDriver:
                                         text=True,bufsize=1)
         try:
             self._write({'q':self.target.tolist(),'offsets':LAYOUTS[layout],
-                         'tcp':kin.tcp.tolist(),'viewer':show_viewer,'robot_id':kin.robot_id})
+                         'tcp':kin.tcp.tolist(),'viewer':show_viewer,'scene':scene,'robot_id':kin.robot_id})
             self.measured = self._read(20.)
             self._advance(125)
         except Exception:
@@ -321,7 +322,7 @@ class PiperVisionDriver:
                 objects[name] = {**sample,
                                  'clearance_mm':float((sample['xyz'][2]-extent[2]-TABLE_Z)*1000),
                                  'footprint_half_m':extent[:2].tolist()}
-            return {'layout':self.layout,'time':self.measured['time'],
+            return {'scene':self.scene,'base':self.measured.get('base',[]),'docked':self.measured.get('docked',True),'layout':self.layout,'time':self.measured['time'],
                     'tcp_m':self.measured['tcp'],'objects':objects,
                     'collision':self.measured.get('collision'),'cameras':self.measured.get('cameras',[]),
                     'rgb_windows':self.measured.get('rgb_windows',[]),
@@ -538,7 +539,21 @@ def observe(driver):
     return {'detections':detections,'time':stamp}
 
 
-def grasp_plan_with_heading(settings,current_q,detection,robot_id='piper'):
+CANDIDATE_ANGLES = (-20,-25,-30)
+
+
+def candidate_heading(detection):
+    x,y = detection['top_m'][:2]
+    radial = np.arctan2(y,x)
+    box = detection['obb']
+    if not box['rectangular']:
+        return radial
+    angle = np.arctan2(*box['short_xy'][::-1])-np.pi/2
+    step = np.pi/2 if box['size_m'][0]/box['size_m'][1]<1.15 else np.pi
+    return angle+round((radial-angle)/step)*step
+
+
+def grasp_plan_with_heading(settings,current_q,detection,robot_id='piper',tilt=None):
     """Keep the jaw closing axis on an OBB edge and select a reachable branch."""
     kin = Kinematics(settings.tcp_mm,robot_id=robot_id)
     planner = Planner(kin,Safety(kin,settings))
@@ -570,10 +585,16 @@ def grasp_plan_with_heading(settings,current_q,detection,robot_id='piper'):
             base_angles += [yaw+np.pi/2,yaw-np.pi/2]
     else:
         base_angles = [rad+np.pi,rad,rad+np.pi/2,rad-np.pi/2]
+    if tilt is not None:
+        if tilt not in CANDIDATE_ANGLES or not 0 < obb['size_m'][1] <= .055:
+            raise ProgramError('PIPER_VISION_TARGET','候选角度或预开口无效')
+        reference = candidate_heading(detection)
+        base_angles = [reference,reference+np.pi]
     base_angles.sort(key=lambda angle:abs(np.angle(np.exp(1j*(angle-preferred_yaw)))))
     last_error = None
     for yaw in base_angles:
-        for pitch in (15,0,24,-15,35,-35):
+        pitches = (15,0,24,-15,35,-35) if tilt is None else (tilt if np.cos(yaw-reference)>0 else -tilt,)
+        for pitch in pitches:
             pick_high,pick_low = goal(xy,transfer_z,yaw,pitch),goal(xy,pick_z,yaw,pitch)
             drop_yaw = yaw+drop_rad-rad
             drop_high = goal(drop_xy,transfer_z,drop_yaw,pitch)

@@ -24,7 +24,7 @@ from .models import robot_profile
 from .piper_platform import add_platform, write_rgb_png, THEME_GROUPS
 from .workcell_display import WorkcellDisplay
 from .piper_wrist import attach_overhead_housing, attach_wrist
-from .piper_vision import (FRAME_HEIGHT, FRAME_WIDTH, OBJECTS, STEP, coordinates, jaw_names,
+from .piper_vision import (CANDIDATE_ANGLES, candidate_heading, FRAME_HEIGHT, FRAME_WIDTH, OBJECTS, STEP, coordinates, jaw_names,
                            quaternion, scene_xml, workcell_direction)
 
 
@@ -196,24 +196,45 @@ class NativeWorkcell:
         self.dof = self.profile['dof']
         self.direction = workcell_direction(self.profile['id'])
         self.joint_names = (*self.profile['joint_names'],*jaw_names(self.profile['id']))
-        with tempfile.TemporaryDirectory(prefix='piper-urdf-') as folder:
-            work = Path(folder)
-            arm, urdf = load_arm(mujoco,work,self.profile)
-            add_web_visuals(arm,work,self.profile)
-            path = work/'piper-workcell.xml'
-            scene_xml(arm,urdf,params['tcp'],self.profile)
-            self.wrist_extrinsic = attach_wrist(arm,work,self.profile)
-            attach_overhead_housing(arm)
-            add_platform(arm,work)
-            orient_workcell(arm,self.direction)
-            ET.ElementTree(arm).write(path,encoding='utf-8')
-            self.model = mujoco.MjModel.from_xml_path(str(path))
+        self.park = params.get('scene') == 'park'
+        if self.park:
+            if self.profile['id'] != 'piper':
+                raise ValueError('园区仅支持 PiPER')
+            path = ROOT/'frontend/web-assets/park/desk.xml'
+            arm = ET.parse(path).getroot()
+            for asset in arm.iter():
+                if 'file' in asset.attrib:
+                    asset.set('file', str(path.parent/asset.get('file')))
+            arm.find('visual/global').attrib.update(offwidth='1280',offheight='720')
+            arm.find('visual/map').set('zfar','40')
+            arm.find('visual/quality').set('offsamples','4')
+            with tempfile.TemporaryDirectory(prefix='park-visual-') as folder:
+                add_web_visuals(arm,Path(folder),self.profile)
+                self.model = mujoco.MjModel.from_xml_string(ET.tostring(arm,encoding='unicode'))
+        else:
+            with tempfile.TemporaryDirectory(prefix='piper-urdf-') as folder:
+                work = Path(folder)
+                arm, urdf = load_arm(mujoco,work,self.profile)
+                add_web_visuals(arm,work,self.profile)
+                path = work/'piper-workcell.xml'
+                scene_xml(arm,urdf,params['tcp'],self.profile)
+                self.wrist_extrinsic = attach_wrist(arm,work,self.profile)
+                attach_overhead_housing(arm)
+                add_platform(arm,work)
+                orient_workcell(arm,self.direction)
+                ET.ElementTree(arm).write(path,encoding='utf-8')
+                self.model = mujoco.MjModel.from_xml_path(str(path))
         self.data = mujoco.MjData(self.model)
         self.display = WorkcellDisplay(mujoco, self.model, self.direction)
         self.joints = np.array([self.model.joint(name).qposadr[0] for name in self.joint_names])
         self.pad = [self.model.geom('left_pad').id,self.model.geom('right_pad').id]
         self.objects = {name:self.model.geom(name).id for name in OBJECTS}
         self.cameras = {name:self.model.camera(name).id for name in ('overhead','wrist')}
+        if self.park:
+            mujoco.mj_forward(self.model,self.data)
+            grip,cam = self.data.body('gripper_base'), self.data.camera('wrist')
+            self.wrist_extrinsic = np.linalg.solve(self.rigid_transform(grip.xpos,grip.xmat),
+                                                   self.rigid_transform(cam.xpos,cam.xmat))
         self.calibrate_wrist()
         self.work_surfaces = {self.model.geom('desk').id}
         self.work_surfaces.update(i for i in range(self.model.ngeom)
@@ -224,17 +245,26 @@ class NativeWorkcell:
         self.boxes = {}
         self.error = None
         self.collision = None
+        self.drive = None
+        if self.park:
+            from .park_navigation import ParkDrive
+            self.drive = ParkDrive(self)
         self.reset(params['q'],params['offsets'])
         if params['viewer']:
-            import mujoco.viewer
-            existing_threads = set(threading.enumerate())
-            self.viewer = mujoco.viewer.launch_passive(self.model,self.data,show_left_ui=True,show_right_ui=False)
-            self.viewer_threads = set(threading.enumerate()) - existing_threads
-            with self.viewer.lock():
-                self.display.apply(self.viewer, self.display.options)
-                self.viewer.user_scn.flags[self.mj.mjtRndFlag.mjRND_HAZE] = 0
-                self.viewer.opt.geomgroup[3] = 1
-                self.viewer.user_scn.flags[self.mj.mjtRndFlag.mjRND_SKYBOX] = 1
+            if self.park:
+                from .park_dashboard import Dashboard
+                self.viewer_threads = set()
+                self.viewer = Dashboard(self)
+            else:
+                import mujoco.viewer
+                existing_threads = set(threading.enumerate())
+                self.viewer = mujoco.viewer.launch_passive(self.model,self.data,show_left_ui=True,show_right_ui=False)
+                self.viewer_threads = set(threading.enumerate()) - existing_threads
+                with self.viewer.lock():
+                    self.display.apply(self.viewer, self.display.options)
+                    self.viewer.user_scn.flags[self.mj.mjtRndFlag.mjRND_HAZE] = 0
+                    self.viewer.opt.geomgroup[3] = 1
+                    self.viewer.user_scn.flags[self.mj.mjtRndFlag.mjRND_SKYBOX] = 1
             try:
                 for camera in self.cameras:
                     self.open_rgb(camera)
@@ -251,6 +281,9 @@ class NativeWorkcell:
 
     def constrain_observer(self,camera):
         """Keep native mouse navigation in the workcell's usable view volume."""
+        if self.park:
+            camera.distance = float(np.clip(camera.distance,.6,15))
+            return
         camera.distance = float(np.clip(camera.distance,.60,4.8))
         x_min,x_max = (-.42,.88) if self.direction==1 else (-.88,.42)
         camera.lookat[:] = np.clip(camera.lookat,[x_min,-.46,.075],[x_max,.46,.65])
@@ -277,8 +310,17 @@ class NativeWorkcell:
     def reset(self, q, offsets):
         self.display.reset()
         self.mj.mj_resetData(self.model,self.data)
+        if self.park:
+            from .park_navigation import HOME
+            self.drive.stop('就绪')
+            self.data.qpos[self.drive.base[:2]] = HOME
+            self.drive.remaining = 0
+            if self.viewer:
+                self.viewer.goal = None
+                self.viewer.select(False)
+                self.viewer.full()
         self.data.qpos[self.joints] = q
-        self.data.ctrl[:] = q
+        self.data.ctrl[:len(self.joints)] = q
         for name, offset in zip(OBJECTS, offsets):
             body = self.model.body(name).id
             joint = self.model.body_jntadr[body]
@@ -291,15 +333,26 @@ class NativeWorkcell:
         return self.snapshot()
 
     def hold(self, stop_gripper=False):
+        if self.drive and self.drive.task:
+            self.drive.stop()
         count = len(self.joints) if stop_gripper else self.dof
         self.data.ctrl[:count] = self.data.qpos[self.joints[:count]]
 
-    def unexpected_contact(self, *, allow_grasp=True):
+    def unexpected_contact(self, *, allow_grasp=True, data=None):
         allowed = self.work_surfaces | set(self.objects.values()) | set(self.pad)
-        for contact in self.data.contact:
+        for contact in (self.data if data is None else data).contact:
             a,b = contact.geom
             if contact.efc_address < 0 or min(a,b) < 0:
                 continue
+            if self.park and {self.model.geom(i).name for i in (a,b)} & {'road'} and any(
+                    self.model.geom(i).name.startswith('tire_') for i in (a,b)):
+                continue
+            # The park XML includes rigid finger shells as well as force pads.
+            # Only pad contact counts towards the two-sided grasp test.
+            if self.park and allow_grasp and (a in self.objects.values() or b in self.objects.values()):
+                other = b if a in self.objects.values() else a
+                if self.model.geom(other).name in ('link7_collision','link8_collision'):
+                    continue
             pad_contact = any(pad in (a,b) for pad in self.pad)
             if a not in allowed or b not in allowed or (
                 pad_contact and (a in self.work_surfaces or b in self.work_surfaces or not allow_grasp)
@@ -314,7 +367,7 @@ class NativeWorkcell:
         saved = self.mj.MjData(model)
         self.mj.mj_copyData(saved,model,data)
         data.qpos[self.joints] = q
-        data.ctrl[:] = q
+        data.ctrl[:len(self.joints)] = q
         dofs = [model.joint(name).dofadr[0] for name in self.joint_names]
         data.qvel[dofs] = 0
         data.qacc_warmstart[:] = 0
@@ -329,12 +382,22 @@ class NativeWorkcell:
     def step(self, count, target, speed, force):
         if self.error:
             return self.snapshot()
-        self.model.actuator_forcerange[self.dof:] = [-force,force]
+        self.model.actuator_forcerange[self.dof:len(self.joints)] = [-force,force]
         max_change = STEP*speed
         target = np.array(target)
+        if self.drive and self.drive.task:
+            if not np.allclose(target,self.data.ctrl[:8],atol=.0001):
+                self.drive.stop('机械臂指令中断导航')
+            else:
+                self.drive.remaining += count
+                while self.drive.task and self.drive.remaining >= 10:
+                    self.drive.remaining -= 10
+                    self.drive.tick()
+                self.mj.mj_forward(self.model,self.data)
+                return self.snapshot()
         for _ in range(count):
             self.data.ctrl[:self.dof] += np.clip(target[:self.dof]-self.data.ctrl[:self.dof],-max_change,max_change)
-            self.data.ctrl[self.dof:] = target[self.dof:]
+            self.data.ctrl[self.dof:len(self.joints)] = target[self.dof:]
             self.mj.mj_step(self.model,self.data)
             self.display.remember_tcp(self.data)
             if collision := self.unexpected_contact():
@@ -367,7 +430,9 @@ class NativeWorkcell:
             measured[name] = {'xyz':body.xpos.tolist(),'quat':body.xquat[[1,2,3,0]].tolist(),
                               'forces_n':forces,'speed_m_s':float(np.linalg.norm(velocity[3:])),
                               'angular_speed_rad_s':float(np.linalg.norm(velocity[:3]))}
-        return {'q':data.qpos[self.joints].tolist(),'tcp':tcp.xpos.tolist(),'objects':measured,
+        return {'docked':self.drive is None or self.drive.docked(),
+                'base':self.drive.pose().tolist() if self.drive else [],
+                'q':data.qpos[self.joints].tolist(),'tcp':tcp.xpos.tolist(),'objects':measured,
                 'time':data.time,'error':self.error,'collision':self.collision,
                 'cameras':list(self.cameras),'rgb_windows':list(self.rgb_windows)}
 
@@ -441,6 +506,12 @@ class NativeWorkcell:
 
     def configure_display(self, changes, workspace):
         self.display.apply(self.viewer, changes)
+        if self.park and self.viewer and 'view' in changes:
+            self.viewer.following = False
+            if changes['view']=='default':
+                self.viewer.full()
+            else:
+                self.viewer.cam.lookat[:2] = self.drive.pose()[:2]
         if workspace is not None:
             self.display.workspace = np.asarray(workspace)
         return self.display.options
@@ -448,12 +519,26 @@ class NativeWorkcell:
     def set_overlay(self, boxes, pick_q=None):
         self.boxes = boxes
         if pick_q is not None:
-            self.display.set_grasp(self.joints, pick_q)
+            self.display.set_grasp(self.joints, pick_q, self.data)
 
-    def update_overlay(self):
-        scene = self.viewer.user_scn
-        scene.ngeom = 0
+    def update_overlay(self,scene=None):
+        if scene is None:
+            scene = self.viewer.user_scn
+            scene.ngeom = 0
         self.display.draw(self, scene, FRAME_WIDTH/FRAME_HEIGHT)
+        for detection in self.boxes.values():
+            if detection.get('tilt') not in CANDIDATE_ANGLES:
+                continue
+            center = np.array(detection['obb']['center_m'])
+            half = detection['obb']['size_m'][1]/2+.005
+            for tilt in CANDIDATE_ANGLES:
+                selected = tilt == detection['tilt']
+                tint = np.array([0,1,.35,1] if selected else [.65,.28,1,.5],dtype=np.float32)
+                rotation = Rotation.from_euler('ZY',[candidate_heading(detection),np.deg2rad(tilt)])
+                a,b,c,d,e,f = center+rotation.apply([[0,-half,0],[0,-half,.05],[0,half,.05],
+                                                     [0,half,0],[0,0,.05],[0,0,.085]])
+                for start,end in ((a,b),(b,c),(c,d),(e,f)):
+                    self.draw_segment(scene,start,end,tint,.002 if selected else .001)
         if not self.display.options['obb']:
             return
         for color, detection in self.boxes.items():
@@ -544,7 +629,7 @@ def main():
             except ImportError as error:
                 raise RuntimeError('RGB 窗口需要 Python Tk。Ubuntu 可安装 python3-tk，再重启服务。') from error
         # Use compatible window and offscreen contexts in the visible process.
-        os.environ['MUJOCO_GL'] = 'glfw' if params['viewer'] else 'egl'
+        os.environ['MUJOCO_GL'] = 'glfw' if params['viewer'] and params.get('scene')!='park' else 'egl'
         import mujoco
         if mujoco.__version__ != '3.10.0':
             raise ValueError(f'需要 MuJoCo 3.10.0，当前是 {mujoco.__version__}')
@@ -556,7 +641,8 @@ def main():
             if world.viewer is not None and now-last_visual >= 1/30:
                 with world.viewer.lock():
                     world.constrain_observer(world.viewer.cam)
-                    world.update_overlay()
+                    if not world.park:
+                        world.update_overlay()
                 world.viewer.sync(state_only=True)
                 last_visual = now
             if world.viewer is not None and now-last_rgb >= .125:

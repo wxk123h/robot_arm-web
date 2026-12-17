@@ -34,10 +34,14 @@ export function solver(mj:any,m:any,d:any,p:any){
   }
   throw Error('TCP 超出可达范围或关节受限');
  }
- return function plan(a:any){
+ return function plan(a:any,seed?:number[]){
   if(!Array.isArray(a.xyz)||a.xyz.length!==3||!a.xyz.every(Number.isFinite)||a.tool_z)throw Error('无效 TCP 目标');
   scratch.qpos.set(d.qpos);
-  const from=transform(d),to=new Vector3().fromArray(a.xyz).multiplyScalar(.001);
+  if(seed){
+   A.forEach((a:number,i:number)=>scratch.qpos[a]=seed[i]*rad);
+   mj.mj_fwdPosition(m,scratch);
+  }
+  const from=transform(seed?scratch:d),to=new Vector3().fromArray(a.xyz).multiplyScalar(.001);
   const r=a.rpy;
   const rot=a.quat?new Quaternion().fromArray(a.quat).normalize():r?
    new Quaternion().setFromEuler(new Euler(r[0]*rad,r[1]*rad,r[2]*rad,'ZYX')):from.q.clone();

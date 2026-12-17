@@ -1,5 +1,6 @@
-import {Navigation} from './navigation';
+import {Navigation,pointRoute} from './navigation';
 import {solver} from './ik';
+import {grasp} from './grasp';
 import {capture} from './rgbd';
 import init from '@mujoco/mujoco';
 import url from '@mujoco/mujoco/mujoco.wasm?url';
@@ -34,11 +35,11 @@ async function load({base,manifest:p,instance,scene,layout}:any){
   d.qpos[a]+=x;d.qpos[a+1]+=y;d.qpos[a+3]=Math.cos(r/2);d.qpos[a+6]=Math.sin(r/2);
  });
  const probe=new mj.MjData(model);
- function validatePoint(point:number[]){
+ function validatePoint(point:number[],from:number[]){
   const [x,y,yaw]=point;
   if(!point.every(Number.isFinite)||x< -6.5||x>.1||Math.abs(y)>2.6)throw Error('目标超出园区范围');
   probe.qpos.set(d.qpos);
-  const [sx,sy,sr]=pose(),heading=Math.atan2(y-sy,x-sx);
+  const [sx,sy,sr]=from,heading=Math.atan2(y-sy,x-sx);
   const check=(px:number,py:number,r:number)=>{
    probe.qpos[p.base[0]]=px;probe.qpos[p.base[1]]=py;probe.qpos[p.base[2]]=r;
    mj.mj_fwdPosition(model,probe);
@@ -57,10 +58,12 @@ async function load({base,manifest:p,instance,scene,layout}:any){
    const delta=Math.atan2(Math.sin(b-a),Math.cos(b-a));
    for(let i=0;i<=80;i++)check(px,py,a+delta*i/80);
   };
+  if(point[3]===0){turn(sx,sy,sr,yaw);return [sx,sy,yaw];}
   turn(sx,sy,sr,heading);
   const steps=Math.ceil(Math.hypot(x-sx,y-sy)/.015);
   for(let i=1;i<=steps;i++)check(sx+(x-sx)*i/steps,sy+(y-sy)*i/steps,heading);
-  turn(x,y,heading,yaw);
+  turn(x,y,heading,yaw??heading);
+  return [x,y,yaw??heading];
  }
  const pose=()=>p.base.map((a:number)=>d.qpos[a]);
  let nav:Navigation|undefined,step=0;
@@ -69,7 +72,7 @@ async function load({base,manifest:p,instance,scene,layout}:any){
  let rate=1;
  let paused=false,collision='',last=performance.now(),report=-100,credit=0;
  const hold=()=>qpos().forEach((v:number,i:number)=>goal[i]=d.ctrl[i]=v);
- const allowed=new Set([...p.pads,...p.geoms.map((g:any)=>g.id)]);
+ const allowed=new Set([...p.pads,...p.fingers,...p.geoms.map((g:any)=>g.id)]);
  function contacts(){
   const result=[];
   const list=d.contact;
@@ -78,9 +81,10 @@ async function load({base,manifest:p,instance,scene,layout}:any){
    if(c.efc_address>=0){
     const [a,b]=c.geom;
     mj.mj_contactForce(model,d,i,force);
-    result.push([a,b,force.GetView()[0]]);
+    result.push([a,b,force.GetView()[0],c.dist]);
+    if([a,b].some(id=>p.pads.includes(id)||p.fingers.includes(id)))peakDepth=Math.max(peakDepth,-c.dist);
     if((a===p.road&&p.tires.includes(b))||(b===p.road&&p.tires.includes(a))){c.delete();continue;}
-    if(!allowed.has(a)||!allowed.has(b)||[a,b].some(id=>p.pads.includes(id))&&
+    if(!allowed.has(a)||!allowed.has(b)||[a,b].some(id=>p.pads.includes(id)||p.fingers.includes(id))&&
       [a,b].some(id=>p.geoms.some((g:any)=>g.id===id&&/^(desk|tray)/.test(g.name))))
       collision='工位碰撞 '+a+' / '+b;
    }
@@ -92,17 +96,21 @@ async function load({base,manifest:p,instance,scene,layout}:any){
  let job:Generator<any>|undefined,action:any,started=0,begin=0,speed=1,enabled=true;
  const run:any={status:'idle',elapsed:0,cycle:0};
  const plan=solver(mj,model,d,p);
- let detections:any={};
+ let detections:any={},autoSense=!p.base.length;
+ let peakDepth=0;
  function sense(){
   const [x,y,r]=pose();
   if(p.base.length&&(Math.hypot(x+.045,y)>.003||Math.abs(Math.sin(r/2))>.003))throw Error('请先到达抓取区');
   const overhead=capture(mj,model,d,p.cameras.overhead),wrist=capture(mj,model,d,p.cameras.wrist);
-  detections={...wrist.detections,...overhead.detections};
-  if(p.base.length)for(const item of Object.values<any>(detections)){
+  detections=structuredClone({...wrist.detections,...overhead.detections});
+  for(const [color,item] of Object.entries<any>(detections)){
+   item.camera=overhead.detections[color]?'全局':'腕部';
+   if(!p.base.length)continue;
    const dx=item.x-x*1000,dy=item.y-y*1000;
    item.x=dx*Math.cos(r)+dy*Math.sin(r)-45;
-   item.y=dy*Math.cos(r)-dx*Math.sin(r);item.yaw-=r;
+   item.y=dy*Math.cos(r)-dx*Math.sin(r);item.yaw-=r;item.heading-=r;
   }
+  snapshot();
   send({type:'images',time:d.time,overhead,wrist,detections});
  }
  const measured=()=>({detections,q:qpos().slice(0,6).map((v:number)=>v/rad),gripper:(qpos()[6]-qpos()[7])*1000,
@@ -130,7 +138,7 @@ async function load({base,manifest:p,instance,scene,layout}:any){
     case 'enable':enabled=true;break;
     case 'disable':enabled=false;hold();break;
     case 'speed':if(!(a.value>0&&a.value<=100))throw Error('速度无效');speed=a.value/100;break;
-    case 'print':send({type:'log',msg:String(a.text??a.value)});break;
+    case 'print':send({type:'log',t:Date.now()/1000,level:'info',msg:String(a.text??a.value)});break;
     case 'checkpoint':break;
     case 'wait':if(!(a.seconds>=0&&a.seconds<=600))throw Error('等待时间无效');return;
     case 'wait_until':return;
@@ -140,7 +148,7 @@ async function load({base,manifest:p,instance,scene,layout}:any){
       a.path=plan(a);a.index=0;setJoints(a.path[0]);
      }else if(a.op==='gripper'){
       if(!(a.width>=0&&a.width<=70))throw Error('夹爪开度无效');
-      goal[6]=a.width/2000;goal[7]=-goal[6];
+      a.closing=a.width<measured().gripper;goal[6]=a.width/2000;goal[7]=-goal[6];
      }else if(a.op==='joint'||a.op==='relative_joint'){
       const q=measured().q;
       if(!Number.isInteger(a.joint)||a.joint<1||a.joint>6)throw Error('关节编号无效');
@@ -166,10 +174,11 @@ async function load({base,manifest:p,instance,scene,layout}:any){
    if(goal.slice(0,6).every((v,i)=>Math.abs(v-q[i])<.7*rad))setJoints(action.path[++action.index]);
    return;
   }
-  if(action.op==='gripper'?Math.abs(q[6]-q[7]-2*goal[6])<.001||measured().holding:
+  if(action.op==='gripper'?Math.abs(q[6]-q[7]-2*goal[6])<.001||(action.closing&&measured().holding):
     goal.slice(0,6).every((v,i)=>Math.abs(v-q[i])<.5*rad))action=null;
  }
  function snapshot(){
+  mj.mj_forward(model,d);
   const j=p.tcp*9,m=d.site_xmat.subarray(j,j+9);
   const rotation=new Matrix4().set(m[0],m[1],m[2],0,m[3],m[4],m[5],0,m[6],m[7],m[8],0,0,0,0,1);
   const xyz=Array.from(d.site_xpos.slice(p.tcp*3,p.tcp*3+3),v=>Number(v)*1000);
@@ -184,8 +193,12 @@ async function load({base,manifest:p,instance,scene,layout}:any){
   }
   const angles=new Euler().setFromRotationMatrix(rotation,'ZYX');
   const q=qpos();
-  send({type:'frame',run,base,enabled,time:d.time,paused,collision,q:q.slice(0,6).map((v:number)=>v/rad),
+  send({type:'frame',peakDepth,jaws:q.slice(6,8),run,base,enabled,time:d.time,paused,collision,q:q.slice(0,6).map((v:number)=>v/rad),
     gripper:(q[6]-q[7])*1000,ee:[...xyz,angles.x/rad,angles.y/rad,angles.z/rad],quat,
+    cameras:Object.fromEntries(Object.entries<number>(p.cameras).map(([name,id])=>[name,{
+     fovy:model.cam_fovy[id],camera:[...d.cam_xpos.slice(id*3,id*3+3),...d.cam_xmat.slice(id*9,id*9+9)]
+    }])),
+    visualFrames:p.visuals.moving.map((id:number)=>[...d.geom_xpos.slice(id*3,id*3+3),...d.geom_xmat.slice(id*9,id*9+9)]),
     poses:p.geoms.map(({id}:any)=>[...d.geom_xpos.slice(id*3,id*3+3),...d.geom_xmat.slice(id*9,id*9+9)]),
     contacts:contacts()});
  }
@@ -205,11 +218,23 @@ async function load({base,manifest:p,instance,scene,layout}:any){
    }catch(e){send({type:'failure',message:String(e),request:c});}
   }
   else if(c.type==='drive'&&p.base.length){
-   if(c.point){
-    try{validatePoint(c.point);}catch(e){send({type:'failure',message:String(e)});return;}
-   }
+   let path:number[][]|undefined;
+   try{
+    if(c.point){
+     let from=pose();
+     path=pointRoute(from,c.point,p.visuals.nodes);
+     for(const waypoint of path)from=validatePoint(waypoint,from);
+    }
+   }catch(e){send({type:'failure',message:String(e)});return;}
    detections={};
-   hold();nav=new Navigation(c.destination,c.point);run.status='running';begin=d.time;step=0;
+   hold();nav=new Navigation(c.destination,c.point,path);run.status='running';begin=d.time;step=0;
+  }
+  else if(c.type==='pick'){
+   try{
+    sense();
+    const project=grasp(c.color,detections[c.color],plan,measured().q,c.tilt);
+    job=program({project,tracks:{}},measured);begin=d.time;run.status='running';run.cycle=1;
+   }catch(e){finish('error',String(e));}
   }
   else if(c.type==='run'){
    try{job=program(c,measured);begin=d.time;run.status='running';run.cycle=1;}
@@ -228,7 +253,11 @@ async function load({base,manifest:p,instance,scene,layout}:any){
    try{
     if(nav&&step++%10===0){
      nav.step(pose(),d.ctrl);run.elapsed=d.time-begin;
-     if(nav.done)finish('completed');
+     if(nav.done){
+      finish('completed');
+      const [x,y,r]=pose();
+      autoSense=Math.hypot(x+.045,y)<=.003&&Math.abs(Math.sin(r/2))<=.003;
+     }
     }
     tick();
    }catch(e){finish('error',String(e));}
@@ -239,6 +268,10 @@ async function load({base,manifest:p,instance,scene,layout}:any){
    mj.mj_step(model,d);credit-=2;
    contacts();
    if(collision){finish('error',collision);break;}
+  }
+  if(autoSense&&!job&&!nav&&!paused&&!collision&&d.time>=.25){
+   autoSense=false;
+   try{sense();}catch(e){send({type:'failure',message:String(e)});}
   }
   if(now-report>=33){snapshot();report=now;}
  },8);

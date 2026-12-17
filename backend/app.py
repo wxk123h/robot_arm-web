@@ -120,6 +120,9 @@ def create_app(runtime=None):
         response.headers['X-Content-Type-Options']='nosniff'
         response.headers['Referrer-Policy']='same-origin'
         response.headers['Content-Security-Policy']="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; font-src 'self' data:; worker-src 'self' blob:; object-src 'none'; frame-ancestors 'none'"
+        if request.url.path.startswith('/assets/physics.worker-') and request.url.path.endswith('.js'):
+            policy = response.headers['Content-Security-Policy']
+            response.headers['Content-Security-Policy'] = policy.replace("script-src 'self';", "script-src 'self' 'wasm-unsafe-eval';")
         return response
     @app.exception_handler(ProgramError)
     async def program_error(request,e):return JSONResponse(e.payload(),status_code=400)
@@ -436,6 +439,9 @@ def create_app(runtime=None):
             await rt.detach(client);send_task.cancel()
             for job in jobs:job.cancel()
             await asyncio.gather(send_task,*jobs,return_exceptions=True)
+    web_assets = ROOT / 'frontend/web-assets'
+    if (web_assets / 'manifest.json').is_file():
+        app.mount('/web-assets', StaticFiles(directory=web_assets), name='web-assets')
     app.mount('/previews',StaticFiles(directory=ROOT/'examples'),name='previews')
     if (ROOT/'frontend/dist').exists():app.mount('/',StaticFiles(directory=ROOT/'frontend/dist',html=True),name='frontend')
     return app

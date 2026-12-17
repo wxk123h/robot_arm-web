@@ -5,6 +5,9 @@
  .web-static .controlbar :is(#run,#pause,#stop){display:inline-flex}
  .web-static .controlbar .connection,.web-static .controlbar kbd{display:none}
 }
+.native-scene :is(.model-label,.view-legend,.axis-legend,#sync-real){display:none!important}
+.native-scene .stage-footer{background:var(--surface);padding:3px 8px;border-radius:5px;opacity:.92}
+.native-scene .gizmo-switch[data-active=""] button{color:var(--muted);background:var(--surface)}
 .web-static .vision-workcell output{white-space:nowrap}
 .web-static #web-status,.web-static #detections{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .web-static .vision-workcell details{margin-top:8px}
