@@ -31,8 +31,15 @@ HOME_Q = [-.6,49.6,-77.6,-7.1,71.8,4.5]
 WORKCELL_HOME = {
     'piper':HOME_Q,
     'piper_x':[-2.,38.7,-67.7,80.5,5.,1.8],
-    'nero':[-.1,-39.8,.1,110.6,0.,-.2,79.9],
+    'nero':[-.18,-13.477,.206,98.058,-.068,-.153,66.119],
 }
+
+# In the NERO base frame the desk lies along -X. Move the complete bench
+# forward relative to the base so that FK, telemetry and URDF keep their origin.
+NERO_SETBACK_M = .140
+
+def bench_offset(robot_id):
+    return np.array([-NERO_SETBACK_M if robot_id == 'nero' else 0., 0.])
 
 TRAY_CENTER = np.array([.320,.137])
 TRAY_HALF = np.array([.154,.044])
@@ -64,7 +71,7 @@ def workcell_direction(robot_id):
 
 
 def tray_target(robot_id,color):
-    return workcell_direction(robot_id)*np.asarray(TRAY_TARGETS[color])
+    return workcell_direction(robot_id)*np.asarray(TRAY_TARGETS[color]) + bench_offset(robot_id)
 
 
 def coordinates(values):
@@ -171,7 +178,8 @@ def scene_xml(model, urdf, tcp, profile):
         pad_pos = motion_axis*(.003 if sign else -.003)
         ET.SubElement(bodies[name],'geom',name=side+'_pad',type='box',pos=coordinates(pad_pos),
                       size='.013 .009 .003',rgba='.22 .25 .29 1',
-                      friction='1.35 .009 .001',contype='8',conaffinity='7')
+                      friction='1.35 .009 .001',contype='8',conaffinity='7',
+                      **({'solref':'.004 1','solimp':'.985 .995 .001'} if profile['id']!='piper' else {}))
     exclusions = ET.SubElement(model,'contact')
     for i,name in enumerate(links):
         for neighbour in links[i+1:i+3]:
@@ -561,7 +569,8 @@ def grasp_plan_with_heading(settings,current_q,detection,robot_id='piper',tilt=N
     xy = top[:2]
     pick_z = (top[2]+TABLE_Z)/2
     drop_xy = tray_target(robot_id,detection['color'])
-    drop_z = pick_z+TRAY_FLOOR-TABLE_Z+.002
+    # NERO needs 6 mm clearance at the far tray during finger release.
+    drop_z = pick_z+TRAY_FLOOR-TABLE_Z+(.006 if robot_id=='nero' else .002)
     transfer_z = max(.162,top[2]+.065,drop_z+.065)
     rad = np.arctan2(xy[1],xy[0])
     drop_rad = np.arctan2(drop_xy[1],drop_xy[0])
@@ -592,8 +601,9 @@ def grasp_plan_with_heading(settings,current_q,detection,robot_id='piper',tilt=N
         base_angles = [reference,reference+np.pi]
     base_angles.sort(key=lambda angle:abs(np.angle(np.exp(1j*(angle-preferred_yaw)))))
     last_error = None
+    automatic = (-20,-25,-30,0,15) if robot_id=='nero' else (15,0,24,-15,35,-35)
     for yaw in base_angles:
-        pitches = (15,0,24,-15,35,-35) if tilt is None else (tilt if np.cos(yaw-reference)>0 else -tilt,)
+        pitches = automatic if tilt is None else (tilt if np.cos(yaw-reference)>0 else -tilt,)
         for pitch in pitches:
             pick_high,pick_low = goal(xy,transfer_z,yaw,pitch),goal(xy,pick_z,yaw,pitch)
             drop_yaw = yaw+drop_rad-rad

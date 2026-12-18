@@ -8,8 +8,9 @@ let seen={};
 const released=new Set();
 let rejection='';
 let now=0,advance,frame,last,seq=0;
+const robot=process.env.ROBOT||'piper',dir=robot==='nero'?-1:1;
 const scene=process.env.SCENE||'desk';
-const assets=new URL('../web-assets/'+(scene==='park'?'park/':''),import.meta.url);
+const assets=new URL('../web-assets/'+(robot==='piper'?'':robot+'/')+(scene==='park'?'park/':''),import.meta.url);
 const manifest=JSON.parse(fs.readFileSync(new URL('manifest.json',assets)));
 globalThis.self=globalThis;
 globalThis.performance={now:()=>now};
@@ -37,8 +38,8 @@ globalThis.postMessage=f=>{
    console.log('alignment',g.name,mismatch);
    assert(mismatch<2);aligned.add(g.name);
   }
-  if(lifts.has(g.name)&&f.ee[1]>100&&f.ee[2]<115&&f.gripper>=64)released.add(g.name);
-  if(lifts.has(g.name)&&f.ee[1]>100&&f.ee[2]>120&&f.gripper>55)assert(released.has(g.name),'抬升前未张开 '+g.name);
+  if(lifts.has(g.name)&&dir*f.ee[1]>100&&f.ee[2]<115&&f.gripper>=64)released.add(g.name);
+  if(lifts.has(g.name)&&dir*f.ee[1]>100&&f.ee[2]>120&&f.gripper>55)assert(released.has(g.name),'抬升前未张开 '+g.name);
   const z=f.poses.at(i-3)[2],h=g.cylinder?g.size[1]:g.size[2];
   if(z-h-.062>=.025&&manifest.pads.every(id=>f.contacts.filter(([a,b])=>[a,b].includes(id)&&[a,b].includes(g.id)).reduce((s,c)=>s+c[2],0)>.08))lifts.add(g.name);
  });
@@ -51,7 +52,8 @@ fs.writeFileSync(temp,bundle.outputFiles[0].contents);
 await import(pathToFileURL(temp).href);
 function send(type,data={}){self.onmessage({data:{type,instance:1,scene,seq:++seq,...data}});}
 send('load',{base:assets.href,manifest,layout:process.env.LAYOUT||'standard'});
-while(!advance)await new Promise(r=>setTimeout(r,5));
+while(!advance&&!rejection)await new Promise(r=>setTimeout(r,5));
+if(rejection)throw Error(rejection);
 function step(){now+=40;advance();}
 for(let i=0;i<10;i++)step();
 function execute(type,c){
@@ -59,9 +61,9 @@ function execute(type,c){
  while(frame.run.status==='running'&&now<180000)step();
  assert.equal(frame.run.status,'completed',rejection);
 }
-send('run',{project:{schema:1,program:[{op:'wait',seconds:.2},{op:'joint',joint:1,angle:40}]}});
+send('run',{project:{robot_id:robot,schema:1,program:[{op:'wait',seconds:.2},{op:'joint',joint:1,angle:40}]}});
 step();send('pause');step();const paused=frame.time;step();assert.equal(frame.time,paused);
-send('stop');for(let i=0;i<12;i++)step();assert.equal(frame.run.status,'stopped');assert(Math.abs(frame.q[0])<2);
+send('stop');for(let i=0;i<12;i++)step();assert.equal(frame.run.status,'stopped');assert(Math.abs(frame.q[0]-manifest.q[0]*180/Math.PI)<2);
 if(scene==='park'){
  const before=frame.base;
  send('drive',{point:[-2.75,.12,0]});
@@ -77,18 +79,25 @@ if(scene==='park'){
  }
  execute('drive',{destination:'dock'});
 }
-const project=JSON.parse(fs.readFileSync('web-assets/12-mujoco-sort.piper.json'));
+const colors=['red','yellow','blue'];
+const selected=process.env.PICK&&process.env.PICK_COLOR?[process.env.PICK_COLOR]:colors;
+assert(selected.every(color=>colors.includes(color)));
+const project=process.env.PICK?null:JSON.parse(fs.readFileSync((robot==='piper'?'web-assets':'../examples/'+robot)+'/12-mujoco-sort.piper.json'));
 if(process.env.PICK){
- for(const color of ['red','yellow','blue'])execute('pick',{color,tilt:process.env.TILT?Number(process.env.TILT):undefined});
+ for(const color of selected)execute('pick',{color,tilt:process.env.TILT?Number(process.env.TILT):undefined});
 }else execute('run',{project,tracks:{}});
-assert.equal(lifts.size,3);assert.equal(released.size,3);
-if(process.env.PICK)assert.equal(aligned.size,3);
+for(const color of selected){
+ assert(lifts.has(color),color+' 未离桌');
+ assert(released.has(color),color+' 未确认低位释放');
+ if(process.env.PICK)assert(aligned.has(color),color+' 闭合轴未对齐');
+}
 for(let i=0;i<15;i++)step();
 manifest.geoms.slice(-3).forEach((g,i)=>{
+ if(!selected.includes(g.name))return;
  const [x,y,z,...r]=frame.poses.at(i-3);
  const extent=k=>g.cylinder?g.size[0]:g.size.reduce((s,v,j)=>s+Math.abs(r[k+j])*v,0);
- assert(Math.abs(x-[.211,.320,.429][i])+extent(0)<.051);
- assert(Math.abs(y-.137)+extent(3)<.045);
+ assert(Math.abs(dir*(x-(manifest.benchX??0))-[.211,.320,.429][i])+extent(0)<.051);
+ assert(Math.abs(dir*y-.137)+extent(3)<.045);
  assert(Math.abs(z-.076-(g.cylinder?g.size[1]:g.size[2]))<.003);
 });
 console.log(frame.poses.slice(-3).map(a=>a.slice(0,3)));

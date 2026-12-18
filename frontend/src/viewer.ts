@@ -277,7 +277,8 @@ export class Viewer{
   this.referenceQ=q.slice();this.referenceGrip=grip;
   if(!this.reference)return;
   this.apply(this.reference,q,grip);
-  this.profile.gripper_joints.forEach((joint,i)=>this.reference!.setJointValue(joint.name,jaws[i]));
+  if(this.profile.id==='piper')this.profile.gripper_joints.forEach((joint,i)=>this.reference!.setJointValue(joint.name,jaws[i]));
+  else jaws.forEach((v,i)=>this.reference!.setJointValue('gripper_joint'+(i+1),v));
   this.reference.updateMatrixWorld(true);
  }
  setState(state:any){

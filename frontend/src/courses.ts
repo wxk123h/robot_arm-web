@@ -1,7 +1,7 @@
-import {labs} from './course-examples';
+import {paths, type courseLabs} from './course-examples';
 import './courses.css';
 
-const lessons = [
+const piperLessons = [
  {title:'直线与圆弧',examples:['03-arc'],
   idea:'实验先沿基座 X 轴走直线，再用正弦、余弦生成半径 20 mm 的目标点，再用 MoveL 逐段连接。',
   steps:['找出圆心 (300, 0, 450) mm 和弧线起点。','先运行到 90°，再将起始角和步长一起从 10° 改为 30°。'],
@@ -40,11 +40,40 @@ const lessons = [
   check:'程序结束就能证明分拣成功吗？',answer:'还需核对是否漏检、转运中是否滑落，以及最终位置是否在对应托盘内。'}
 ];
 
-const names:Record<string,string>={...Object.fromEntries(labs.map(l=>[l.file.split('.')[0],l.name.split(' · ')[0]])),'12-mujoco-sort':'三色视觉分拣'};
+function modelLessons(id:string){
+ if(id==='piper')return piperLessons;
+ const {q,center}=paths[id];
+ const tip=id==='midi'?'Link6 原点（未加工具偏移）':'TCP';
+ const axes=id==='nero'?'观察 J2、J4 和 J7。七轴有冗余自由度，同一末端位姿可对应不同肘部姿态。':'对比 J2 和 J3，记录两个位置的角度差。';
+ const lessons=[
+  {...piperLessons[0],steps:[`在普通仿真中检查 ${q.length} 轴起始角 [${q.join(', ')}]°。圆心为基座系 (${center.join(', ')}) mm，起点在圆心正 X 方向 20 mm。`,piperLessons[0].steps[1]]},
+  {...piperLessons[1],idea:`本机型以 ${tip} 为末端参考。MoveL 保持起始朝向，逐点反求关节角。${axes}`,steps:[`运行后查看日志。两个目标的基座系 X 分别为 ${center[0]+10} 和 ${center[0]+25} mm。`,piperLessons[1].steps[1]]},
+  {title:piperLessons[2].title,examples:['04-rgbd'],idea:'OpenCV 的 8 位 HSV 色相范围为 0～179，红色跨越首尾。用单个像素模拟阈值筛选，整幅掩膜还可用于提取轮廓。',
+   steps:['运行并查看日志，依次试色相 178、5、90。','保持色相 5，将饱和度降到 30。'],check:'为什么只看色相容易误判？',answer:'低饱和度时色相不稳定。样本还要求饱和度至少 80、明度至少 60。'},
+  {title:piperLessons[3].title,examples:['07-obb'],idea:'已知旋转包围盒在基座 XY 平面内的长轴角，从正 X 轴逆时针计量。沿短边夹取时，闭合轴与长轴垂直。',
+   steps:['对 60 × 24 mm 的矩形，检查长轴 120° 对应的短轴角。','把长边改成 24 mm，再判断输出角是否有唯一意义。'],check:'为何结果是 30°？',answer:'210° 和 30° 描述同一条无向轴。正方形不能单凭边长选出唯一长轴。'},
+  {title:piperLessons[4].title,examples:['08-grasp'],idea:'GraspNet 类方法可提出多个抓取位姿、开口和评分。用虚拟夹具对候选做宽度初筛，70 mm 是练习假设，不代表本机夹具规格。',
+   steps:['计算宽 54 mm、每侧留 5 mm 时所需开口。','将宽度改为 62 mm，比较日志。'],check:'开口足够就能抓取吗？',answer:'还要检查接近方向、连续逆解、碰撞和接触。这里没有运行神经网络或夹爪。'},
+  piperLessons[5],
+  {title:piperLessons[6].title,examples:['05-camera'],idea:'假设相机坐标轴与基座平行。用针孔模型计算 X相机 = (u − cx) × Z / fx，再加相机原点在基座系的 X。深度和位置使用 mm。',
+   steps:['检查示例输出是否为 120 mm。','将像素 u 改为主点 320，再改变深度，观察结果。'],check:'相机转动后还能直接相加吗？',answer:'需要先用外参旋转三维点，再加平移。腕部相机还要结合采图时刻的末端位姿。'},
+  piperLessons[7],
+  {title:piperLessons[8].title,examples:['09-sort'],idea:'把传统视觉抓取拆成检测、目标筛选、抓放规划和结果确认。本练习用 1 表示检出、0 表示缺失，只执行分拣决策。',
+   steps:['运行三色样本，检查哪个目标被跳过。','把蓝色可见改成 1，比较托盘编号。'],check:'日志中有托盘编号能证明抓放成功吗？',answer:'编号仅是目标。还需验证定位、可达性、夹持和释放后的实际落点。'}
+ ];
+ if(id!=='midi'){
+  for(const i of [2,3,4,6,8])lessons[i]=piperLessons[i];
+  lessons[8]={...piperLessons[8],steps:[piperLessons[8].steps[0],'重置到标准摆位，在浏览器或原生桌面工位运行一次。核对双指夹持、抬升、释放与三个托盘落点。']};
+ }
+ return lessons;
+}
 let current=0;
-export function courses(open:(title:string,body:string)=>void,example:(file:string)=>void,vision:(view:string)=>void){
+export function courses(robot:{id:string,name:string},labs:ReturnType<typeof courseLabs>,open:(title:string,body:string)=>void,example:(file:string)=>void,vision:(view:string)=>void){
+ const lessons=modelLessons(robot.id);
+ const prefix=robot.id==='piper'?'':robot.id+'-';
+ const names:Record<string,string>={...Object.fromEntries(labs.map(l=>[l.file.slice(prefix.length).split('.')[0],l.name.split(' · ')[0]])),'12-mujoco-sort':'三色视觉分拣'};
  const item=lessons[current];
- open('PiPER · 配套课程',`<div class="course-layout"><nav aria-label="课程目录">${lessons.map((l,i)=>
+ open(robot.name+' · 配套课程',`<div class="course-layout"><nav aria-label="课程目录">${lessons.map((l,i)=>
   `<button data-lesson="${i}" aria-pressed="${i===current}"><b>${String(i+1).padStart(2,'0')}</b>${l.title}</button>`).join('')}</nav>
   <article><h2>${item.title}</h2><p>${item.idea}</p>
   <h4>课堂练习</h4><ol>${item.steps.map(s=>`<li>${s}</li>`).join('')}</ol>
@@ -52,10 +81,10 @@ export function courses(open:(title:string,body:string)=>void,example:(file:stri
   <footer>${item.view?'<button class="primary" id="course-lab">进入视觉工位</button>':''}
   ${(item.examples??[]).map(id=>`<button data-practice="${id}">打开${names[id]}</button>`).join('')}
   ${current+1<lessons.length?'<button id="course-next">下一课 →</button>':''}</footer>
-  ${item.view?'<small>建议使用浏览器 MuJoCo 桌面工位。已安装原生组件也可在服务版选择原生窗口。</small>':''}</article></div>`);
- const select=(i:number)=>{current=i;courses(open,example,vision);};
+  ${item.view?'<small>建议使用浏览器 MuJoCo 桌面工位。已安装原生组件也可在服务版选择原生窗口。</small>':robot.id!=='midi'?'':'<small>普通仿真 · 视觉练习使用示例数据，不连接相机。运行后在日志中查看结果。</small>'}</article></div>`);
+ const select=(i:number)=>{current=i;courses(robot,labs,open,example,vision);};
  document.querySelectorAll<HTMLButtonElement>('[data-lesson]').forEach(b=>b.onclick=()=>select(Number(b.dataset.lesson)));
- document.querySelectorAll<HTMLButtonElement>('[data-practice]').forEach(b=>b.onclick=()=>example(b.dataset.practice+'.piper.json'));
+ document.querySelectorAll<HTMLButtonElement>('[data-practice]').forEach(b=>b.onclick=()=>example((b.dataset.practice==='12-mujoco-sort'?'':prefix)+b.dataset.practice+'.piper.json'));
  document.querySelector('#course-next')?.addEventListener('click',()=>select(current+1));
  document.querySelector('#course-lab')?.addEventListener('click',()=>vision(item.view!));
 }

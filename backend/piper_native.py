@@ -24,7 +24,7 @@ from .models import robot_profile
 from .piper_platform import add_platform, write_rgb_png, THEME_GROUPS
 from .workcell_display import WorkcellDisplay
 from .piper_wrist import attach_overhead_housing, attach_wrist
-from .piper_vision import (CANDIDATE_ANGLES, candidate_heading, FRAME_HEIGHT, FRAME_WIDTH, OBJECTS, STEP, coordinates, jaw_names,
+from .piper_vision import (NERO_SETBACK_M, CANDIDATE_ANGLES, candidate_heading, FRAME_HEIGHT, FRAME_WIDTH, OBJECTS, STEP, coordinates, jaw_names,
                            quaternion, scene_xml, workcell_direction)
 
 
@@ -177,12 +177,20 @@ def orient_workcell(model,direction):
     for node in model.find('worldbody'):
         if node.get('name') in ('world','base_link'):
             continue
+        fixed_base = node.get('name','').startswith(('robot_island_', 'robot_deck_'))
+        if not fixed_base and node.tag in ('body','geom') and not {'pos','fromto'}.intersection(node.attrib):
+            node.set('pos','0 0 0')
         for field in ('pos','dir','fromto'):
             if field in node.attrib:
                 values = np.fromstring(node.get(field),sep=' ').reshape(-1,3)
-                node.set(field,coordinates(rotation.apply(values).ravel()))
+                transformed = rotation.apply(values)
+                if not fixed_base and field != 'dir':
+                    transformed[:,0] -= NERO_SETBACK_M
+                node.set(field,coordinates(transformed.ravel()))
         if node.tag in ('body','geom') and 'fromto' not in node.attrib:
             local = np.eye(3)
+            if 'euler' in node.attrib:
+                local = Rotation.from_euler('XYZ',np.fromstring(node.attrib.pop('euler'),sep=' ')).as_matrix()
             if 'quat' in node.attrib:
                 q = np.fromstring(node.get('quat'),sep=' ')
                 local = Rotation.from_quat(q[[1,2,3,0]]).as_matrix()

@@ -1,9 +1,9 @@
 const ops=new Set('capture_rgbd movej_xyz movel enable disable home zero rest speed wait wait_until print movej joint relative_joint gripper record set change repeat while for if call checkpoint trajectory'.split(' '));
 function requireValue(ok:any,message:string){if(!ok)throw Error(message);}
 function count(n:number){requireValue(Number.isInteger(n)&&n>=0&&n<=1000,'循环次数超限');return n;}
-export function program(c:any,read:()=>any){
+export function program(c:any,read:()=>any,robotId='piper'){
  const {project:p,tracks}=c;
- requireValue(p.schema===1&&(p.robot_id||'piper')==='piper','工程版本或机型不匹配');
+ requireValue(p.schema===1&&(p.robot_id||'piper')===robotId,'工程版本或机型不匹配');
  requireValue(!c.from_block&&!c.single,'暂不支持从指定积木开始或单步');
  const vars=new Map(),functions=new Map<string,any>(Object.entries(p.functions||{}));
  const poses=new Map<string,any>(Object.entries(p.poses||{}));

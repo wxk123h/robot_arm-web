@@ -15,6 +15,8 @@ export class LocalWorkcell {
  private art?:Awaited<ReturnType<typeof nativeScene>>;
  private theme=4;
  private desk:any;
+ private get robot(){return this.desk.config.robot;}
+ private get trackKey(){return this.robot.id==='piper'?'piper-web-tracks':'web-tracks-'+this.robot.id;}
  private serial=0;
  private target=0;
  private samples:any[]=[];
@@ -35,13 +37,13 @@ export class LocalWorkcell {
   const tracks=this.tracks();
   for(const [id,file] of Object.entries<any>(project.webTracks)){
    if(!/^[0-9a-f-]{36}$/i.test(id)||id!==file.id||typeof file.name!=='string'||
-      !Array.isArray(file.samples)||!file.samples.every((s:any)=>Number.isFinite(s.t)&&Array.isArray(s.q)&&s.q.length===6&&s.q.every(Number.isFinite)))throw Error('无效轨迹');
+      !Array.isArray(file.samples)||!file.samples.every((s:any)=>Number.isFinite(s.t)&&Array.isArray(s.q)&&s.q.length===this.robot.dof&&s.q.every(Number.isFinite)))throw Error('无效轨迹');
    if(tracks[id]&&JSON.stringify(tracks[id])!==JSON.stringify(file))throw Error('轨迹 ID 冲突 '+id);
    tracks[id]=file;
   }
-  localStorage.setItem('piper-web-tracks',JSON.stringify(tracks));delete project.webTracks;
+  localStorage.setItem(this.trackKey,JSON.stringify(tracks));delete project.webTracks;
  }
- private tracks():any{return JSON.parse(localStorage.getItem('piper-web-tracks')||'{}');}
+ private tracks():any{return JSON.parse(localStorage.getItem(this.trackKey)||'{}');}
  private frame:any;
  private meshes:T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>[]=[];
  private status='等待加载';
@@ -325,7 +327,7 @@ export class LocalWorkcell {
   this.reset();
   this.status='正在加载 MuJoCo…';this.update();
   const ticket=this.instance;
-  const base=new URL(this.scene==='desk'?'./web-assets/':'./web-assets/park/',document.baseURI).href;
+  const base=new URL(this.scene==='desk'?'./web-assets/'+(this.robot.id==='piper'?'':this.robot.id+'/'):'./web-assets/park/',document.baseURI).href;
   try{
    const config=this.scene==='desk'?this.desk:await fetch(base+'manifest.json').then(r=>r.json());
    if(ticket!==this.instance)return;
@@ -341,8 +343,8 @@ export class LocalWorkcell {
   this.viewer.nativeDisplay=true;
   document.querySelector('.gizmo-switch')?.setAttribute('data-active','');
   const park=this.scene==='park';
-  this.viewer.camera.position.set(...(park?[-1.54,-1.57,1.06]:[.98,-1.34,.89]) as [number,number,number]);
-  this.viewer.controls.target.set(.18,0,park?.015:.23);
+  this.viewer.camera.position.set(...(park?[-1.54,-1.57,1.06]:this.robot.id==='nero'?[-.98,1.34,.89]:[.98,-1.34,.89]) as [number,number,number]);
+  this.viewer.controls.target.set(this.robot.id==='nero'?-.18+(this.p.benchX??0)/2:.18,0,park?.015:.23);
   this.viewer.controls.update();
   const w=this.worker=new Worker(new URL('./physics.worker.ts',import.meta.url),{type:'module'});
   w.onerror=e=>{if(w===this.worker)this.fail(e.message||'Worker 加载失败');};
@@ -436,16 +438,16 @@ export class LocalWorkcell {
   panel.querySelectorAll<HTMLButtonElement>('[data-drive],#web-pick,#web-sense,#candidate-angle,#show-candidates,#web-color').forEach(el=>el.disabled=!this.frame||this.state.estop||['running','paused'].includes(this.state.run.status));
   panel.querySelector<HTMLButtonElement>('#web-resume')!.hidden=!this.frame?.paused;
   panel.querySelectorAll<HTMLInputElement>('[data-axis]').forEach((el,i)=>{
-   const v=i===6?this.state.gripper:this.state.q[i];
+   const v=i===this.robot.dof?this.state.gripper:this.state.q[i];
    el.disabled=!this.frame||['running','paused'].includes(this.state.run.status)||!!this.frame.paused||!!this.frame.collision||this.state.estop;
    if(!el.matches(':active'))el.value=String(v);
-   el.nextElementSibling!.textContent=v.toFixed(2)+(i===6?' mm':'°');
+   el.nextElementSibling!.textContent=v.toFixed(2)+(i===this.robot.dof?' mm':'°');
   });
  }
  mount(panel:HTMLElement){
   this.panel=panel;
-  panel.innerHTML=`<section class="vision-workcell"><h3>MuJoCo · PiPER</h3>
-  <select aria-label="仿真场景" id="web-scene"><option value="desk">PiPER 桌面工位</option><option value="park">SCOUT MINI + PiPER 工业园区</option></select>
+  panel.innerHTML=`<section class="vision-workcell"><h3>MuJoCo · ${this.robot.name}</h3>
+  <select aria-label="仿真场景" id="web-scene"><option value="desk">${this.robot.name} 桌面工位</option>${this.robot.id==='piper'?'<option value="park">SCOUT MINI + PiPER 工业园区</option>':''}</select>
   <div id="nav-controls" hidden><div class="vision-actions"><button data-drive="dock">到达抓取区</button><button data-drive="home">返回起点</button></div><button id="choose-goal" class="primary" aria-pressed="false">三维选点</button>
   <small>在地面按住左键设置位置，拖出朝向，松开导航。右键取消。</small>
   <details><summary>定点导航</summary>
@@ -455,7 +457,7 @@ export class LocalWorkcell {
   <select aria-label="工件摆位" id="web-layout"><option value="standard">标准摆位</option><option value="shifted">移位摆位</option></select>
   <div class="vision-actions"><button id="vision-enable" class="primary">加载 / 重置</button><button id="vision-disable">退出工位</button>
   <button id="web-resume">恢复</button></div><p id="web-status" role="status"></p>
-  ${[...this.p.config.limits,[3,65]].map(([a,b],i)=>`<label style="display:grid;grid-template-columns:36px minmax(50px,1fr) 80px;align-items:center;gap:6px;margin:6px 0">${i===6?'夹爪':'J'+(i+1)}<input style="width:100%" type="range" data-axis="${i}" min="${a}" max="${b}" step="0.01"><output style="text-align:right;font-variant-numeric:tabular-nums"></output></label>`).join('')}
+  ${[...this.p.config.limits,this.p.config.gripper_width_limits].map(([a,b],i)=>`<label style="display:grid;grid-template-columns:36px minmax(50px,1fr) 80px;align-items:center;gap:6px;margin:6px 0">${i===this.robot.dof?'夹爪':'J'+(i+1)}<input style="width:100%" type="range" data-axis="${i}" min="${a}" max="${b}" step="0.01"><output style="text-align:right;font-variant-numeric:tabular-nums"></output></label>`).join('')}
   <div class="vision-actions"><select id="web-color" aria-label="抓取工件"><option value="red">红方块</option><option value="blue">蓝长方块</option><option value="yellow">黄圆柱</option></select>
   <button id="web-pick" class="primary">视觉抓放</button><button id="web-sense">采集 RGB-D</button></div>
   <label><input type="checkbox" id="show-frustum"> 相机视锥体</label>
@@ -547,7 +549,7 @@ export class LocalWorkcell {
   panel.querySelectorAll<HTMLInputElement>('[data-axis]').forEach((el,i)=>el.oninput=()=>{
    this.manual=true;
    const q=this.state.q.slice();q[i]=el.valueAsNumber;
-   this.command(i===6?{type:'grip',width:q[i]}:{type:'joints',q});
+   this.command(i===this.robot.dof?{type:'grip',width:q[i]}:{type:'joints',q});
   });
   if(!this.worker)this.start();else this.update();
  }
@@ -601,13 +603,13 @@ export class LocalWorkcell {
     const id=crypto.randomUUID(),file={id,source:'mujoco_joint_feedback',name:'仿真轨迹 '+new Date().toLocaleString(),
      duration:this.samples.at(-1).t,sample_count:this.samples.length,sample_hz:30,samples:this.samples};
     tracks[id]=file;
-    localStorage.setItem('piper-web-tracks',JSON.stringify(tracks));
+    localStorage.setItem(this.trackKey,JSON.stringify(tracks));
     this.samples=[];capture.unsaved=false;capture.revision++;
     return Response.json({file});
    }else{
     if(!Object.hasOwn(tracks,key))throw Error('轨迹不存在');
     if(method==='DELETE')delete tracks[key];else tracks[key].name=data.name;
-    localStorage.setItem('piper-web-tracks',JSON.stringify(tracks));
+    localStorage.setItem(this.trackKey,JSON.stringify(tracks));
    }
    return Response.json({});
   }

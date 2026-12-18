@@ -43,10 +43,15 @@ def workcell(request):
         driver.close()
 
 
-@pytest.mark.parametrize('workcell', ('piper','piper_x','nero'), indirect=True)
+@pytest.mark.parametrize(
+    ('workcell', 'tilt'),
+    [('piper', None), ('piper_x', None), ('nero', None),
+     ('nero', -20), ('nero', -25), ('nero', -30)],
+    indirect=['workcell'],
+)
 @pytest.mark.parametrize('layout', LAYOUTS)
 @pytest.mark.parametrize('color', OBJECTS)
-def test_rgbd_grasp_with_changed_objects(workcell, layout, color):
+def test_rgbd_grasp_with_changed_objects(workcell, layout, color, tilt):
     driver, settings, kin, advance = workcell
     driver.reset(layout)
     state = driver.read_state()
@@ -62,7 +67,7 @@ def test_rgbd_grasp_with_changed_objects(workcell, layout, color):
     assert np.linalg.norm(np.asarray(target['top_m'])[:2]-actual['xyz'][:2]) < .005
 
     driver.enable()
-    plan,heading = grasp_plan_with_heading(settings,state.q,target,kin.robot_id)
+    plan,heading = grasp_plan_with_heading(settings,state.q,target,kin.robot_id,tilt)
     if color == 'blue':
         expected = LAYOUTS[layout][1][2]
         assert abs(np.angle(np.exp(2j*(target['yaw_rad']-expected)))/2) < np.deg2rad(7)
@@ -174,3 +179,24 @@ def test_display_changes_preserve_workcell_and_camera_measurements(workcell):
         with pytest.raises(ProgramError, match='显示|场景'):
             driver.configure_display(invalid)
     assert driver.scene_state()['display'] == options
+
+
+def test_release_requires_fresh_opening_within_one_mm():
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from backend.runtime import Runtime
+
+    runtime = Runtime(robot_id='nero')
+    sample = SimpleNamespace(gripper=64., error=None)
+    driver = SimpleNamespace(read_state=lambda: sample, error=None)
+    runtime.set_vision_driver(driver)
+    runtime.delay = AsyncMock()
+    with pytest.raises(ProgramError, match='夹爪未张开到位'):
+        asyncio.run(runtime.wait_vision_open(driver, 65, None))
+    assert runtime.delay.await_count == 500
+    sample.gripper = 64.01
+    asyncio.run(runtime.wait_vision_open(driver, 65, None))
+    sample.error = 'collision'
+    with pytest.raises(ProgramError, match='collision'):
+        asyncio.run(runtime.wait_vision_open(driver, 65, None))

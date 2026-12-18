@@ -8,7 +8,7 @@ import numpy as np
 from fastapi import Request
 
 from .interpreter import Context
-from .piper_vision import (CANDIDATE_ANGLES, LAYOUTS, OBJECTS, TRAY_CENTER, TRAY_HALF, WORKCELL_API_VERSION,
+from .piper_vision import (CANDIDATE_ANGLES, LAYOUTS, OBJECTS, TRAY_CENTER, bench_offset, TRAY_HALF, WORKCELL_API_VERSION,
                            PiperVisionDriver, WORKCELL_HOME, grasp_plan_with_heading, observe, verify_grasp, workcell_direction)
 from .safety import ProgramError
 
@@ -88,7 +88,7 @@ def register_vision_workcell(app, rt, authorize, read_body):
             if action == 'grasp':
                 driver = current()
                 tilt = payload.get('tilt')
-                if tilt is not None and (rt.robot_id!='piper' or tilt not in CANDIDATE_ANGLES):
+                if tilt is not None and tilt not in CANDIDATE_ANGLES:
                     raise ProgramError('PIPER_VISION_TARGET','候选角度无效')
                 color = payload.get('color')
                 if not isinstance(color,str) or color not in OBJECTS:
@@ -169,7 +169,7 @@ async def run_grasp(rt, driver, color, generation, tilt=None):
         detection = frame['detections'].get(color)
         if detection is None:
             raise ProgramError('PIPER_VISION_TARGET', '当前 RGB-D 图像中未识别到所选工件。')
-        if np.all(np.abs(np.asarray(detection['top_m'])[:2]-TRAY_CENTER*workcell_direction(rt.robot_id)) < TRAY_HALF):
+        if np.all(np.abs(np.asarray(detection['top_m'])[:2]-bench_offset(rt.robot_id)-TRAY_CENTER*workcell_direction(rt.robot_id)) < TRAY_HALF):
             raise ProgramError('PIPER_VISION_TARGET', '所选工件已经位于放置区，请重置工位。')
         rt.run['vision_target_mm'] = (1000*np.asarray(detection['top_m'])).tolist()
         rt.run['vision_camera'] = detection['camera']
@@ -183,15 +183,14 @@ async def run_grasp(rt, driver, color, generation, tilt=None):
             raise asyncio.CancelledError()
         await rt.checkpoint()
         driver.enable()
-        driver.send_gripper(60, 3)
-        await rt.delay(.35, ctx)
+        driver.send_gripper(65, 3)
+        await rt.wait_vision_open(driver, 65, ctx)
         for name, path in plan:
             await phase(name)
             if name == 'retreat':
-                driver.send_gripper(60, 3)
-                await rt.delay(.55, ctx)
-                if driver.read_state().gripper < 59:
-                    raise ProgramError('PIPER_VISION_RELEASE','夹爪未张开到位，停止撤离。')
+                driver.send_gripper(65, 3)
+                await rt.wait_vision_open(driver, 65, ctx)
+                await rt.delay(.15, ctx)
             await rt.move(path, ctx)
             # The arm stays on servo targets while the object and pads settle.
             await rt.delay(.25, ctx)

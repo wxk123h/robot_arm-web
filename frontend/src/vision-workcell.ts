@@ -114,7 +114,7 @@ export class VisionWorkcellPanel {
     scene.hidden=state?.robot_id!=='piper';
     scene.disabled=active||this.pending;
     if(active)scene.value=(state.vision as any).scene||'desk';
-    this.el('#native-grasp').hidden=state?.robot_id!=='piper';
+    this.el('#native-grasp').hidden=!allowed;
     this.el<HTMLSelectElement>('#native-tilt').disabled=this.pending||['running','paused'].includes(state?.run.status||'');
     this.el('#vision-grasp').textContent=this.el<HTMLSelectElement>('#native-tilt').value?'抓放所选候选':'视觉抓放';
     const versionMismatch = active && state.vision?.api_version !== workcellVersion;
@@ -204,7 +204,7 @@ export class VisionWorkcellPanel {
 
   private tilt(){
     const angle=this.el<HTMLSelectElement>('#native-tilt').value;
-    return this.options.state()?.robot_id==='piper'&&angle?Number(angle):undefined;
+    return angle?Number(angle):undefined;
   }
 
   private async action(action: string) {

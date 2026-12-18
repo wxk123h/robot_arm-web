@@ -27,12 +27,13 @@ async function load({base,manifest:p,instance,scene,layout}:any){
  const model=mj.MjModel.from_xml_path('/'+p.xml),d=new mj.MjData(model);
  const force=new mj.DoubleBuffer(6);
  const send=(data:any)=>postMessage({...data,instance,scene,seq});
+ const robot=p.config.robot,dof=robot.dof,dir=robot.id==='nero'?-1:1;
  const goal=[...p.q];
  const qpos=()=>p.addresses.map((a:number)=>d.qpos[a]);
  p.addresses.forEach((a:number,i:number)=>d.qpos[a]=d.ctrl[i]=goal[i]);
  p.objects.forEach((a:number,i:number)=>{
   const [x,y,r]=p.layouts[layout][i];
-  d.qpos[a]+=x;d.qpos[a+1]+=y;d.qpos[a+3]=Math.cos(r/2);d.qpos[a+6]=Math.sin(r/2);
+  d.qpos[a]+=dir*x;d.qpos[a+1]+=dir*y;d.qpos[a+3]=Math.cos(r/2);d.qpos[a+6]=Math.sin(r/2);
  });
  const probe=new mj.MjData(model);
  function validatePoint(point:number[],from:number[]){
@@ -95,13 +96,15 @@ async function load({base,manifest:p,instance,scene,layout}:any){
  }
  let job:Generator<any>|undefined,action:any,started=0,begin=0,speed=1,enabled=true;
  const run:any={status:'idle',elapsed:0,cycle:0};
+ const waypointTolerance=(robot.id==='nero' ? .25 : .7)*rad;
+ const arrivalTolerance=(robot.id==='nero' ? .12 : .5)*rad;
  const plan=solver(mj,model,d,p);
  let detections:any={},autoSense=!p.base.length;
  let peakDepth=0;
  function sense(){
   const [x,y,r]=pose();
   if(p.base.length&&(Math.hypot(x+.045,y)>.003||Math.abs(Math.sin(r/2))>.003))throw Error('请先到达抓取区');
-  const overhead=capture(mj,model,d,p.cameras.overhead),wrist=capture(mj,model,d,p.cameras.wrist);
+  const overhead=capture(mj,model,d,p.cameras.overhead,dir,p.benchX),wrist=capture(mj,model,d,p.cameras.wrist,dir,p.benchX);
   detections=structuredClone({...wrist.detections,...overhead.detections});
   for(const [color,item] of Object.entries<any>(detections)){
    item.camera=overhead.detections[color]?'全局':'腕部';
@@ -113,15 +116,15 @@ async function load({base,manifest:p,instance,scene,layout}:any){
   snapshot();
   send({type:'images',time:d.time,overhead,wrist,detections});
  }
- const measured=()=>({detections,q:qpos().slice(0,6).map((v:number)=>v/rad),gripper:(qpos()[6]-qpos()[7])*1000,
+ const measured=()=>({detections,q:qpos().slice(0,dof).map((v:number)=>v/rad),gripper:(qpos()[dof]-qpos()[dof+1])*1000,
   elapsed:d.time-begin,holding:p.geoms.some((g:any)=>p.pads.every((pad:number)=>contacts().some(([a,b,f])=>f>.08&&((a===pad&&b===g.id)||(b===pad&&a===g.id)))))});
  function finish(status:string,message?:string){
   if(status!=='completed')hold();
-  nav=undefined;d.ctrl.fill(0,8);job=action=undefined;run.status=status;run.block=null;speed=1;
+  nav=undefined;d.ctrl.fill(0,dof+2);job=action=undefined;run.status=status;run.block=null;speed=1;
   if(message)send({type:'failure',message});
  }
  function setJoints(q:number[]){
-  if(!Array.isArray(q)||q.length!==6||!q.every((v,i)=>Number.isFinite(v)&&v>=p.config.limits[i][0]&&v<=p.config.limits[i][1]))throw Error('关节超限');
+  if(!Array.isArray(q)||q.length!==dof||!q.every((v,i)=>Number.isFinite(v)&&v>=p.config.limits[i][0]&&v<=p.config.limits[i][1]))throw Error('关节超限');
   q.forEach((v,i)=>goal[i]=v*rad);
  }
  function tick(){
@@ -147,11 +150,11 @@ async function load({base,manifest:p,instance,scene,layout}:any){
      if(a.op==='movej_xyz'||a.op==='movel'){
       a.path=plan(a);a.index=0;setJoints(a.path[0]);
      }else if(a.op==='gripper'){
-      if(!(a.width>=0&&a.width<=70))throw Error('夹爪开度无效');
-      a.closing=a.width<measured().gripper;goal[6]=a.width/2000;goal[7]=-goal[6];
+      if(!(a.width>=0&&a.width<=robot.gripper_max))throw Error('夹爪开度无效');
+      a.closing=a.width<measured().gripper;goal[dof]=a.width/2000;goal[dof+1]=-goal[dof];
      }else if(a.op==='joint'||a.op==='relative_joint'){
       const q=measured().q;
-      if(!Number.isInteger(a.joint)||a.joint<1||a.joint>6)throw Error('关节编号无效');
+      if(!Number.isInteger(a.joint)||a.joint<1||a.joint>dof)throw Error('关节编号无效');
       q[a.joint-1]=a.angle+(a.op==='joint'?0:q[a.joint-1]);setJoints(q);
      }else if(a.op==='trajectory'){a.index=0;setJoints(a.samples[0].q);}
      else setJoints(a.q??p.config.robot[a.op+'_q']);
@@ -168,14 +171,14 @@ async function load({base,manifest:p,instance,scene,layout}:any){
    while(a.index+1<a.samples.length&&a.samples[a.index+1].t<=t)setJoints(a.samples[++a.index].q);
    if(a.index+1<a.samples.length)return;
    if(t>a.samples[a.index].t+10)throw Error('轨迹回放超时');
-  }else if(t>10/speed)throw Error('动作到位超时');
+  }else if(t>10/speed)throw Error('动作到位超时 '+action.op+' '+JSON.stringify(goal.map((v,i)=>Math.round((v-qpos()[i])/rad*100)/100)));
   const q=qpos();
   if(action.path&&action.index+1<action.path.length){
-   if(goal.slice(0,6).every((v,i)=>Math.abs(v-q[i])<.7*rad))setJoints(action.path[++action.index]);
+   if(goal.slice(0,dof).every((v,i)=>Math.abs(v-q[i])<waypointTolerance))setJoints(action.path[++action.index]);
    return;
   }
-  if(action.op==='gripper'?Math.abs(q[6]-q[7]-2*goal[6])<.001||(action.closing&&measured().holding):
-    goal.slice(0,6).every((v,i)=>Math.abs(v-q[i])<.5*rad))action=null;
+  if(action.op==='gripper'?Math.abs(q[dof]-q[dof+1]-2*goal[dof])<.001||(action.closing&&measured().holding):
+    goal.slice(0,dof).every((v,i)=>Math.abs(v-q[i])<arrivalTolerance))action=null;
  }
  function snapshot(){
   mj.mj_forward(model,d);
@@ -193,8 +196,8 @@ async function load({base,manifest:p,instance,scene,layout}:any){
   }
   const angles=new Euler().setFromRotationMatrix(rotation,'ZYX');
   const q=qpos();
-  send({type:'frame',peakDepth,jaws:q.slice(6,8),run,base,enabled,time:d.time,paused,collision,q:q.slice(0,6).map((v:number)=>v/rad),
-    gripper:(q[6]-q[7])*1000,ee:[...xyz,angles.x/rad,angles.y/rad,angles.z/rad],quat,
+  send({type:'frame',peakDepth,jaws:q.slice(dof,dof+2),run,base,enabled,time:d.time,paused,collision,q:q.slice(0,dof).map((v:number)=>v/rad),
+    gripper:(q[dof]-q[dof+1])*1000,ee:[...xyz,angles.x/rad,angles.y/rad,angles.z/rad],quat,
     cameras:Object.fromEntries(Object.entries<number>(p.cameras).map(([name,id])=>[name,{
      fovy:model.cam_fovy[id],camera:[...d.cam_xpos.slice(id*3,id*3+3),...d.cam_xmat.slice(id*9,id*9+9)]
     }])),
@@ -232,17 +235,17 @@ async function load({base,manifest:p,instance,scene,layout}:any){
   else if(c.type==='pick'){
    try{
     sense();
-    const project=grasp(c.color,detections[c.color],plan,measured().q,c.tilt);
-    job=program({project,tracks:{}},measured);begin=d.time;run.status='running';run.cycle=1;
+    const project=grasp(c.color,detections[c.color],plan,measured().q,c.tilt,robot.id,p.benchX);
+    job=program({project,tracks:{}},measured,robot.id);begin=d.time;run.status='running';run.cycle=1;
    }catch(e){finish('error',String(e));}
   }
   else if(c.type==='run'){
-   try{job=program(c,measured);begin=d.time;run.status='running';run.cycle=1;}
+   try{job=program(c,measured,robot.id);begin=d.time;run.status='running';run.cycle=1;}
    catch(e){finish('error',String(e));}
   }
-  else if(c.type==='joints'&&c.q.length===6&&c.q.every((v:number,i:number)=>Number.isFinite(v)&&v>=p.config.limits[i][0]&&v<=p.config.limits[i][1]))
+  else if(c.type==='joints'&&c.q.length===dof&&c.q.every((v:number,i:number)=>Number.isFinite(v)&&v>=p.config.limits[i][0]&&v<=p.config.limits[i][1]))
    c.q.forEach((v:number,i:number)=>goal[i]=v*rad);
-  else if(c.type==='grip'&&c.width>=0&&c.width<=70){goal[6]=c.width/2000;goal[7]=-goal[6];}
+  else if(c.type==='grip'&&c.width>=0&&c.width<=robot.gripper_max){goal[dof]=c.width/2000;goal[dof+1]=-goal[dof];}
   else send({type:'failure',message:'超出关节范围'});
  };
  snapshot();
@@ -261,8 +264,22 @@ async function load({base,manifest:p,instance,scene,layout}:any){
     }
     tick();
    }catch(e){finish('error',String(e));}
+   // Keep the seven axes on the same joint-space segment. Independent
+   // saturation lets shorter moves finish early and dips the wrist into the tray.
+   const armStep=.002*rad*45*speed;
+   let fraction=1;
+   if(robot.id==='nero'&&job){
+    for(let i=0;i<dof;i++){
+     const distance=Math.abs(goal[i]-d.ctrl[i]);
+     if(distance>armStep)fraction=Math.min(fraction,armStep/distance);
+    }
+   }
    goal.forEach((v,i)=>{
-    const step=i<6?.002*rad*45*speed:.00008;
+    if(i<dof&&fraction<1){
+     d.ctrl[i]+=(v-d.ctrl[i])*fraction;
+     return;
+    }
+    const step=i<dof?armStep:.00008;
     d.ctrl[i]+=Math.max(-step,Math.min(step,v-d.ctrl[i]));
    });
    mj.mj_step(model,d);credit-=2;

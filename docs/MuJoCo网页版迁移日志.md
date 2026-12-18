@@ -241,3 +241,47 @@ frontend/src/navigation.ts 旧版在 1.8 mm 切换距离附近反复切换目标
 上一版按可见图拐点停车。backend/park_navigation.py 的 turn_until_path 在普通定点的圆弧搜索失败后，每实际转过约 0.14 rad 用当前位姿搜索至目标位置，单次限制 125 个节点，允许到站后再调最终航向。找到路径立即交给 follow；有限转向仍无解时停止。frontend/src/navigation.ts 的浏览器可见图与起始航向无关，普通多点绕行改为跟踪前方路径点，接近拐点即切换，不再逐点停稳。
 
 复测上述三个朝外起点。根目录 .venv/bin/python -m unittest backend.tests.test_park_navigation、frontend 下 node tests/park.mjs、npm run build、npm run build:web 均通过。两端测试检查开始前进后距终点 5 cm 外每个控制周期轮速指令均值为正。仅离线仿真，不代表实际车速连续或动态障碍物避让，未复测窗口手势、实机。
+
+## 2026-12-17 · 服务版多机型普通仿真课程
+
+原先 frontend/src/main.ts 只给 PiPER 显示课程并解析内置实验。现按机型加载 courses.ts 和 course-examples.ts 中的九个主题，保留 PiPER 工位入口。PiPER X、NERO、MIDI 的视觉题使用样本运算，未增加浏览器或原生 MuJoCo 功能。运动题按默认工具和关节数选点，见 README.md。MIDI 从休息姿态沿正 X 画弧曾触发关节解跳变超过 12°，改用 [0,65,-70,0,-25,0]° 起始姿态，未放宽限制。
+
+复现时在 frontend 执行 npm run build 和 npm run build:web。项目根目录运行以下独立普通仿真服务。
+
+```bash
+PIPER_HARDWARE=0 PIPER_ALLOW_MOTION=0 PIPER_ROBOT=piper .venv/bin/python -m uvicorn backend.app:app --host 127.0.0.1 --port 18849
+```
+
+另一终端在 frontend 执行 node tests/model-courses.mjs，可用 CHROME 指定 Chromium。两版构建通过。服务版 Chromium 检查四款机型目录和示例入口，新增三款各八个实验均收到本次运行完成日志。另用 backend.interpreter.preflight 从模型初始角检查新增 24 个实验及三款机型的 30° 弧线步长、第二个 IK 目标 X 减 5 mm，均通过。未重跑 PiPER 全部实验、浏览器或原生 MuJoCo 物理回归，未连接实机。
+
+## 2026-12-18 · PiPER X 和 NERO 双端桌面课程验收
+
+范围为服务版 PiPER X、NERO 桌面视觉课。MIDI 使用普通仿真和样本练习，园区仍属 PiPER。上一条记录中的 24 个普通仿真实验是改版前结果。
+
+- backend/export_web.py 从各自 URDF 导出 frontend/web-assets/piper_x 和 nero。backend/piper_native.py 旋转 NERO 工位前将相机支架欧拉角转换成旋转矩阵，避免与四元数并存。backend/piper_vision.py 调整两款机型接触垫参数，backend/vision_workcell.py 开放指定倾角。原生组件保持可选。
+- frontend/src/physics.worker.ts、ik.ts、viewer.ts、web-program.ts 和 local-workcell.ts 按六轴或七轴划分机械臂和两指，NERO 逆解保留 6° 余量。rgbd.ts、grasp.ts 按基座系处理 NERO 反向工位。XYZ 用 mm，角度用度，OBB 内部朝向用弧度。两份 examples 下的 12-mujoco-sort.piper.json 针对各自标准摆位，张开后增加 150 ms 停留。
+- courses.ts、course-examples.ts、blocks.ts、vision-workcell.ts 和 main.ts 接入课程。跨机型打开同名分拣文件曾触发机型不符，服务版示例 GET 改用 no-store。Chromium 经 PiPER → PiPER X → NERO → MIDI 切换，验证课程目录、两款新工位的三个候选、关节及夹爪控件数、各五个视觉工程加载和三色函数数目。在 frontend 使用 DESK_ONLY=1 CHROME 指向本机 Chromium 执行 node tests/model-courses.mjs，测试服务为 127.0.0.1:18849、PIPER_HARDWARE=0。npm run build 与 npm run build:web 通过。
+- 浏览器物理引擎离线验收在 frontend 执行 ROBOT=nero node tests/physics.mjs，再改用 piper_x。两份三色工程均通过双指接触、离桌至少 25 mm、低位释放和托盘位置断言。夹指最大接触穿透 NERO 0.481 mm、PiPER X 0.451 mm。标准摆位自动抓放也通过。PiPER 桌面三色、自动抓放及指定 −20° 回归通过。
+- 原生 MuJoCo 3.10.0 无窗口验收用 Runtime.set_vision_driver 接 PiperVisionDriver，按仿真时钟在每次等待时读反馈，通过 Runtime.launch 执行对应三色工程，末态逐色调用 verify_grasp 的 placed 判据。两机型均完成，六个工件通过。红、蓝、黄中心对托盘目标的 XY 偏差依次为 PiPER X 0.36、0.96、0.41 mm，NERO 0.49、2.12、0.67 mm。每机型一次，不能推断重复精度。
+- 蓝块逐角复现用 ROBOT=nero PICK=1 PICK_COLOR=blue TILT=-20 LAYOUT=standard node tests/physics.mjs，分别替换机型、倾角和 shifted 摆位。原生按 backend/tests/test_piper_vision.py 的轨迹分段推进，并向 grasp_plan_with_heading 显式传入倾角，检查闭合、抬升、释放和放置。两端每端 12 组，PiPER X 6 组通过，NERO 4 组通过。NERO −30° 两个摆位都在规划阶段拒绝，原生求解残差分别为 17.3 和 13.7 mm 等效值。NERO 标准红块固定 −20° 也被两端拒绝，整组三色强制该角度的测试会在红块停止。选定角度失败时不换角执行。
+- 原生测试使用无窗口进程。浏览器页面检查工程加载，物理执行由 Node 驱动同一 WASM worker。原生图形窗口交互、完整页面点击运行至落盘、真实硬件及重复精度待独立验收。原生自动抓放面板按开度至少 59 mm 允许撤离，网页自动抓放按 65 mm 目标误差小于 1 mm 并等待 150 ms，两端内部时序有差异。
+
+## 2026-12-18 · NERO 仿真底座后移 140 mm 及双端复验
+
+本条更新上一条的 NERO 可达性结论。用户授权调整仿真底座。原布局红块和近端托盘使部分倾斜抓取姿态难以连续到达。扫描 40、60、80、100、120、140 mm 后取首个全部通过的采样值 140 mm。该值仅针对本桌面课程。固定新观察姿态、同一批识别结果及释放参数，以基座系对目标和托盘同步平移，调用 grasp_plan_with_heading 对照标准和移位、红黄蓝、三个指定倾角。原间距连续规划 9/18，新间距 18/18。新间距全部路径采样点距最近 URDF 关节限位 6.84°。证据支持近端距离与倾角组合造成限制，不能单独归因于连杆长度。
+
+- backend/piper_vision.py 定义 NERO_SETBACK_M 和观察姿态。backend/piper_native.py 将底座及安装圆台固定在基座系，工作台、工件、托盘、俯视相机整体沿 −X 移动 0.140 m。backend/vision_workcell.py 同步放置区判定。backend/export_web.py 导出 benchX，网页 rgbd.ts、grasp.ts、local-workcell.ts 分别同步感知范围、托盘坐标和视角。腕部相机随观察姿态调整，保留原始安装关系。旧工程固定坐标需按新工位核对，示例请重新打开 examples/nero/12-mujoco-sort.piper.json。
+- 初次移位后，浏览器黄柱转运发生右指垫与托盘底面碰撞。physics.worker.ts 对 NERO 积木运动按最大关节增量同步各轴进度，收紧中间点及终点容差为 0.25°、0.12°。双端 NERO 自动抓放优先 −20°，释放目标在托盘面以上留 6 mm，三色工程同步更新角度和目标。指定倾角保持原选择。上一条所述面板张开时序差异仍在。
+- 在 frontend 运行 ROBOT=nero PICK=1 LAYOUT=standard TILT=-30 node tests/physics.mjs，分别替换为 shifted、−20、−25，去掉 TILT 测自动抓放。WASM worker 六组各顺序抓红、黄、蓝，共 18/18 通过，自动 6/6 通过。指定角度最大接触穿透 0.433 mm，沿用 0.600 mm 上限。Chromium 从第五课进入浏览器工位，选择蓝块 −30° 并点击抓放，页面反馈 completed。
+- 标准摆位三色工程用 ROBOT=nero node tests/physics.mjs 及原生 Runtime.launch 配合仿真时钟逐步读取反馈执行。各一轮，红、蓝、黄落点 XY 对目标中心偏差，WASM 分别为 0.089、0.273、0.203 mm，原生分别为 0.280、1.327、0.642 mm。原生三件通过 verify_grasp 的 placed 判据。服务版与静态版均构建成功。原生图形窗口交互、重复精度和实机未验收。
+- 原生无窗口回归在项目根目录执行 backend/tests/test_piper_vision.py 的 NERO RGB-D 参数组。以下命令复用本机系统 pytest，24 passed、16 deselected。禁用插件自动加载产生两个 pytest 配置警告。每次抓取前重置，覆盖 18 个指定倾角组合和 6 个自动抓放组合。
+
+```bash
+env PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 OPENBLAS_NUM_THREADS=1 .venv/bin/python -c "import sys; sys.path.append('/usr/lib/python3/dist-packages'); import pytest; sys.exit(pytest.main(['-q','backend/tests/test_piper_vision.py','-k','nero and rgbd_grasp']))"
+```
+
+## 2026-12-18 · PiPER X、NERO 双端桌面收尾验收
+
+上次待核对的原生窗口操作、浏览器从课程打开到分拣结束、固定摆位复测已执行。原生抓放原用 60 mm 开口并按固定时间等待，积木张开后也只等待固定时长。backend/vision_workcell.py 和 backend/runtime.py 改为原生视觉仿真读取夹爪反馈。课程抓放与网页采用相同的 65 mm 目标，误差小于 1 mm 后停留 150 ms 再撤离。原生每 20 ms 检查一次，最多 500 次，碰撞或工位切换时停止。网页由物理步进判断，动作超时随速度设置变化。两端轨迹速度与底层控制周期仍有差异。backend/tests/test_piper_vision.py 新增临界开度、超时与碰撞测试，1 项通过，系统 pytest 报两个插件配置警告。
+
+frontend/tests/desk-acceptance.mjs 经服务版测试两种机型。原生端通过网页打开真实 MuJoCo 窗口，切换俯视、摄影棚主题、恢复默认视角、重置、选择蓝块 −30°、抓放及退出。Chromium 端从第九课打开当前机型三色工程，启动浏览器工位，等待三个 OBB，执行至 completed，读取物理帧核对三个落点并退出。结果与命令见 docs/MuJoCo网页版验收.md。每机型每端另做 5 轮固定条件分拣，60 次放置全部通过。独立测试进程最初阻塞在异步调度，改由单进程同步调用规划器、按仿真等待推进反馈后重新执行，最终统计采用正常结束的批次。所有测量均限桌面仿真，未连接硬件。

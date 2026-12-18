@@ -45,9 +45,25 @@ cd robot_arm-web
 
 在浏览器打开 `http://127.0.0.1:8000/`。首次打开时点 **开始使用 PiPER**，再依次点 **示例库 → Action · 目标与反馈 → 仿真运行**，等底部状态显示 **运行完成**。仿真模式无需配置 CAN 或 AI 密钥。
 
+**配套课程**　服务版在顶栏切换机械臂后点「课程」。PiPER X、NERO、MIDI 各有九课，其中 YOLO 为概念课，其余八课可打开积木，也可从「示例库」进入。打开课程练习前先导出需要保留的工程。运动课使用普通仿真，运行后查看「日志」。
+
+| 机型 | 圆弧和 IK 起始关节角（°） | 基座系圆心（mm） | IK 日志 |
+| --- | --- | --- | --- |
+| PiPER X | 0, 40, −50, 0, 15, 0 | 304, −46, 490 | J2、J3 |
+| NERO | 0, −30, 0, 60, 0, 10, 0 | −66, 30, 790 | J2、J4、J7 |
+| MIDI | 0, 65, −70, 0, −25, 0 | 112, −5, 301 | J2、J3 |
+
+运动实验按默认模型设置设计，MIDI 以 Link6 原点为参考。MIDI 视觉课使用可编辑的样本值。PiPER、PiPER X 和 NERO 使用 MuJoCo 桌面工位，支持 RGB-D、OBB、几何抓取候选和三色分拣。第五课建议选择蓝长方块和 −20°。NERO 桌面仿真底座相对工位后移 140 mm，两种摆位均可练习 −20°、−25°、−30°。第九课先重置到标准摆位，再运行一次分拣。
+
 ### 5. 选择 MuJoCo 工位
 
-**浏览器版**　选择 PiPER，进入右侧 mujoco 面板并点击「浏览器 MuJoCo」。网页自带 WASM 引擎，无需另装 Python MuJoCo。可在桌面与 SCOUT MINI 工业园区间切换。园区先到达抓取区。纯静态部署只提供浏览器仿真。
+**首次生成桌面资源**　仓库忽略 `frontend/web-assets/`。新克隆到本机后，若缺少浏览器桌面资源，可在已安装可选 MuJoCo 3.10.0 和 Node.js 的构建机上，从项目根目录运行以下命令，生成三款桌面工位。将生成的 `frontend/web-assets/` 放在服务端对应目录后重启服务。此命令仅生成桌面资源，园区资源单独准备。
+
+```bash
+.venv/bin/python -c "from backend.export_web import export; [export(robot_id=r) for r in ('piper', 'piper_x', 'nero')]"
+```
+
+**浏览器版**　服务版选择 PiPER、PiPER X 或 NERO，进入右侧 mujoco 面板并点击「浏览器 MuJoCo」。网页自带 WASM 引擎，无需另装 Python MuJoCo。PiPER 可切换到 SCOUT MINI 工业园区，进入后先到达抓取区。纯静态部署使用 PiPER。
 
 **原生窗口（可选）**　在项目根目录执行以下命令，安装配套 Python MuJoCo 3.10.0 后重启服务。需要图形桌面、OpenGL 和第 1 步的原生依赖。
 

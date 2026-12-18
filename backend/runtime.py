@@ -649,6 +649,20 @@ class Runtime:
             if ctx:ctx.elapsed=round(ctx.elapsed+tick,12);self.run['elapsed']=ctx.elapsed
             await asyncio.sleep(tick/self.time_scale)
         if has_condition:raise ProgramError('WAIT_TIMEOUT','等待条件未满足，已停止。请检查传感数值和条件。')
+    async def wait_vision_open(self, driver, width, ctx):
+        # A contact signal can confirm closure, never release.
+        for _ in range(500):
+            await self.checkpoint()
+            if self.vision is not driver:
+                raise asyncio.CancelledError()
+            state = driver.read_state()
+            if state.error:
+                raise ProgramError('PIPER_VISION_COLLISION', state.error)
+            if abs(state.gripper - width) < 1.:
+                return
+            await self.delay(.02, ctx)
+        raise ProgramError('PIPER_VISION_RELEASE', '夹爪未张开到位，已停止。')
+
     async def move(self,qs,ctx,*,sim_zero=False):
         pos=0.;driver=self.driver;self.in_motion=True
         tolerance=1e-5 if sim_zero else self.settings.tolerance
@@ -819,7 +833,13 @@ class Runtime:
                         if sdk_driver:sdk_driver.joint_speed=sdk_speed_percent(action['value'])
                     elif op=='gripper':
                         width,effort=self.safety.gripper(action['width'],action.get('effort',self.safety.gripper_effort_default()))
-                        self.driver.send_gripper(float(width),float(effort));self.gripper_setpoint=float(width);await self.delay(.8,ctx)
+                        opening = self.vision and self.mode == 'sim' and width > self.driver.read_state().gripper
+                        self.driver.send_gripper(float(width),float(effort))
+                        self.gripper_setpoint=float(width)
+                        if opening:
+                            await self.wait_vision_open(self.driver, width, ctx)
+                        else:
+                            await self.delay(.8,ctx)
                     elif op=='wait':await self.delay(action['seconds'],ctx)
                     elif op=='wait_until':await self.delay(action.get('timeout',10),ctx,action['condition'])
                     elif op=='checkpoint' and action.get('condition_poll') is True:await self.delay(CONDITION_POLL_SECONDS,ctx)

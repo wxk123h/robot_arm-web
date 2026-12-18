@@ -10,7 +10,7 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
-from .config import ROOT, Settings
+from .config import ROOT, Settings, _model_settings
 from .runtime import Runtime
 from .web_camera_mounts import camera_mounts
 from .web_visuals import export_visuals
@@ -18,31 +18,38 @@ from .park_source import park_source
 from .piper_platform import add_platform
 from .piper_native import load_arm, orient_workcell
 from .piper_wrist import attach_wrist, attach_overhead_housing
-from .piper_vision import scene_xml, WORKCELL_HOME, OBJECTS, LAYOUTS, jaw_names
+from .piper_vision import scene_xml, WORKCELL_HOME, OBJECTS, LAYOUTS, jaw_names, workcell_direction, bench_offset
 
 
-def export(park=None):
+def export(park=None, robot_id="piper"):
     out = ROOT / "frontend/web-assets"
+    if robot_id != "piper":
+        out = out / robot_id
     if park:
         out = out / "park"
     out.mkdir(exist_ok=True)
-    runtime = Runtime(settings=Settings())
+    runtime = Runtime(robot_id=robot_id, settings=Settings() if robot_id=="piper" else _model_settings(robot_id, {}))
     profile = runtime.profile.copy()
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         arm, urdf = load_arm(mujoco, folder, profile)
         scene_xml(arm, urdf, runtime.kin.tcp, profile)
-        # Restore the two finger hulls as secondary collision surfaces.
-        for name in ("link7", "link8"):
-            hull = arm.find(f".//geom[@name='{name}_collision']")
-            hull.attrib.update(contype="16", conaffinity="6", solref=".004 1", solimp=".985 .995 .001",
-                               friction="1.35 .009 .001")
-        for side in ("left", "right"):
-            pad = arm.find(f".//geom[@name='{side}_pad']")
-            pad.attrib.update(pos="0 -.007 .003", size=".012 .007 .003", solref=".004 1", solimp=".985 .995 .001")
-        for actuator in arm.findall("actuator/position"):
-            if actuator.get("joint") in jaw_names("piper"):
-                actuator.set("forcerange", "-2 2")
+        if robot_id == "piper":
+            # Restore the two finger hulls as secondary collision surfaces.
+            for name in ("link7", "link8"):
+                hull = arm.find(f".//geom[@name='{name}_collision']")
+                hull.attrib.update(contype="16", conaffinity="6", solref=".004 1", solimp=".985 .995 .001",
+                                   friction="1.35 .009 .001")
+            for side in ("left", "right"):
+                pad = arm.find(f".//geom[@name='{side}_pad']")
+                pad.attrib.update(pos="0 -.007 .003", size=".012 .007 .003", solref=".004 1", solimp=".985 .995 .001")
+            for actuator in arm.findall("actuator/position"):
+                if actuator.get("joint") in jaw_names("piper"):
+                    actuator.set("forcerange", "-2 2")
+        else:
+            for actuator in arm.findall("actuator/position"):
+                if actuator.get("joint") in jaw_names(robot_id):
+                    actuator.set("forcerange", "-3 3")
         attach_wrist(arm, folder, profile)
         if park:
             with contextlib.chdir(Path(park.__file__).parent):
@@ -54,7 +61,7 @@ def export(park=None):
             for geom in arm.findall(".//body[@name='overhead_d435']//geom"):
                 geom.set("group", "3")
         camera_mounts(arm, park)
-        orient_workcell(arm, 1)
+        orient_workcell(arm, workcell_direction(robot_id))
         assets = {}
         for element in arm.iter():
             if "file" in element.attrib:
@@ -68,11 +75,11 @@ def export(park=None):
         ET.ElementTree(arm).write(out / "desk.xml")
     m = mujoco.MjModel.from_xml_path(str(out / "desk.xml"))
     d = mujoco.MjData(m)
-    names = [*profile["joint_names"], *jaw_names("piper")]
+    names = [*profile["joint_names"], *jaw_names(robot_id)]
     ids = [m.joint(n).id for n in names]
-    assert ids == m.actuator_trnid[:8, 0].tolist()
-    q = np.r_[np.deg2rad(WORKCELL_HOME["piper"]), .03, -.03]
-    d.qpos[m.jnt_qposadr[ids]] = d.ctrl[:8] = q
+    assert ids == m.actuator_trnid[:len(ids), 0].tolist()
+    q = np.r_[np.deg2rad(WORKCELL_HOME[robot_id]), .03, -.03]
+    d.qpos[m.jnt_qposadr[ids]] = d.ctrl[:len(ids)] = q
     base = [int(m.joint(n).qposadr[0]) for n in ("x", "y", "yaw")] if park else []
     if park:
         d.qpos[base[:2]] = park.HOME
@@ -88,22 +95,24 @@ def export(park=None):
                   limits=np.array([runtime.safety.lower, runtime.safety.upper]).T.tolist(),
                   gripper_width_limits=runtime.safety.gripper_width_limits(), sdk_speed=20,
                   sdk_speed_max=100, hardware_requested=False, motion_allowed=False,
-                  protocol_info=runtime.protocol_info(), model="PiPER", warnings=[])
+                  protocol_info=runtime.protocol_info(), model=profile["name"], warnings=[])
     visuals = export_visuals(out, m, d, arm, {g["id"] for g in geoms})
-    manifest = dict(base=base, visuals=visuals, road=m.geom("road").id if park else -1,
+    manifest = dict(benchX=float(bench_offset(robot_id)[0]), base=base, visuals=visuals, road=m.geom("road").id if park else -1,
                     tires=[i for i in range(m.ngeom) if m.geom(i).name.startswith("tire_")],
                     version=mujoco.__version__, config=config, state=runtime.state(),
                     assets=assets, xml="desk.xml", geoms=geoms, q=q.tolist(),
                     joints=names, addresses=m.jnt_qposadr[ids].tolist(),
                     tcp=m.site("tcp").id, layouts=LAYOUTS,
                     cameras={k:m.camera(k).id for k in ("overhead","wrist")},
-                    fingers=[m.geom(n+"_collision").id for n in ("link7","link8")],
+                    fingers=[m.geom(n+"_collision").id for n in ("link7","link8")] if robot_id=="piper" else [],
                     pads=[m.geom(n+"_pad").id for n in ("left","right")],
                     objects=[int(m.jnt_qposadr[m.body_jntadr[m.body(n).id]]) for n in OBJECTS])
     (out / "manifest.json").write_text(json.dumps(manifest, allow_nan=False))
     if park:
         mujoco.mj_step(m,d,nstep=250)
         print("park", d.qpos[base], d.ncon)
+        return
+    if robot_id != "piper":
         return
     for path in (ROOT / "examples").glob("*.piper.json"):
         (out / path.name).write_bytes(path.read_bytes())
@@ -115,7 +124,8 @@ def export(park=None):
 
 
 if __name__ == "__main__":
-    export()
+    for robot_id in WORKCELL_HOME:
+        export(robot_id=robot_id)
     location = park_source(sys.argv[1] if len(sys.argv)>1 else None)
     sys.path.insert(0,str(location))
     import scene

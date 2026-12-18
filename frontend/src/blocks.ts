@@ -365,7 +365,7 @@ const toolbox=(level:string):any=>({kind:'categoryToolbox',contents:[
   ...(robotKey==='midi'?[]:[
    label('MuJoCo · RGB-D'),block('p_capture_rgbd'),block('p_obb_visible'),block('p_obb'),block('p_obb_camera')
   ]),
-  ...(robotKey==='piper'?[label('课堂观察 · 先采集并判断可见，再打印'),
+  ...(robotKey!=='midi'?[label('课堂观察 · 先采集并判断可见，再打印'),
    ...['width','yaw','x'].map(METRIC=>block('p_print',{VALUE:{block:{type:'p_obb',fields:{COLOR:'blue',METRIC}}}})),
    block('p_print',{VALUE:{block:{type:'p_obb_camera',fields:{COLOR:'blue'}}}})
   ]:[]),

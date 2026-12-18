@@ -1,0 +1,654 @@
+{
+  "schema": 1,
+  "robot_id": "piper_x",
+  "name": "MuJoCo 三色视觉分拣",
+  "description": "PiPER X 桌面工位。先重置到标准摆位，采集 RGB-D 后按颜色分拣。仅用于 MuJoCo 仿真。",
+  "level": 3,
+  "poses": {},
+  "program": [
+    {
+      "op": "enable",
+      "id": "main-0"
+    },
+    {
+      "op": "speed",
+      "value": 100,
+      "id": "main-1"
+    },
+    {
+      "op": "gripper",
+      "width": 65,
+      "effort": 0.5,
+      "id": "main-2"
+    },
+    {
+      "op": "record",
+      "name": "观察位置",
+      "id": "main-3"
+    },
+    {
+      "op": "capture_rgbd",
+      "id": "main-4"
+    },
+    {
+      "op": "if",
+      "condition": {
+        "get": "obb",
+        "color": "red",
+        "metric": "visible"
+      },
+      "then": [
+        {
+          "op": "call",
+          "name": "红方块视觉抓取",
+          "args": [],
+          "id": "main-5then-0"
+        }
+      ],
+      "else": [
+        {
+          "op": "print",
+          "value": "未识别到红方块",
+          "id": "main-5else-0"
+        }
+      ],
+      "id": "main-5"
+    },
+    {
+      "op": "capture_rgbd",
+      "id": "main-6"
+    },
+    {
+      "op": "if",
+      "condition": {
+        "get": "obb",
+        "color": "yellow",
+        "metric": "visible"
+      },
+      "then": [
+        {
+          "op": "call",
+          "name": "黄圆柱视觉抓取",
+          "args": [],
+          "id": "main-7then-0"
+        }
+      ],
+      "else": [
+        {
+          "op": "print",
+          "value": "未识别到黄圆柱",
+          "id": "main-7else-0"
+        }
+      ],
+      "id": "main-7"
+    },
+    {
+      "op": "capture_rgbd",
+      "id": "main-8"
+    },
+    {
+      "op": "if",
+      "condition": {
+        "get": "obb",
+        "color": "blue",
+        "metric": "visible"
+      },
+      "then": [
+        {
+          "op": "call",
+          "name": "蓝长方块视觉抓取",
+          "args": [],
+          "id": "main-9then-0"
+        }
+      ],
+      "else": [
+        {
+          "op": "print",
+          "value": "未识别到蓝长方块",
+          "id": "main-9else-0"
+        }
+      ],
+      "id": "main-9"
+    }
+  ],
+  "functions": {
+    "红方块视觉抓取": {
+      "args": [],
+      "body": [
+        {
+          "op": "set",
+          "name": "红方块X坐标",
+          "value": {
+            "get": "obb",
+            "color": "red",
+            "metric": "x"
+          },
+          "id": "red-set-x"
+        },
+        {
+          "op": "set",
+          "name": "红方块Y坐标",
+          "value": {
+            "get": "obb",
+            "color": "red",
+            "metric": "y"
+          },
+          "id": "red-set-y"
+        },
+        {
+          "op": "set",
+          "name": "红方块Z坐标",
+          "value": {
+            "get": "obb",
+            "color": "red",
+            "metric": "z"
+          },
+          "id": "red-set-z"
+        },
+        {
+          "op": "movej_xyz",
+          "xyz": [
+            {
+              "var": "红方块X坐标"
+            },
+            {
+              "var": "红方块Y坐标"
+            },
+            162
+          ],
+          "rpy": [
+            -180,
+            15,
+            180
+          ],
+          "id": "红方块视觉抓取-0"
+        },
+        {
+          "op": "movel",
+          "xyz": [
+            {
+              "var": "红方块X坐标"
+            },
+            {
+              "var": "红方块Y坐标"
+            },
+            {
+              "var": "红方块Z坐标"
+            }
+          ],
+          "rpy": [
+            -180,
+            15,
+            180
+          ],
+          "id": "红方块视觉抓取-1"
+        },
+        {
+          "op": "gripper",
+          "width": 3,
+          "effort": 0.5,
+          "id": "红方块视觉抓取-2"
+        },
+        {
+          "op": "wait_until",
+          "condition": {
+            "get": "holding"
+          },
+          "timeout": 1,
+          "id": "红方块视觉抓取-3"
+        },
+        {
+          "op": "movel",
+          "xyz": [
+            {
+              "var": "红方块X坐标"
+            },
+            {
+              "var": "红方块Y坐标"
+            },
+            162
+          ],
+          "rpy": [
+            -180,
+            15,
+            180
+          ],
+          "id": "红方块视觉抓取-4"
+        },
+        {
+          "op": "wait_until",
+          "condition": {
+            "get": "holding"
+          },
+          "timeout": 1,
+          "id": "红方块视觉抓取-5"
+        },
+        {
+          "op": "movej_xyz",
+          "xyz": [
+            211,
+            137,
+            162
+          ],
+          "rpy": [
+            -180,
+            15,
+            -141.68
+          ],
+          "id": "红方块视觉抓取-6"
+        },
+        {
+          "op": "movel",
+          "xyz": [
+            211,
+            137,
+            {
+              "calc": "+",
+              "args": [
+                {
+                  "var": "红方块Z坐标"
+                },
+                16
+              ]
+            }
+          ],
+          "rpy": [
+            -180,
+            15,
+            -141.68
+          ],
+          "id": "红方块视觉抓取-7"
+        },
+        {
+          "op": "gripper",
+          "width": 65,
+          "effort": 0.5,
+          "id": "红方块视觉抓取-8"
+        },
+        {
+          "op": "wait",
+          "seconds": 0.15,
+          "id": "红方块视觉抓取-8-settle"
+        },
+        {
+          "op": "movel",
+          "xyz": [
+            211,
+            137,
+            162
+          ],
+          "rpy": [
+            -180,
+            15,
+            -141.68
+          ],
+          "id": "红方块视觉抓取-9"
+        },
+        {
+          "op": "movej",
+          "pose": "观察位置",
+          "id": "红方块视觉抓取-10"
+        }
+      ]
+    },
+    "黄圆柱视觉抓取": {
+      "args": [],
+      "body": [
+        {
+          "op": "set",
+          "name": "黄圆柱X坐标",
+          "value": {
+            "get": "obb",
+            "color": "yellow",
+            "metric": "x"
+          },
+          "id": "yellow-set-x"
+        },
+        {
+          "op": "set",
+          "name": "黄圆柱Y坐标",
+          "value": {
+            "get": "obb",
+            "color": "yellow",
+            "metric": "y"
+          },
+          "id": "yellow-set-y"
+        },
+        {
+          "op": "set",
+          "name": "黄圆柱Z坐标",
+          "value": {
+            "get": "obb",
+            "color": "yellow",
+            "metric": "z"
+          },
+          "id": "yellow-set-z"
+        },
+        {
+          "op": "movej_xyz",
+          "xyz": [
+            {
+              "var": "黄圆柱X坐标"
+            },
+            {
+              "var": "黄圆柱Y坐标"
+            },
+            177
+          ],
+          "rpy": [
+            -180,
+            15,
+            -174.7
+          ],
+          "id": "黄圆柱视觉抓取-0"
+        },
+        {
+          "op": "movel",
+          "xyz": [
+            {
+              "var": "黄圆柱X坐标"
+            },
+            {
+              "var": "黄圆柱Y坐标"
+            },
+            {
+              "var": "黄圆柱Z坐标"
+            }
+          ],
+          "rpy": [
+            -180,
+            15,
+            -174.7
+          ],
+          "id": "黄圆柱视觉抓取-1"
+        },
+        {
+          "op": "gripper",
+          "width": 3,
+          "effort": 0.5,
+          "id": "黄圆柱视觉抓取-2"
+        },
+        {
+          "op": "wait_until",
+          "condition": {
+            "get": "holding"
+          },
+          "timeout": 1,
+          "id": "黄圆柱视觉抓取-3"
+        },
+        {
+          "op": "movel",
+          "xyz": [
+            {
+              "var": "黄圆柱X坐标"
+            },
+            {
+              "var": "黄圆柱Y坐标"
+            },
+            177
+          ],
+          "rpy": [
+            -180,
+            15,
+            -174.7
+          ],
+          "id": "黄圆柱视觉抓取-4"
+        },
+        {
+          "op": "wait_until",
+          "condition": {
+            "get": "holding"
+          },
+          "timeout": 1,
+          "id": "黄圆柱视觉抓取-5"
+        },
+        {
+          "op": "movej_xyz",
+          "xyz": [
+            429,
+            137,
+            177
+          ],
+          "rpy": [
+            -180,
+            15,
+            -162.29
+          ],
+          "id": "黄圆柱视觉抓取-6"
+        },
+        {
+          "op": "movel",
+          "xyz": [
+            429,
+            137,
+            {
+              "calc": "+",
+              "args": [
+                {
+                  "var": "黄圆柱Z坐标"
+                },
+                16
+              ]
+            }
+          ],
+          "rpy": [
+            -180,
+            15,
+            -162.29
+          ],
+          "id": "黄圆柱视觉抓取-7"
+        },
+        {
+          "op": "gripper",
+          "width": 65,
+          "effort": 0.5,
+          "id": "黄圆柱视觉抓取-8"
+        },
+        {
+          "op": "wait",
+          "seconds": 0.15,
+          "id": "黄圆柱视觉抓取-8-settle"
+        },
+        {
+          "op": "movel",
+          "xyz": [
+            429,
+            137,
+            177
+          ],
+          "rpy": [
+            -180,
+            15,
+            -162.29
+          ],
+          "id": "黄圆柱视觉抓取-9"
+        },
+        {
+          "op": "movej",
+          "pose": "观察位置",
+          "id": "黄圆柱视觉抓取-10"
+        }
+      ]
+    },
+    "蓝长方块视觉抓取": {
+      "args": [],
+      "body": [
+        {
+          "op": "set",
+          "name": "蓝长方块X坐标",
+          "value": {
+            "get": "obb",
+            "color": "blue",
+            "metric": "x"
+          },
+          "id": "blue-set-x"
+        },
+        {
+          "op": "set",
+          "name": "蓝长方块Y坐标",
+          "value": {
+            "get": "obb",
+            "color": "blue",
+            "metric": "y"
+          },
+          "id": "blue-set-y"
+        },
+        {
+          "op": "set",
+          "name": "蓝长方块Z坐标",
+          "value": {
+            "get": "obb",
+            "color": "blue",
+            "metric": "z"
+          },
+          "id": "blue-set-z"
+        },
+        {
+          "op": "movej_xyz",
+          "xyz": [
+            {
+              "var": "蓝长方块X坐标"
+            },
+            {
+              "var": "蓝长方块Y坐标"
+            },
+            167
+          ],
+          "rpy": [
+            -180,
+            15,
+            180
+          ],
+          "id": "蓝长方块视觉抓取-0"
+        },
+        {
+          "op": "movel",
+          "xyz": [
+            {
+              "var": "蓝长方块X坐标"
+            },
+            {
+              "var": "蓝长方块Y坐标"
+            },
+            {
+              "var": "蓝长方块Z坐标"
+            }
+          ],
+          "rpy": [
+            -180,
+            15,
+            180
+          ],
+          "id": "蓝长方块视觉抓取-1"
+        },
+        {
+          "op": "gripper",
+          "width": 3,
+          "effort": 0.5,
+          "id": "蓝长方块视觉抓取-2"
+        },
+        {
+          "op": "wait_until",
+          "condition": {
+            "get": "holding"
+          },
+          "timeout": 1,
+          "id": "蓝长方块视觉抓取-3"
+        },
+        {
+          "op": "movel",
+          "xyz": [
+            {
+              "var": "蓝长方块X坐标"
+            },
+            {
+              "var": "蓝长方块Y坐标"
+            },
+            167
+          ],
+          "rpy": [
+            -180,
+            15,
+            180
+          ],
+          "id": "蓝长方块视觉抓取-4"
+        },
+        {
+          "op": "wait_until",
+          "condition": {
+            "get": "holding"
+          },
+          "timeout": 1,
+          "id": "蓝长方块视觉抓取-5"
+        },
+        {
+          "op": "movej_xyz",
+          "xyz": [
+            320,
+            137,
+            167
+          ],
+          "rpy": [
+            -180,
+            15,
+            -141.33
+          ],
+          "id": "蓝长方块视觉抓取-6"
+        },
+        {
+          "op": "movel",
+          "xyz": [
+            320,
+            137,
+            {
+              "calc": "+",
+              "args": [
+                {
+                  "var": "蓝长方块Z坐标"
+                },
+                16
+              ]
+            }
+          ],
+          "rpy": [
+            -180,
+            15,
+            -141.33
+          ],
+          "id": "蓝长方块视觉抓取-7"
+        },
+        {
+          "op": "gripper",
+          "width": 65,
+          "effort": 0.5,
+          "id": "蓝长方块视觉抓取-8"
+        },
+        {
+          "op": "wait",
+          "seconds": 0.15,
+          "id": "蓝长方块视觉抓取-8-settle"
+        },
+        {
+          "op": "movel",
+          "xyz": [
+            320,
+            137,
+            167
+          ],
+          "rpy": [
+            -180,
+            15,
+            -141.33
+          ],
+          "id": "蓝长方块视觉抓取-9"
+        },
+        {
+          "op": "movej",
+          "pose": "观察位置",
+          "id": "蓝长方块视觉抓取-10"
+        }
+      ]
+    }
+  },
+  "gripper_effort_unit": "N"
+}

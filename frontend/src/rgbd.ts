@@ -1,5 +1,5 @@
 // Pixel centres, camera -Z forward, Y up. Depth is optical-axis distance in metres.
-export function capture(mj:any,m:any,d:any,id:number){
+export function capture(mj:any,m:any,d:any,id:number,dir=1,benchX=0){
  const width=320,height=240,count=width*height;
  const f=height/2/Math.tan(m.cam_fovy[id]*Math.PI/360);
  const eye=Array.from<number>(d.cam_xpos.slice(id*3,id*3+3)),R=d.cam_xmat.slice(id*9,id*9+9);
@@ -40,12 +40,12 @@ export function capture(mj:any,m:any,d:any,id:number){
    if(size>=area)continue;
    area=size;
    const x=((l+r)*c-(b+t)*s)/2,y=((l+r)*s+(b+t)*c)/2;
-   if(x<.13||x>.53||Math.abs(y)>.19)continue;
+   if(dir*(x-benchX)<.13||dir*(x-benchX)>.53||Math.abs(y)>.19)continue;
    const pixel=(eye[2]-top)/f;
-   const support=y>.088?.076:.062;
+   const support=dir*y>.088?.076:.062;
    detections[color]={top,support,length:Math.max(r-l,t-b)+pixel,breadth:Math.min(r-l,t-b)+pixel,
     heading:a+(r-l<t-b?-Math.PI/2:0),x:x*1000,y:y*1000,z:(top+.062)*500,visible:true,
-    yaw:color==='yellow'?Math.atan2(y,x):color==='red'&&a>Math.PI/4?a-Math.PI/2:color==='red'?a:a+(r-l<t-b?-Math.PI/2:0),width:Math.min(r-l,t-b)*1000};
+    yaw:dir<0&&color!=='yellow'?Math.PI+(color==='red'?(a>Math.PI/4?a-Math.PI/2:a):a+(r-l<t-b?-Math.PI/2:0)):color==='yellow'?Math.atan2(y,x):color==='red'&&a>Math.PI/4?a-Math.PI/2:color==='red'?a:a+(r-l<t-b?-Math.PI/2:0),width:Math.min(r-l,t-b)*1000};
   }
  }
  return {width,height,rgb,depth,detections,camera:[...eye,...R],fovy:m.cam_fovy[id]};

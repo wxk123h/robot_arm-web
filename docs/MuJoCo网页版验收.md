@@ -46,3 +46,42 @@ env SORT=1 node tests/web.mjs
 - Node 加速运行同一份 Worker，2 ms 步进。两个场景各两种摆位检查初始双相机定位误差小于 5 mm、双指各大于 0.08 N 且离桌至少 25 mm、释放后延时检查落格范围和高度。暂停、停止、园区货箱拒绝和返航通过。固定路径单测到站与返程平面误差分别约 1.65、1.69 mm，航向误差绝对值均小于 0.0025 rad。
 - 尚未完成 Windows Chrome、Edge、Ubuntu 正式 Chrome、隔离局域网、完整性能指标、人工遮挡、逐轴 TCP 拖动、轨迹导入导出、存储满和资源异常的全部验收。没有实机测试。
 - 官方 @mujoco/mujoco 3.10.0，Apache-2.0，完整性见 npm 锁文件。PiPER 取自本仓库 URDF，SCOUT 取自外部 scout_park 的 scene.py 和 scout 资源，来源见该目录 sources.json，scout/package.xml 声明 BSD。生成的网格哈希在各场景 manifest 中。外部园区资源不随此分支提交，再分发前仍需逐项核对授权。没有发布站点。
+
+## 2026-12-18 · PiPER X 与 NERO 桌面课程
+
+MuJoCo 3.10.0，标准摆位。数据文件为 docs/MuJoCo桌面分拣验收-20261218.csv，含 60 条固定时钟落点和 8 条独立界面操作落点。XYZ 使用各自机械臂基座系，表内为工件中心对对应托盘中心的最大 XY 欧氏距离（mm）。
+
+| 机型 | 固定时钟测试 | 通过轮数 | 红 | 蓝 | 黄 |
+|---|---|---:|---:|---:|---:|
+| PiPER X | 原生 | 5/5 | 0.357 | 0.959 | 0.405 |
+| PiPER X | WASM | 5/5 | 0.331 | 0.212 | 0.349 |
+| NERO | 原生 | 5/5 | 0.280 | 1.327 | 0.642 |
+| NERO | WASM | 5/5 | 0.089 | 0.273 | 0.203 |
+
+每轮重置，模型、步长、初始状态相同。四组中同色五轮 X、Y 极差均为 0 mm。此结果说明固定条件下可复现。测量未加入装配、摩擦、传感噪声等扰动，不能推算实机重复精度。原生逐色使用 verify_grasp 的 placed 判据。WASM 检查双指接触、抬升、低位释放、最终格位和高度、最大接触穿透。原生窗口和 Chromium 网页各操作一次，原生通过网页控件切换显示并抓放蓝块，Chromium 运行三色程序。界面结果单列，不并入固定时钟统计。
+
+### 复测
+
+以下命令从项目根目录运行。每款机型分别测试，把 piper_x 替换为 nero。原生测试需要已装可选组件。
+
+```bash
+OPENBLAS_NUM_THREADS=1 .venv/bin/python -m backend.tests.repeat_desk_sort piper_x 5
+```
+
+```bash
+(cd frontend && for i in 1 2 3 4 5; do ROBOT=piper_x node tests/physics.mjs || exit 1; done)
+```
+
+界面测试单独启动仿真服务，在另一终端依次执行两条测试命令。CHROME 指向本机已有浏览器。测试要求硬件配置关闭。
+
+```bash
+PIPER_HARDWARE=0 PIPER_ALLOW_MOTION=0 PIPER_ROBOT=piper_x .venv/bin/python -m uvicorn backend.app:app --host 127.0.0.1 --port 18849
+```
+
+```bash
+CHROME=/home/agilex/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome node frontend/tests/desk-acceptance.mjs web
+```
+
+```bash
+CHROME=/home/agilex/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome node frontend/tests/desk-acceptance.mjs native
+```

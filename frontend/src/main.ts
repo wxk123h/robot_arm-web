@@ -1,4 +1,4 @@
-import {labs,library} from './course-examples';
+import {courseLabs,library} from './course-examples';
 import {courses} from './courses';
 import {confirmControllerContact} from './control-heartbeat';
 import {VisionWorkcellPanel} from './vision-workcell';
@@ -24,6 +24,7 @@ const manifest=import.meta.env.MODE==='static'?await fetch('./web-assets/manifes
 let local:LocalWorkcell|undefined;
 const runtimeConfig=manifest?.config??await fetch('/api/config').then(async response=>{if(!response.ok)throw new Error('无法读取机械臂配置');return response.json();});
 const robot:RobotProfile=runtimeConfig.robot;
+const labs=courseLabs(robot.id);
 const gripperWidthLimits=(cfg:{gripper_width_limits?:[number,number];settings:{gripper_max:number}}):[number,number]=>{
  const [min,max]=robot.id==='piper'?[3,65]:[0,robot.gripper_max];
  return cfg.gripper_width_limits??[min,Math.min(cfg.settings.gripper_max,max)];
@@ -68,7 +69,7 @@ function compactProjectJSON(source:Project):string{
 }
 
 $('#app').innerHTML=`
- <header class="topbar"><a class="brand" href="/" aria-label="Piper Blocks 首页"><img src="/agilex-logo-cn.png" alt="松灵机器人 AGILE·X" width="420" height="129"><span class="brand-name">${esc(robot.name)} <b>Blocks</b></span></a><span class="header-divider"></span><label class="robot-picker"><span>机械臂</span><span class="robot-select-wrap"><select id="robot-select" aria-label="选择机械臂">${config.robots.map((model:RobotProfile)=>`<option value="${esc(model.id)}" ${model.id===robot.id?'selected':''}>${esc(model.name)} · ${model.dof} 轴</option>`).join('')}</select></span></label><button id="project-title" class="project-title" title="重命名工程">Hello Piper ${icon('chevron-down')}</button><span id="save-indicator" class="saved">已保存到本机</span><div class="top-spacer"></div>${robot.id==='piper'?'<button id="courses" class="quiet" title="配套课程" aria-label="配套课程">'+icon('graduation-cap')+' 课程</button>':''}<button id="examples" class="quiet">${icon('library-big')} 示例库</button><button id="files" class="icon-button" title="工程文件">${icon('folder-open')}</button><button id="theme" class="icon-button" title="切换主题">${icon('sun-moon')}</button><button id="settings" class="icon-button" title="设置">${icon('settings-2')}</button><button id="estop" class="estop" title="软件急停 · 空格 / Esc">${icon('octagon-pause')} <span>急停</span><kbd>Esc</kbd></button></header>
+ <header class="topbar"><a class="brand" href="/" aria-label="Piper Blocks 首页"><img src="/agilex-logo-cn.png" alt="松灵机器人 AGILE·X" width="420" height="129"><span class="brand-name">${esc(robot.name)} <b>Blocks</b></span></a><span class="header-divider"></span><label class="robot-picker"><span>机械臂</span><span class="robot-select-wrap"><select id="robot-select" aria-label="选择机械臂">${config.robots.map((model:RobotProfile)=>`<option value="${esc(model.id)}" ${model.id===robot.id?'selected':''}>${esc(model.name)} · ${model.dof} 轴</option>`).join('')}</select></span></label><button id="project-title" class="project-title" title="重命名工程">Hello Piper ${icon('chevron-down')}</button><span id="save-indicator" class="saved">已保存到本机</span><div class="top-spacer"></div><button id="courses" class="quiet" title="配套课程" aria-label="配套课程">${icon('graduation-cap')} 课程</button><button id="examples" class="quiet">${icon('library-big')} 示例库</button><button id="files" class="icon-button" title="工程文件">${icon('folder-open')}</button><button id="theme" class="icon-button" title="切换主题">${icon('sun-moon')}</button><button id="settings" class="icon-button" title="设置">${icon('settings-2')}</button><button id="estop" class="estop" title="软件急停 · 空格 / Esc">${icon('octagon-pause')} <span>急停</span><kbd>Esc</kbd></button></header>
  <section class="controlbar"><div class="mode-switch" role="group" aria-label="运行模式"><button data-mode="sim" class="active">${icon('box')} 仿真</button><button data-mode="real" title="完成实机验收后可用">${icon('bot')} 真机</button></div><span class="control-divider"></span><button id="run" class="primary">${icon('play')} <span>仿真运行</span><kbd>F5</kbd></button><button id="pause" class="quiet" title="暂停 / 继续 · F6">${icon('pause')} <span>暂停</span></button><button id="step" class="quiet" title="执行下一块积木 · F10">${icon('step-forward')} 单步</button><button id="stop" class="quiet" title="停止 · Shift+F5">${icon('square')} 停止</button><label class="speed-control"><span id="speed-label">速度</span> <input id="speed" type="range" min="10" max="50" step="1" value="30"><output id="speed-value">30%</output></label><label class="loop-control" title="有限次循环；受总时长限制"><input id="loop" type="checkbox">${icon('repeat')} <input id="cycles" type="number" value="3" min="1" max="1000" aria-label="循环次数">次</label><div class="top-spacer"></div><button id="connection" class="connection"><span class="status-dot"></span><span id="connection-text">正在连接服务</span>${icon('chevron-down')}</button></section>
  <div id="banner" class="banner hidden" role="alert"></div><div id="readonly" class="readonly hidden">${icon('eye')} 另一窗口拥有控制权，本窗口只读。<button id="takeover">接管并停止旧程序</button></div>
  <main class="workbench">
@@ -433,7 +434,10 @@ function isRetiredGraspLesson(project:Project){
 function loadProject(next:Project,save=true){if(isRetiredGraspLesson(next)){toast('此工程使用已移除的桌面方块核验实验。','error');return;}if((next.robot_id||'piper')!==robot.id){toast('该工程属于另一种机械臂，请先在顶栏切换机械臂。','error');return;}if(Object.values(next.poses||{}).some(p=>!Array.isArray(p.q)||p.q.length!==robot.dof)){toast('姿态关节数量与当前机械臂不符。','error');return;}if(state&&['running','paused'].includes(state.run.status)){toast('请先停止当前程序再打开工程。');return;}loadLock=true;try{if(next.schema!=1||!Array.isArray(next.program)||!next.poses)throw new Error('文件不是受支持的 .piper.json 工程。');local?.unpack(next);const nextUnit=projectUnit(next,robot.id,currentStationUnit());exitPoseReference();selectedPose=null;thumbnailErrors.clear();setProjectUnit(nextUnit);project={...next,robot_id:robot.id,...(robot.id==='piper_x'?{gripper_effort_unit:nextUnit}:{})};$('#project-title').innerHTML=esc(project.name)+icon('chevron-down');editor.load(project);setLevel(project.level&&project.level>=3?'advanced':project.level==2?'standard':'beginner');preview=null;playback=false;viewer.clearTrail();viewer.poses(project.poses);void poseLibrary.ensureAll();renderTab();}catch(e){toast(String(e),'error');}finally{loadLock=false;refreshIcons();changed();if(save)saveLocal();}}
 function setLevel(level:string){$<HTMLSelectElement>('#level').value=level;editor.setLevel(level);$('#python-tab').classList.remove('hidden');}
 async function api(path:string,method='GET',data?:any,signal?:AbortSignal){const conversion=!manifest&&method==='POST'&&['/api/python/source','/api/python/teaching-package'].includes(path);
- if(local&&!conversion)return local.api(path,method,data);const res=await fetch(path,{method,signal,headers:{'Content-Type':'application/json','X-Piper-Session':session},...(data?{body:JSON.stringify(data)}:{})});if(!res.ok){const err=await res.json();throw new Error(err.msg||err.detail||'请求失败');}return res;}
+ const serviceExample=!manifest&&method==='GET'&&path.startsWith('/api/examples');
+ if(local&&!conversion&&!serviceExample)return local.api(path,method,data);
+ // Identical example filenames can refer to different robots after a model switch.
+ const res=await fetch(path,{method,signal,cache:serviceExample?'no-store':'default',headers:{'Content-Type':'application/json','X-Piper-Session':session},...(data?{body:JSON.stringify(data)}:{})});if(!res.ok){const err=await res.json();throw new Error(err.msg||err.detail||'请求失败');}return res;}
 function download(name:string,content:string,type='application/json'){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([content],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
 let serviceState:State|undefined,serviceSeen=0,entering=false;
 function serviceReady(){
@@ -457,10 +461,10 @@ async function enterBrowser(){
  entering=true;
  try{
   if(!serviceReady()||viewer.dragging||teachingPlan?.status==='rehearsing')throw Error('请先取得控制权，退出原生工位，并切换到空闲仿真。');
-  const res=await fetch('./web-assets/manifest.json');
+  const res=await fetch('./web-assets/'+(robot.id==='piper'?'':robot.id+'/')+'manifest.json');
   if(!res.ok)throw Error('缺少网页场景资源，请先运行 backend.export_web 并重启服务。');
   const model=await res.json();
-  if(!serviceReady()||tab!=='vision'||viewer.dragging||robot.id!=='piper'||model.config.robot.id!==robot.id)throw Error('状态已变更，取消切换。');
+  if(!serviceReady()||tab!=='vision'||viewer.dragging||robot.id==='midi'||model.config.robot.id!==robot.id)throw Error('状态已变更，取消切换。');
   saveLocal();feedbackPanel.cancelPending();visionWorkcell.leave();clearTeachingLocal();clearRunPreview();state=undefined;
   local=new LocalWorkcell(model,viewer,msg=>toast(msg,'error'),exitBrowser);
   local.onmessage=e=>{
@@ -643,7 +647,7 @@ function renderTab(){const panel=$('#panel');
  pythonPanel.leave();
  if(tab==='vision'){
   (local??visionWorkcell).mount(panel);
-  if(!local&&robot.id==='piper'&&!panel.querySelector('#open-browser-physics')){
+  if(!local&&robot.id!=='midi'&&!panel.querySelector('#open-browser-physics')){
    const button=document.createElement('button');
    button.id='open-browser-physics';button.className='primary';
    button.innerHTML=icon('box')+' 浏览器 MuJoCo';
@@ -786,19 +790,19 @@ function renameLibraryPose(oldName:string,newName:string){
 }
 function poseAction(action:string,name:string){if(action==='preview'||action==='move'){if(project.poses[name])showPoseReference(project.poses[name],name,name);return;}if(!controlled()){toast('只读窗口不能修改工程。');return;}if(action=='up'||action=='down'){const keys=Object.keys(project.poses),i=keys.indexOf(name),j=i+(action=='up'?-1:1);if(j>=0&&j<keys.length){[keys[i],keys[j]]=[keys[j],keys[i]];project.poses=Object.fromEntries(keys.map(k=>[k,project.poses[k]]));saveLocal();renderTab();}return;}if(action=='block'){exitPoseReference();addSequence([name]);}else if(action=='delete')confirmAction('删除姿态',`删除“${esc(name)}”后，引用它的积木需要重新选择姿态。`,'删除姿态',()=>{if(poseLibrary.reference?.key===name)exitPoseReference();if(selectedPose===name)selectedPose=null;delete project.poses[name];viewer.poses(project.poses);changed();saveLocal();renderTab();});else{openDialog('重命名姿态',`<input id="rename-value" value="${esc(name)}" maxlength="80"><div class="dialog-actions"><button id="rename-save" class="primary">保存名称</button></div>`);$('#rename-save').onclick=()=>{const newName=$<HTMLInputElement>('#rename-value').value.trim();if(!validPoseName(newName)||project.poses[newName]){toast('名称无效或已存在。');return;}renameLibraryPose(name,newName);closeDialog();};}}
 async function readExample(file:string){
- const lab=robot.id==='piper'&&labs.find(l=>l.file===file);
+ const lab=labs.find(l=>l.file===file);
  return lab?structuredClone(lab):await(await api('/api/examples/'+encodeURIComponent(file))).json();
 }
 function openPractice(p:Project,file:string){
  loadProject(p);
- if(file==='08-grasp.piper.json'&&project.name===p.name){
+ if(robot.id!=='midi'&&file.endsWith('08-grasp.piper.json')&&project.name===p.name){
   switchTab('vision');
   if(!local)visionWorkcell.showGrasp();
   if(local)local.showLesson('grasp');
   else $('#open-browser-physics').onclick=async()=>{await enterBrowser();local?.showLesson('grasp');};
  }else switchTab('state');
 }
-async function showExamples(){try{const items=await(await api('/api/examples')).json();const examples=robot.id==='piper'?library(items):items;openDialog('示例库 · 从第一步到完整任务',`<p class="muted">${robot.id==='piper'?'配套实验请使用浏览器 MuJoCo 桌面工位，运行前重置，结果见日志。':'示例可编辑，实机效果需现场验收。'}</p><div class="example-grid">${examples.map((e:any,i:number)=>`<button class="example-card" data-example="${esc(e.file)}"><div class="example-art">${e.preview?`<img src="${esc(e.preview)}" alt="${esc(e.name)} 运动预览">`:icon(['bot','hand','move','map-pinned','package','square','circle','layers-3','blocks','music-2','git-branch'][i%11])}<span class="example-number">${String(robot.id==='piper'&&i>=5?i+2:i+1).padStart(2,'0')}</span></div><div class="example-content"><small>${'★'.repeat(e.level)} · ${e.duration?Math.round(e.duration)+' 秒':'有限程序'}</small><h3>${esc(e.name)}</h3><p>${esc(e.description)}</p><span>打开示例 ${icon('book-open')}</span></div></button>`).join('')}</div>`);document.querySelectorAll<HTMLElement>('[data-example]').forEach(b=>b.onclick=async()=>{const p=await readExample(b.dataset.example!);closeDialog();openPractice(p,b.dataset.example!);});}catch(e){toast(String(e),'error');}}
+async function showExamples(){try{const items=await(await api('/api/examples')).json();const examples=library(items,labs);openDialog('示例库 · 从第一步到完整任务',`<p class="muted">${robot.id==='piper'?'配套实验请使用浏览器 MuJoCo 桌面工位，运行前重置，结果见日志。':robot.id!=='midi'?'视觉实验请使用浏览器或原生 MuJoCo 桌面工位。三色分拣先重置到标准摆位。':'配套实验请使用普通仿真，视觉练习使用示例数据，结果见日志。'}</p><div class="example-grid">${examples.map((e:any,i:number)=>`<button class="example-card" data-example="${esc(e.file)}"><div class="example-art">${e.preview?`<img src="${esc(e.preview)}" alt="${esc(e.name)} 运动预览">`:icon(['bot','hand','move','map-pinned','package','square','circle','layers-3','blocks','music-2','git-branch'][i%11])}<span class="example-number">${String(robot.id==='piper'&&i>=5?i+2:i+1).padStart(2,'0')}</span></div><div class="example-content"><small>${'★'.repeat(e.level)} · ${e.duration?Math.round(e.duration)+' 秒':'有限程序'}</small><h3>${esc(e.name)}</h3><p>${esc(e.description)}</p><span>打开示例 ${icon('book-open')}</span></div></button>`).join('')}</div>`);document.querySelectorAll<HTMLElement>('[data-example]').forEach(b=>b.onclick=async()=>{const p=await readExample(b.dataset.example!);closeDialog();openPractice(p,b.dataset.example!);});}catch(e){toast(String(e),'error');}}
 async function projectWithPoseImages(){
  const source=currentProject();await poseLibrary.ensureAll();const snapshot=await poseLibrary.prepareSnapshot(source);local?.pack(snapshot);compactProjectJSON(snapshot);saveLocal();return snapshot;
 }
@@ -857,7 +861,7 @@ document.querySelectorAll<HTMLElement>('[data-mode]').forEach(b=>b.onclick=()=>{
 document.querySelectorAll<HTMLElement>('[data-tab]').forEach(b=>b.onclick=()=>switchTab(b.dataset.tab!));
 
 document.querySelectorAll<HTMLElement>('[data-view]').forEach(b=>b.onclick=()=>viewer.view(b.dataset.view!));
-document.querySelector('#courses')?.addEventListener('click',()=>courses(openDialog,file=>{
+document.querySelector('#courses')?.addEventListener('click',()=>courses(robot,labs,openDialog,file=>{
  const idle=()=>state?.mode==='sim'&&!['running','paused'].includes(state.run.status)&&controlled();
  if(!idle()){toast('请在取得控制权的空闲仿真中打开练习。','error');return;}
  confirmAction('打开课程示例','将替换当前编辑区并自动保存到本机。请先导出需要保留的工程。不会自动运行。','替换并打开',async()=>{
