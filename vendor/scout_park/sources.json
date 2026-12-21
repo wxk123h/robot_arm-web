@@ -1,0 +1,22 @@
+{
+  "repo": "https://github.com/agilexrobotics/ugv_gazebo_sim",
+  "revision": "49e93b4b936f33880f92102d9a1f0d8a8552efd5",
+  "files": {
+    "scout/package.xml": [
+      "scout/scout_description/package.xml",
+      "a3cc2a8941bbf01914b804c514cfaea7f6c0d007f8e2d0b08a68ebc2d253c8a8"
+    ],
+    "scout/scout_mini.urdf": [
+      "scout/scout_description/urdf/scout_mini.urdf",
+      "15b1eb76a20ff79635a86261f51a7def5c554526b86deab89e4cc890887fd370"
+    ],
+    "scout/meshes/scout_mini_base_link2.dae": [
+      "scout/scout_description/meshes/scout_mini_base_link2.dae",
+      "c91ba00c5822e49443202ef9cc9b512e210cca0e1c75ce91db5a8a26821dc6ad"
+    ],
+    "scout/meshes/wheel.dae": [
+      "scout/scout_description/meshes/wheel.dae",
+      "71d7c2c16c03782d127b84fcddba7393f057566885a20c1257dcfbbf2e65439c"
+    ]
+  }
+}

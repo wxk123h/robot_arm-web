@@ -112,3 +112,7 @@
 完整列表与相对路径见 `dependency-licenses.json`。部分纯元数据包未附独立 LICENSE 文件，原 wheel / npm 包元数据仍保留；这不自动改变上游许可。
 
 项目自有代码采用根目录的 MIT 许可证。MIDI 模型的许可证据及品牌素材的分发范围见 `../docs/公开发布说明.md`。
+
+### SCOUT MINI 园区
+
+vendor/scout_park/sources.json 记录 AgileX ugv_gazebo_sim 的版本、URDF、两份 Collada 网格与包声明的来源及 SHA-256。scout/package.xml 声明 BSD，保留其原作者信息。scene.py 使用这些输入生成底盘惯性和按颜色拆分的 STL，badge.png、console.png 为项目园区贴图。派生场景在 frontend/web-assets/park 内，资源哈希见 manifest.json。包声明未注明 BSD 具体版本，公开再分发前需核实模型及标识的授权范围。

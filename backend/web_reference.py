@@ -7,7 +7,7 @@ from .runtime import Runtime
 from .piper_native import NativeWorkcell
 from .piper_vision import WORKCELL_HOME, LAYOUTS
 from .piper_platform import write_rgb_png
-from .park_source import park_source
+from .park_source import park_source, scene_directory
 
 
 def render(park):
@@ -17,8 +17,7 @@ def render(park):
         directory = park_source()
         sys.path.insert(0, str(directory))
         import scene
-        import contextlib
-        with contextlib.chdir(directory):
+        with scene_directory(directory):
             model = scene.build(kin)
         eye, target = [-6.495, -1.57, 1.06], [-4.775, 0., .015]
         filename = "park"

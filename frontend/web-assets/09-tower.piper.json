@@ -1,0 +1,182 @@
+{
+  "schema": 1,
+  "name": "搭塔",
+  "description": "用层数计算每一层的 Z 偏移。",
+  "level": 3,
+  "poses": {
+    "准备位": {
+      "q": [
+        0,
+        55,
+        -75,
+        0,
+        35,
+        0
+      ],
+      "gripper": 35
+    },
+    "取料上方": {
+      "q": [
+        -15,
+        55,
+        -75,
+        0,
+        35,
+        0
+      ],
+      "gripper": 35
+    },
+    "放料上方": {
+      "q": [
+        15,
+        55,
+        -75,
+        0,
+        35,
+        0
+      ],
+      "gripper": 35
+    }
+  },
+  "program": [
+    {
+      "op": "enable",
+      "id": "09-tower-1"
+    },
+    {
+      "op": "speed",
+      "value": 100,
+      "id": "09-tower-2"
+    },
+    {
+      "op": "for",
+      "name": "层",
+      "start": 0,
+      "end": 2,
+      "step": 1,
+      "body": [
+        {
+          "op": "movej",
+          "pose": "取料上方",
+          "id": "09-tower-4"
+        },
+        {
+          "op": "gripper",
+          "width": 65,
+          "effort": 0.3,
+          "id": "09-tower-5"
+        },
+        {
+          "op": "shift",
+          "delta": [
+            0,
+            0,
+            -20
+          ],
+          "frame": "base",
+          "id": "09-tower-6"
+        },
+        {
+          "op": "gripper",
+          "width": 3,
+          "effort": 0.3,
+          "id": "09-tower-7"
+        },
+        {
+          "op": "shift",
+          "delta": [
+            0,
+            0,
+            20
+          ],
+          "frame": "base",
+          "id": "09-tower-8"
+        },
+        {
+          "op": "movej",
+          "pose": "放料上方",
+          "id": "09-tower-9"
+        },
+        {
+          "op": "linear_pose",
+          "pose": "放料上方",
+          "offset": [
+            0,
+            0,
+            {
+              "calc": "*",
+              "args": [
+                {
+                  "var": "层"
+                },
+                15
+              ]
+            }
+          ],
+          "id": "09-tower-10"
+        },
+        {
+          "op": "shift",
+          "delta": [
+            0,
+            0,
+            -15
+          ],
+          "frame": "base",
+          "id": "09-tower-11"
+        },
+        {
+          "op": "gripper",
+          "width": 65,
+          "effort": 0.3,
+          "id": "09-tower-12"
+        },
+        {
+          "op": "shift",
+          "delta": [
+            0,
+            0,
+            15
+          ],
+          "frame": "base",
+          "id": "09-tower-13"
+        }
+      ],
+      "id": "09-tower-3"
+    }
+  ],
+  "props": [
+    "3 个 15 mm 轻质方块；需要重新测量放料高度"
+  ],
+  "functions": {},
+  "tutorial": [
+    {
+      "title": "了解本章目标",
+      "what": "用层数计算每一层的 Z 偏移。",
+      "why": "先在无硬件的情况下理解动作顺序。",
+      "see": "工作区中有完整程序；姿态库包含示例参考位置。"
+    },
+    {
+      "title": "检查动作参数",
+      "what": "查看关节角、速度和姿态点；确认它们与示例一致。",
+      "why": "姿态是当前模型下的参考值，不能直接当作真机标定点。",
+      "see": "三维视图与右侧数值同步变化。",
+      "require": "enable"
+    },
+    {
+      "title": "运行一次完整仿真",
+      "what": "点击仿真运行。试一次暂停、单步，再继续。",
+      "why": "每一段运动都经过限位与轨迹检查。",
+      "see": "幽灵沿程序运动，当前积木高亮；底部出现时间轴。",
+      "require": "completed"
+    },
+    {
+      "title": "修改并再验证",
+      "what": "修改一个小参数，再次仿真；有实机时先按手册重新示教、校准和验收。",
+      "why": "修改参数会使已有预演记录失效。",
+      "see": "保存工程，刷新后仍可继续编辑。"
+    }
+  ],
+  "duration": 60.36,
+  "preview": "/previews/09-tower.gif"
+}

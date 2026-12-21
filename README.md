@@ -4,7 +4,7 @@
 
 - **编程与示教**　关节运动、笛卡尔运动、夹爪、姿态库、变量、列表、循环和函数
 - **仿真**　中央模型预演、运行时间轴、暂停与单步
-- **原生 MuJoCo 工位**　支持 PiPER、PiPER X、NERO，含网页示教、积木执行、物理碰撞和 RGB-D 视觉抓放。启动方式见 `docs/PiPER视觉工位.md`。
+- **浏览器与可选原生 MuJoCo 工位**　支持 PiPER、PiPER X、NERO，含网页示教、积木执行、物理碰撞和 RGB-D 视觉抓放。启动方式见 `docs/PiPER视觉工位.md`。
 - **真机**　设备状态、关节反馈、末端操纵器、夹爪控制和关节轨迹录放
 - **AI 编程**　可配置的模型 API，将自然语言转换为动作意图，经校验后生成 Blockly 和 Python
 
@@ -16,17 +16,15 @@
 
 ```bash
 sudo apt update
-sudo apt install -y git ca-certificates python3 python3-venv python3-tk nodejs libgl1 libegl1 libglfw3 libglx-mesa0 libgl1-mesa-dri
+sudo apt install -y git ca-certificates python3 python3-venv
 ```
 
-使用支持 WebGL 2 的浏览器，例如 Ubuntu Desktop 自带的 Firefox。如果尚未安装浏览器，可执行 `sudo snap install firefox`。原生 MuJoCo 和两个 RGB 窗口会在运行服务的电脑上弹出，需要该电脑的图形桌面和 OpenGL。Ubuntu 24.04 软件源的 Node.js 18 可用于原生工位的模型转换。
-
-只运行普通网页仿真时，系统软件包只需 `git ca-certificates python3 python3-venv`，另需浏览器。
+使用支持 WebGL 2 的浏览器。默认安装直接使用仓库内的 Blockly、物理仿真 Worker、MuJoCo 3.10.0 WASM 和四套场景，无需 Node.js、npm、Python MuJoCo 或额外下载模型。MIDI 支持普通运动学仿真。
 
 ### 2. 克隆仓库
 
 ```bash
-git clone --branch web https://github.com/wxk123h/robot_arm-web.git
+git clone https://github.com/wxk123h/robot_arm-web.git
 cd robot_arm-web
 ```
 
@@ -57,21 +55,26 @@ cd robot_arm-web
 
 ### 5. 选择 MuJoCo 工位
 
-**首次生成桌面资源**　仓库忽略 `frontend/web-assets/`。新克隆到本机后，若缺少浏览器桌面资源，可在已安装可选 MuJoCo 3.10.0 和 Node.js 的构建机上，从项目根目录运行以下命令，生成三款桌面工位。将生成的 `frontend/web-assets/` 放在服务端对应目录后重启服务。此命令仅生成桌面资源，园区资源单独准备。
-
-```bash
-.venv/bin/python -c "from backend.export_web import export; [export(robot_id=r) for r in ('piper', 'piper_x', 'nero')]"
-```
+安装和启动均会检查网页资源。三款桌面工位和 SCOUT MINI + PiPER 工业园区随 `frontend/web-assets/` 分发。原生园区和浏览器园区使用同一份场景。无需先导出或配置 `SCOUT_PARK_DIR`。
 
 **浏览器版**　服务版选择 PiPER、PiPER X 或 NERO，进入右侧 mujoco 面板并点击「浏览器 MuJoCo」。网页自带 WASM 引擎，无需另装 Python MuJoCo。PiPER 可切换到 SCOUT MINI 工业园区，进入后先到达抓取区。纯静态部署使用 PiPER。
 
-**原生窗口（可选）**　在项目根目录执行以下命令，安装配套 Python MuJoCo 3.10.0 后重启服务。需要图形桌面、OpenGL 和第 1 步的原生依赖。
+**原生窗口（可选）**　在项目根目录执行以下命令，安装配套 Python MuJoCo 3.10.0 后重启服务。仅原生窗口需要额外的系统依赖、图形桌面和 OpenGL。先停止正在运行的服务，在服务端图形桌面的终端操作。系统包安装需要联网，已安装时可跳过。
+
+```bash
+sudo apt install -y python3-tk nodejs libgl1 libegl1 libglfw3 libglx-mesa0 libgl1-mesa-dri
+```
 
 ```bash
 ./install.sh --offline --native
+./start.sh --robot piper
 ```
 
-选择 PiPER 后，在「原生仿真场景」下拉框选择桌面或 SCOUT MINI + PiPER 工业园区，再打开原生窗口。切换前先退出工位。原生园区从抓取区启动，移动导航请使用浏览器版。两端均可选工件和 GraspNet 课程倾角，再点击「抓放所选候选」。候选由 OBB 几何估算，不加载网络权重。
+选择 PiPER 后，在「原生仿真场景」下拉框选择桌面或 SCOUT MINI + PiPER 工业园区，再打开原生窗口。切换前先退出工位。原生园区从起点启动，支持「到达抓取区」「返回起点」和「定点导航」。车辆对准抓取区并停稳后再进行视觉抓放。两端均可选工件和 GraspNet 课程倾角，再点击「抓放所选候选」。候选由 OBB 几何估算，不加载网络权重。
+
+#### 开发者重建场景（可选）
+
+修改模型或场景后，在已安装原生依赖的项目根目录运行 `./scripts/build_web_assets.sh`，重启服务并刷新页面。默认使用仓库内 `vendor/scout_park/`。仅在重建时可传入可信的替代园区源目录。单独检查资源可运行 `python3 scripts/check_web_assets.py`。如提示缺失或校验失败，请从同一提交恢复预构建前端和场景目录。
 
 #### 原生视觉抓放
 

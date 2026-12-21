@@ -2,9 +2,11 @@
 
 2026-12-16，web 分支。基线 be2f5cb90763b11bbf45a9a346751116122a2b563186645405ae11dd0831a2e9。原工作树的 MJMODEL.TXT、评审稿和未跟踪的视觉抓取工程没有移植。示例使用已跟踪的 12-mujoco-sort.piper.json。
 
-## 运行
+## 开发者重建静态站点
 
-从仓库根目录执行。构建机需要原后端 Python 环境、MuJoCo 3.10.0 和外部 scout_park 源目录。最新的同页机械臂服务模式和测试记录见 MuJoCo网页版迁移日志.md 第四至六课。可以把下方路径换成实际位置。前端需要按 package-lock.json 准备依赖。学生端只需浏览器和静态 HTTP 服务。
+日常使用按 README 默认离线安装并启动服务即可。以下仅用于开发者重新生成资源和静态前端。
+
+从仓库根目录执行。构建机需要原后端 Python 环境、MuJoCo 3.10.0 和仓库内 vendor/scout_park 源目录。最新的同页机械臂服务模式和测试记录见 MuJoCo网页版迁移日志.md 第四至六课。可以把下方路径换成实际位置。前端需要按 package-lock.json 准备依赖。学生端只需浏览器和静态 HTTP 服务。
 
 ```bash
 python3 -m backend.export_web
@@ -45,7 +47,7 @@ env SORT=1 node tests/web.mjs
 - 浏览器静态启动、拖动 J1、函数条件等待、相机像素、默认三色程序通过。测试监听 /api/ 与 WebSocket。20 次切换每次保留一个 Worker，主页面 JS 堆约 26 至 47 MB，未覆盖全部 WASM 和 GPU 内存。
 - Node 加速运行同一份 Worker，2 ms 步进。两个场景各两种摆位检查初始双相机定位误差小于 5 mm、双指各大于 0.08 N 且离桌至少 25 mm、释放后延时检查落格范围和高度。暂停、停止、园区货箱拒绝和返航通过。固定路径单测到站与返程平面误差分别约 1.65、1.69 mm，航向误差绝对值均小于 0.0025 rad。
 - 尚未完成 Windows Chrome、Edge、Ubuntu 正式 Chrome、隔离局域网、完整性能指标、人工遮挡、逐轴 TCP 拖动、轨迹导入导出、存储满和资源异常的全部验收。没有实机测试。
-- 官方 @mujoco/mujoco 3.10.0，Apache-2.0，完整性见 npm 锁文件。PiPER 取自本仓库 URDF，SCOUT 取自外部 scout_park 的 scene.py 和 scout 资源，来源见该目录 sources.json，scout/package.xml 声明 BSD。生成的网格哈希在各场景 manifest 中。外部园区资源不随此分支提交，再分发前仍需逐项核对授权。没有发布站点。
+- 官方 @mujoco/mujoco 3.10.0，Apache-2.0，完整性见 npm 锁文件。PiPER 取自本仓库 URDF，SCOUT 取自 vendor/scout_park 的 scene.py 和 scout 资源，来源见该目录 sources.json，scout/package.xml 声明 BSD。生成的网格哈希在各场景 manifest 中。园区资源随私有仓库交付，公开再分发前仍需逐项核对授权。没有发布站点。
 
 ## 2026-12-18 · PiPER X 与 NERO 桌面课程
 

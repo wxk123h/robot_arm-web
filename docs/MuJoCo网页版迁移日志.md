@@ -285,3 +285,9 @@ env PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 OPENBLAS_NUM_THREADS=1 .venv/bin/python -c 
 上次待核对的原生窗口操作、浏览器从课程打开到分拣结束、固定摆位复测已执行。原生抓放原用 60 mm 开口并按固定时间等待，积木张开后也只等待固定时长。backend/vision_workcell.py 和 backend/runtime.py 改为原生视觉仿真读取夹爪反馈。课程抓放与网页采用相同的 65 mm 目标，误差小于 1 mm 后停留 150 ms 再撤离。原生每 20 ms 检查一次，最多 500 次，碰撞或工位切换时停止。网页由物理步进判断，动作超时随速度设置变化。两端轨迹速度与底层控制周期仍有差异。backend/tests/test_piper_vision.py 新增临界开度、超时与碰撞测试，1 项通过，系统 pytest 报两个插件配置警告。
 
 frontend/tests/desk-acceptance.mjs 经服务版测试两种机型。原生端通过网页打开真实 MuJoCo 窗口，切换俯视、摄影棚主题、恢复默认视角、重置、选择蓝块 −30°、抓放及退出。Chromium 端从第九课打开当前机型三色工程，启动浏览器工位，等待三个 OBB，执行至 completed，读取物理帧核对三个落点并退出。结果与命令见 docs/MuJoCo网页版验收.md。每机型每端另做 5 轮固定条件分拣，60 次放置全部通过。独立测试进程最初阻塞在异步调度，改由单进程同步调用规划器、按仿真等待推进反馈后重新执行，最终统计采用正常结束的批次。所有测量均限桌面仿真，未连接硬件。
+
+## 2026-12-21 离线交付桌面和工业园区
+
+新克隆的仓库原先缺少 web-assets，后端启动时未注册场景路由，网页请求清单返回 404。现在随仓库交付三款桌面和园区场景，install.sh 与 start.sh 均检查资源。浏览器直接加载 WASM 和 Blockly，原生组件继续通过 --native 选装。园区导出默认读取 vendor/scout_park，替代此前对相邻目录的依赖。重建入口为 scripts/build_web_assets.sh。
+
+候选版本执行了 frontend/tests/web-service.mjs 和 backend.tests.test_park_navigation，覆盖浏览器定点导航、原生到站与返航等仿真操作。上述结果仅适用于仿真。

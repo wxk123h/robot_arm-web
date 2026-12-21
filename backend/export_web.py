@@ -1,5 +1,4 @@
 """Build static resources without reading station settings or opening a device."""
-import contextlib
 import sys
 import hashlib
 import json
@@ -14,7 +13,7 @@ from .config import ROOT, Settings, _model_settings
 from .runtime import Runtime
 from .web_camera_mounts import camera_mounts
 from .web_visuals import export_visuals
-from .park_source import park_source
+from .park_source import park_source, scene_directory
 from .piper_platform import add_platform
 from .piper_native import load_arm, orient_workcell
 from .piper_wrist import attach_wrist, attach_overhead_housing
@@ -27,7 +26,7 @@ def export(park=None, robot_id="piper"):
         out = out / robot_id
     if park:
         out = out / "park"
-    out.mkdir(exist_ok=True)
+    out.mkdir(parents=True, exist_ok=True)
     runtime = Runtime(robot_id=robot_id, settings=Settings() if robot_id=="piper" else _model_settings(robot_id, {}))
     profile = runtime.profile.copy()
     with tempfile.TemporaryDirectory() as tmp:
@@ -52,7 +51,7 @@ def export(park=None, robot_id="piper"):
                     actuator.set("forcerange", "-3 3")
         attach_wrist(arm, folder, profile)
         if park:
-            with contextlib.chdir(Path(park.__file__).parent):
+            with scene_directory(Path(park.__file__).parent):
                 park.vehicle(arm, folder)
                 park.park(arm.find("worldbody"))
         else:
@@ -99,7 +98,7 @@ def export(park=None, robot_id="piper"):
     visuals = export_visuals(out, m, d, arm, {g["id"] for g in geoms})
     manifest = dict(benchX=float(bench_offset(robot_id)[0]), base=base, visuals=visuals, road=m.geom("road").id if park else -1,
                     tires=[i for i in range(m.ngeom) if m.geom(i).name.startswith("tire_")],
-                    version=mujoco.__version__, config=config, state=runtime.state(),
+                    version=mujoco.__version__, config=config, state=dict(runtime.state(), t=0),
                     assets=assets, xml="desk.xml", geoms=geoms, q=q.tolist(),
                     joints=names, addresses=m.jnt_qposadr[ids].tolist(),
                     tcp=m.site("tcp").id, layouts=LAYOUTS,

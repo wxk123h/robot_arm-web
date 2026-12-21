@@ -4,7 +4,7 @@ PIPER_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$PIPER_ROOT"
 PIPER_OFFLINE=0 PIPER_DEV=0 PIPER_BUILD=0 PIPER_NATIVE=0
 while (($#)); do
-  case "$1" in --native) PIPER_NATIVE=1;; --offline) PIPER_OFFLINE=1;; --dev) PIPER_DEV=1;; --build) PIPER_BUILD=1;; --help|-h) printf '%s\n' '用法: ./install.sh [--native] [--offline] [--dev] [--build]' '--native 加装原生 MuJoCo；默认安装项目 venv；运行使用附带 dist，不需要 Node。--offline 禁止联网；--dev 安装测试/文档工具；--build 重新构建前端。'; exit 0;; *) printf '未知选项：%s\n' "$1" >&2; exit 2;; esac
+  case "$1" in --native) PIPER_NATIVE=1;; --offline) PIPER_OFFLINE=1;; --dev) PIPER_DEV=1;; --build) PIPER_BUILD=1;; --help|-h) printf '%s\n' '用法: ./install.sh [--native] [--offline] [--dev] [--build]' '--native 加装原生 MuJoCo；默认附带 Blockly、浏览器 MuJoCo 和 SCOUT MINI 园区，安装项目 venv；运行使用附带 dist，不需要 Node。--offline 禁止联网；--dev 安装测试/文档工具；--build 重新构建前端。'; exit 0;; *) printf '未知选项：%s\n' "$1" >&2; exit 2;; esac
   shift
 done
 python3 -c 'import sys; assert (3,10)<=sys.version_info[:2]<=(3,12), "已验证安装目标为 Python 3.10/3.12，其他版本请先检查锁文件"'
@@ -41,5 +41,6 @@ if ((PIPER_BUILD)); then
   if ((PIPER_OFFLINE)); then (cd frontend && npm ci --offline --ignore-scripts && npm run build);
   else (cd frontend && npm ci --ignore-scripts && npm run build); fi
 fi
+.venv/bin/python scripts/check_web_assets.py
 PIPER_NATIVE="$PIPER_NATIVE" .venv/bin/python scripts/check_environment.py
 printf '%s\n' '安装检查完成。运行 ./start.sh，然后在浏览器打开 http://localhost:8000。'

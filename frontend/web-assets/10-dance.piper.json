@@ -1,0 +1,128 @@
+{
+  "schema": 1,
+  "name": "跳舞",
+  "description": "把动作封装成函数，进行有限次循环。",
+  "level": 2,
+  "poses": {
+    "左": {
+      "q": [
+        -20,
+        45,
+        -55,
+        -15,
+        20,
+        10
+      ],
+      "gripper": 35
+    },
+    "中": {
+      "q": [
+        0,
+        55,
+        -65,
+        0,
+        25,
+        0
+      ],
+      "gripper": 35
+    },
+    "右": {
+      "q": [
+        20,
+        45,
+        -55,
+        15,
+        20,
+        -10
+      ],
+      "gripper": 35
+    }
+  },
+  "program": [
+    {
+      "op": "enable",
+      "id": "10-dance-1"
+    },
+    {
+      "op": "speed",
+      "value": 100,
+      "id": "10-dance-2"
+    },
+    {
+      "op": "repeat",
+      "count": 3,
+      "body": [
+        {
+          "op": "call",
+          "name": "舞步",
+          "args": [],
+          "id": "10-dance-4"
+        }
+      ],
+      "id": "10-dance-3"
+    }
+  ],
+  "props": [],
+  "functions": {
+    "舞步": {
+      "args": [],
+      "body": [
+        {
+          "op": "movej",
+          "pose": "左",
+          "id": "10-dance-function-1"
+        },
+        {
+          "op": "movej",
+          "pose": "中",
+          "id": "10-dance-function-2"
+        },
+        {
+          "op": "movej",
+          "pose": "右",
+          "id": "10-dance-function-3"
+        },
+        {
+          "op": "movej",
+          "pose": "中",
+          "id": "10-dance-function-4"
+        },
+        {
+          "op": "wait",
+          "seconds": 0.3,
+          "id": "10-dance-function-5"
+        }
+      ]
+    }
+  },
+  "tutorial": [
+    {
+      "title": "了解本章目标",
+      "what": "把动作封装成函数，进行有限次循环。",
+      "why": "先在无硬件的情况下理解动作顺序。",
+      "see": "工作区中有完整程序；姿态库包含示例参考位置。"
+    },
+    {
+      "title": "检查动作参数",
+      "what": "查看关节角、速度和姿态点；确认它们与示例一致。",
+      "why": "姿态是当前模型下的参考值，不能直接当作真机标定点。",
+      "see": "三维视图与右侧数值同步变化。",
+      "require": "enable"
+    },
+    {
+      "title": "运行一次完整仿真",
+      "what": "点击仿真运行。试一次暂停、单步，再继续。",
+      "why": "每一段运动都经过限位与轨迹检查。",
+      "see": "幽灵沿程序运动，当前积木高亮；底部出现时间轴。",
+      "require": "completed"
+    },
+    {
+      "title": "修改并再验证",
+      "what": "修改一个小参数，再次仿真；有实机时先按手册重新示教、校准和验收。",
+      "why": "修改参数会使已有预演记录失效。",
+      "see": "保存工程，刷新后仍可继续编辑。"
+    }
+  ],
+  "duration": 34.96,
+  "preview": "/previews/10-dance.gif"
+}

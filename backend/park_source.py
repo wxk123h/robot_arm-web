@@ -1,16 +1,27 @@
-"""Resolve the external park scene after moving the web worktree."""
+"""Resolve the bundled SCOUT MINI export inputs or an explicit source override."""
 import os
+from contextlib import contextmanager
 from pathlib import Path
+
 from .config import ROOT
 
 
 def park_source(path=None):
-    explicit = path or os.environ.get("SCOUT_PARK_DIR")
-    candidates = [Path(explicit).expanduser()] if explicit else [
-        ROOT.parent / "scout_park",
-        ROOT.parent / "microduck-lumimoon" / "scout_park",
-    ]
-    for directory in candidates:
-        if (directory / "scene.py").is_file() and (directory / "scout/scout_mini.urdf").is_file():
-            return directory.resolve()
-    raise FileNotFoundError("请将 SCOUT_PARK_DIR 指向包含 scene.py 和 scout 的园区源目录")
+    source = path or os.environ.get("SCOUT_PARK_DIR") or ROOT / "vendor/scout_park"
+    directory = Path(source).expanduser().resolve()
+    for name in ("scene.py", "scout/scout_mini.urdf", "badge.png", "console.png",
+                 "scout/meshes/scout_mini_base_link2.dae", "scout/meshes/wheel.dae"):
+        if not (directory / name).is_file():
+            raise FileNotFoundError(f"园区导出缺少 {directory / name}")
+    return directory
+
+
+@contextmanager
+def scene_directory(directory):
+    """The standalone exporters also support Python 3.10 (no contextlib.chdir)."""
+    previous = Path.cwd()
+    try:
+        os.chdir(directory)
+        yield
+    finally:
+        os.chdir(previous)

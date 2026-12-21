@@ -7,7 +7,8 @@
 在已准备好依赖的本机，用以下命令启动无硬件服务。4196 是本轮临时测试端口，若已占用请先核实进程归属。浏览器访问 http://127.0.0.1:4196/ 。进入 mujoco 面板，选择浏览器 MuJoCo。当前窗口需持有控制权，普通仿真空闲，原生工位已退出。
 
 ```bash
-cd /home/agilex/桌面/robot_arm-web && env PIPER_ROBOT=piper PIPER_HARDWARE=0 PIPER_ALLOW_MOTION=0 /home/agilex/桌面/piper图像化编程网页/.venv/bin/python -m uvicorn backend.app:app --host 127.0.0.1 --port 4196 --log-level warning
+./install.sh --offline
+./start.sh --robot piper --port 4196
 ```
 
 ## 本轮功能与验收
@@ -28,7 +29,7 @@ cd /home/agilex/桌面/robot_arm-web && env PIPER_ROBOT=piper PIPER_HARDWARE=0 P
 - frontend/src/rgbd.ts 计算方向，local-workcell.ts 绘制双箭头，grasp.ts 生成腕姿，ik.ts 进行连续逆解。
 - frontend/src/ground-picker.ts 负责地面射线与拖动。physics.worker.ts 验证路径，navigation.ts 搜索绕障路线并输出仿真轮速。
 - frontend/src/main.ts 处理服务与本地执行器切换。纯静态版没有 Python 转换服务。浏览器工位的执行按钮运行积木。
-- 本机构建使用现有 Node、Python 环境和官方 MuJoCo 3.10.0。外部园区目录为 /home/agilex/microduck-lumimoon/scout_park。迁机需另备该目录，可用 SCOUT_PARK_DIR 指定。模型或导出逻辑改变时先导出，再构建。构建会刷新对应 dist 目录。
+- 本机构建使用现有 Node、Python 环境和官方 MuJoCo 3.10.0。默认从 vendor/scout_park 重建园区。迁机直接使用随仓库交付的场景。模型或导出逻辑改变时先导出，再构建。构建会刷新对应 dist 目录。
 
 ```bash
 cd /home/agilex/桌面/robot_arm-web && /home/agilex/桌面/piper图像化编程网页/.venv/bin/python -m backend.export_web

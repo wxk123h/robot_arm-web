@@ -60,6 +60,7 @@ if [[ "$PIPER_HARDWARE" == 1 && -z "$PIPER_SELECTED_CAN" ]]; then
   fi
 fi
 if [[ ! -x .venv/bin/python ]] || [[ ! -f frontend/dist/index.html ]]; then printf '%s\n' '环境或前端缺失，请先运行 ./install.sh。' >&2; exit 1; fi
+.venv/bin/python scripts/check_web_assets.py
 .venv/bin/python -c 'import fastapi, uvicorn, numpy, scipy, websockets'
 mkdir -p .runtime projects
 exec 9>.runtime/server.lock

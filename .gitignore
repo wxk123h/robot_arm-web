@@ -1,6 +1,5 @@
 .venv/
 frontend/node_modules/
-frontend/web-assets/
 frontend/dist-web/
 __pycache__/
 .pytest_cache/
