@@ -10,7 +10,7 @@ import type {Viewer} from './viewer';
 export class LocalWorkcell {
  private worker?:Worker;
  private instance=0;
- private scene='desk';
+ get activeScene(){return this.scene;}
  private world=new T.Group();
  private art?:Awaited<ReturnType<typeof nativeScene>>;
  private theme=4;
@@ -274,7 +274,7 @@ export class LocalWorkcell {
   this.listeners.abort();this.onmessage=undefined;this.viewer.transform.cancel();
   this.reset();document.body.classList.remove('web-static');
  }
- constructor(private p:any,private viewer:Viewer,private warn:(s:string)=>void,private leave?:()=>void){
+ constructor(private p:any,private viewer:Viewer,private warn:(s:string)=>void,private leave?:()=>void,private scene='desk'){
   document.body.classList.add('web-static');
   for(const el of document.querySelectorAll<HTMLButtonElement>('#gizmo-all,#gizmo-translate')){
    el.addEventListener('click',event=>{

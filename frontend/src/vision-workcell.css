@@ -33,3 +33,6 @@
 }
 .vision-aids label { display: flex; align-items: center; gap: .35rem; cursor: pointer; }
 .vision-aids input { margin: 0; }
+.browser-stations {margin-bottom:18px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+#vision-enable.primary {background:#e56a13;border-color:#e56a13;color:#fff}
+#vision-enable.primary:hover {background:#c65308;border-color:#c65308}

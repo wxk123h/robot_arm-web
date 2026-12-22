@@ -15,16 +15,20 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def check_scene(folder, robot, version):
-    manifest = folder / "manifest.json"
+def check_scene(folder, robot, version, scene_name="desk"):
+    manifest = folder / ("manifest.json" if scene_name == "desk" else "parcel.json")
     m = json.loads(manifest.read_text(encoding="utf-8"))
     require(m["version"] == version, f"{manifest} 与 MuJoCo {version} 版本不符")
-    require(m["config"]["robot"]["id"] == robot and m["state"]["mode"] == "sim"
+    require(m["config"]["robot"]["id"] == robot and (scene_name == "parcel" or m["state"]["mode"] == "sim")
             and not m["config"]["hardware_requested"] and not m["config"]["motion_allowed"],
             f"{manifest} 机型或仿真模式不符")
     require(bool(m["base"]) == (folder.name == "park"), f"{manifest} 底盘配置不符")
-    require(m["xml"] == "desk.xml", f"{manifest} 场景文件名错误")
-    scene = ET.parse(folder / "desk.xml")
+    require(m["xml"] == scene_name+".xml", f"{manifest} 场景文件名错误")
+    scene = ET.parse(folder / m["xml"])
+    if scene_name == "parcel":
+        require(scene.find(".//camera[@name='survey']") is not None
+                and scene.find(".//joint[@name='travel']") is not None
+                and len(m["objects"]) == len(m["cores"]) == 10, f"{manifest} 快递工位不完整")
     files = {e.attrib["file"] for e in scene.iter() if "file" in e.attrib}
     require(files and files == set(m["assets"]), f"{manifest} 与 XML 引用不符")
     mesh = m["visuals"]["file"]
@@ -40,7 +44,7 @@ def check(frontend=FRONTEND):
     index = (dist / "index.html").read_text(encoding="utf-8")
     for name in re.findall(r'["\']/assets/([^"\']+)["\']', index):
         require((bundle / name).stat().st_size > 0, name)
-    for pattern in ("index-*.js", "blockly-*.js", "physics.worker-*.js", "mujoco-*.wasm"):
+    for pattern in ("index-*.js", "blockly-*.js", "physics.worker-*.js", "parcel.worker-*.js", "parcel-lab-*.js", "mujoco-*.wasm"):
         matches = list(bundle.glob(pattern))
         require(len(matches) == 1, f"{bundle}/{pattern} 缺失或重复")
         path = matches[0]
@@ -53,6 +57,8 @@ def check(frontend=FRONTEND):
     root = frontend / "web-assets"
     for name, robot in SCENES.items():
         check_scene(root / name, robot, version)
+        if name != "park":
+            check_scene(root / name, robot, version, "parcel")
     examples = json.loads((root / "examples.json").read_text(encoding="utf-8"))
     require(examples, "示例库为空")
     for entry in examples:
@@ -65,4 +71,4 @@ if __name__ == "__main__":
         check()
     except (OSError, ValueError, KeyError, TypeError, ET.ParseError) as exc:
         sys.exit(f"网页资源检查失败：{exc}。请恢复同一版本的 frontend/dist 和 frontend/web-assets。")
-    print("Blockly、MuJoCo WASM、PiPER / PiPER X / NERO 桌面和 SCOUT MINI 园区资源检查通过。")
+    print("Blockly、MuJoCo WASM、PiPER / PiPER X / NERO 桌面、快递工厂和 SCOUT MINI 园区资源检查通过。")

@@ -10,6 +10,7 @@ type CameraFrame = {
 type Options = {
   state: () => State | undefined;
   controlled: () => boolean;
+  openFactory: () => Promise<void>;
   api: (path: string, method?: string, data?: object, signal?: AbortSignal) => Promise<Response>;
 };
 
@@ -50,7 +51,7 @@ export class VisionWorkcellPanel {
     this.panel = panel;
     panel.innerHTML = '<section class="vision-workcell"><h3>MuJoCo 原生工位</h3>' +
       '<small>可选组件 · 未安装原生 MuJoCo 时可使用浏览器工位</small>' +
-      '<select id="native-scene" aria-label="原生仿真场景"><option value="desk">桌面工位</option><option value="park">SCOUT MINI + PiPER 工业园区（鼠标定点导航）</option></select>' +
+      '<select id="native-scene" aria-label="原生仿真场景"><option value="desk">桌面工位</option><option value="parcel">原生工厂 · 快递动态分拣</option></select>' +
       '<div class="vision-actions"><button id="vision-enable" class="primary">打开原生窗口</button>' +
       '<button id="vision-reset">重置摆位</button><button id="vision-disable">退出工位</button></div>' +
       '<p id="vision-status" aria-live="polite"></p><div id="vision-output" hidden>' +
@@ -111,7 +112,9 @@ export class VisionWorkcellPanel {
       !state.real && this.options.controlled();
     const active = !!state?.vision;
     const scene=this.el<HTMLSelectElement>('#native-scene');
-    scene.hidden=state?.robot_id!=='piper';
+    const park=scene.querySelector('option[value="park"]');
+    if(state?.robot_id==='piper'&&!park)scene.add(new Option('SCOUT MINI + PiPER 工业园区（鼠标定点导航）','park'));
+    if(state?.robot_id!=='piper')park?.remove();
     scene.disabled=active||this.pending;
     if(active)scene.value=(state.vision as any).scene||'desk';
     this.el('#native-grasp').hidden=!allowed;
@@ -215,14 +218,19 @@ export class VisionWorkcellPanel {
     const color = this.el<HTMLSelectElement>('#vision-color').value;
     this.update();
     try {
+      const scene=this.el<HTMLSelectElement>('#native-scene').value;
       if (action === 'enable') {
         const result = await this.options.api('/api/vision/capabilities');
         const caps=await result.json();
         if(caps.native===false)throw new Error('原生 MuJoCo 未安装，请选择浏览器 MuJoCo 或运行 ./install.sh --native');
         if (caps.version !== workcellVersion) throw new Error('请重启 Piper 网页服务并刷新页面。');
+        if (this.revision !== revision) return;
+        if (scene === 'parcel') {
+          await this.options.openFactory();
+          return;
+        }
       }
-      await this.options.api('/api/vision/workcell', 'POST', {action,color,
-        scene:this.options.state()?.robot_id==='piper'?this.el<HTMLSelectElement>('#native-scene').value:'desk',
+      await this.options.api('/api/vision/workcell', 'POST', {action,color,scene,
         tilt:this.tilt()});
       if (this.revision === revision && action !== 'grasp') {
         this.frame = undefined;

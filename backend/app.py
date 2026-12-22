@@ -13,6 +13,7 @@ from .classroom import motion_requested
 from .gripper_control import station_effort_unit
 from .classroom import motion_service,allow_unlock_transport
 from .vision_workcell import register_vision_workcell
+from .parcel_api import register_parcel
 from .safety import ProgramError,SDK_SPEED_MAX
 from .interpreter import validate_project,without_pose_images
 from .ai import AIService
@@ -111,6 +112,7 @@ def create_app(runtime=None):
                 if reconnect_task:
                     reconnect_task.cancel()
                     await asyncio.gather(reconnect_task,return_exceptions=True)
+                await app.state.close_parcel()
                 await rt.shutdown()
     app=FastAPI(title='Piper Blocks',version='1.0.0',lifespan=lifespan);app.state.runtime=rt
     @app.middleware('http')
@@ -120,7 +122,9 @@ def create_app(runtime=None):
         response.headers['X-Content-Type-Options']='nosniff'
         response.headers['Referrer-Policy']='same-origin'
         response.headers['Content-Security-Policy']="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; font-src 'self' data:; worker-src 'self' blob:; object-src 'none'; frame-ancestors 'none'"
-        if request.url.path.startswith('/assets/physics.worker-') and request.url.path.endswith('.js'):
+        if request.url.path.startswith(('/assets/physics.worker-', '/assets/parcel.worker-')) and request.url.path.endswith('.js'):
+            # A cached Worker script can retain the old compilation policy after an upgrade.
+            response.headers['Cache-Control'] = 'no-store'
             policy = response.headers['Content-Security-Policy']
             response.headers['Content-Security-Policy'] = policy.replace("script-src 'self';", "script-src 'self' 'wasm-unsafe-eval';")
         return response
@@ -138,6 +142,7 @@ def create_app(runtime=None):
         try:return json.loads(raw,parse_constant=lambda x:(_ for _ in ()).throw(ValueError('不接受 NaN/Infinity')))
         except (ValueError,UnicodeDecodeError):raise HTTPException(400,'JSON 格式错误或包含非有限数值')
     register_vision_workcell(app,rt,authorize,body)
+    register_parcel(app,rt,authorize,body)
     def safe_path(folder,name):
         if not re.fullmatch(r'[\w\u4e00-\u9fff .()\-]{1,100}',name) or name.startswith('.') or '..' in name:raise HTTPException(400,'文件名无效')
         if not name.endswith('.piper.json'):name+='.piper.json'

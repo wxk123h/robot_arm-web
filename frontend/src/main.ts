@@ -87,7 +87,11 @@ const feedbackPanel=new FeedbackPanel({state:()=>state,robot:()=>robot,settings:
 const editor=new Editor($('#blockly'),()=>Object.keys(project.poses));
 let viewer:Viewer;
 try{viewer=new Viewer($('#stage'),robot);viewer.onError=msg=>{$('#model-loading').textContent=msg;toast(msg,'error');};viewer.onReady=()=>{$('#model-loading').classList.add('hidden');performance.mark('piper-model-ready');viewer.poses(project.poses);void poseLibrary.ensureAll();maybeStartDirectTarget();};}catch(e){$('#model-loading').textContent='WebGL 不可用，请在浏览器启用硬件加速。';throw e;}
-const visionWorkcell=new VisionWorkcellPanel({state:()=>state,controlled,api});
+async function launchParcel(native:boolean){
+ const {openParcel}=await import('./parcel-lab');
+ await openParcel(robot.id,native,api,()=>manifest?!state?.estop&&!['running','paused'].includes(state?.run.status):!!serviceReady()&&!local);
+}
+const visionWorkcell=new VisionWorkcellPanel({state:()=>state,controlled,api,openFactory:()=>launchParcel(true)});
 let thumbnailSaveTimer:number|undefined;
 
 const thumbnailErrors=new Set<string>();
@@ -456,7 +460,7 @@ function exitBrowser(){
  autoDirectTarget=false;viewer.setInteractionPermission(false);
  receiveMessage(serviceState);switchTab('state');
 }
-async function enterBrowser(){
+async function enterBrowser(scene='desk'){
  if(entering||local)return;
  entering=true;
  try{
@@ -466,7 +470,7 @@ async function enterBrowser(){
   const model=await res.json();
   if(!serviceReady()||tab!=='vision'||viewer.dragging||robot.id==='midi'||model.config.robot.id!==robot.id)throw Error('状态已变更，取消切换。');
   saveLocal();feedbackPanel.cancelPending();visionWorkcell.leave();clearTeachingLocal();clearRunPreview();state=undefined;
-  local=new LocalWorkcell(model,viewer,msg=>toast(msg,'error'),exitBrowser);
+  local=new LocalWorkcell(model,viewer,msg=>toast(msg,'error'),exitBrowser,scene);
   local.onmessage=e=>{
    const m=JSON.parse(e.data);
    if(m.type==='welcome')return;
@@ -648,10 +652,35 @@ function renderTab(){const panel=$('#panel');
  if(tab==='vision'){
   (local??visionWorkcell).mount(panel);
   if(!local&&robot.id!=='midi'&&!panel.querySelector('#open-browser-physics')){
-   const button=document.createElement('button');
-   button.id='open-browser-physics';button.className='primary';
-   button.innerHTML=icon('box')+' 浏览器 MuJoCo';
-   button.onclick=enterBrowser;panel.prepend(button);refreshIcons();
+   const entry=document.createElement('section');
+   entry.className='vision-workcell browser-stations';
+   entry.innerHTML=`<h3>MuJoCo 浏览器工位</h3>
+    <select id="browser-scene" aria-label="浏览器仿真场景">
+     <option value="desk">桌面工位</option>
+     <option value="parcel">浏览器工厂 · 快递动态分拣</option>
+     ${robot.id==='piper'?'<option value="park">SCOUT MINI + PiPER 工业园区</option>':''}
+    </select>
+    <div class="vision-actions"><button id="open-browser-physics" class="primary">${icon('box')} 打开浏览器工位</button></div>`;
+   entry.querySelector('button')!.onclick=()=>{
+    const scene=entry.querySelector('select')!.value;
+    if(scene==='parcel')void launchParcel(false).catch(e=>toast(String(e),'error'));
+    else void enterBrowser(scene);
+   };
+   panel.prepend(entry);refreshIcons();
+  }
+  if(local){
+   const selector=panel.querySelector<HTMLSelectElement>('#web-scene')!;
+   selector.add(new Option('浏览器工厂 · 快递动态分拣','parcel'),1);
+   selector.addEventListener('change',event=>{
+    if(selector.value!=='parcel')return;
+    event.stopImmediatePropagation();
+    selector.value=local!.activeScene;
+    if(local!.hasRecording||state?.estop||['running','paused'].includes(state?.run.status||'')){
+     toast('请先停止任务并保存轨迹。','error');return;
+    }
+    if(!manifest){exitBrowser();if(local)return;switchTab('vision');}
+    void launchParcel(false).catch(e=>toast(String(e),'error'));
+   },true);
   }
   return;
  }
@@ -937,7 +966,17 @@ $('#connection').onclick=()=>{
 $('#import-file').onchange=async e=>{const input=e.target as HTMLInputElement,file=input.files?.[0];if(!file)return;if(file.size>MAX_PROJECT_FILE_BYTES){toast('工程文件超过 16 MiB。','error');input.value='';return;}try{const p=JSON.parse(await file.text());closeDialog();loadProject(p);}catch(err){toast('无法打开工程：'+String(err),'error');}finally{input.value='';}};
 for(const pane of ['editor','viewer'])$('#'+pane+'-max').onclick=()=>{document.body.classList.toggle('maximize-'+pane);editor.resize();viewer.resize();};
 document.querySelectorAll<HTMLElement>('[data-resize]').forEach(handle=>{handle.tabIndex=0;handle.setAttribute('role','separator');handle.setAttribute('aria-label','调整栏宽：左右方向键，Enter 恢复');handle.onkeydown=e=>{if(e.key=='Enter'){handle.dispatchEvent(new MouseEvent('dblclick'));return;}if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();const which=handle.dataset.resize!,pane=which=='editor'?$('.editor-pane'):$('.viewer-pane');const percent=pane.getBoundingClientRect().width/$('.workbench').clientWidth*100+(e.key=='ArrowRight'?2:-2);document.documentElement.style.setProperty('--'+which+'-width',Math.max(23,Math.min(55,percent))+'%');editor.resize();}};handle.ondblclick=()=>{document.documentElement.style.removeProperty('--editor-width');document.documentElement.style.removeProperty('--viewer-width');editor.resize();};handle.onpointerdown=e=>{const which=handle.dataset.resize!,start=e.clientX;const initial=(which=='editor'?$('.editor-pane'):$('.viewer-pane')).getBoundingClientRect().width;handle.setPointerCapture(e.pointerId);handle.onpointermove=ev=>{const percent=(initial+ev.clientX-start)/$('.workbench').clientWidth*100;document.documentElement.style.setProperty('--'+which+'-width',Math.max(23,Math.min(55,percent))+'%');editor.resize();};handle.onpointerup=()=>handle.onpointermove=null;};});
-window.addEventListener('keydown',e=>{const editing=['INPUT','TEXTAREA','SELECT'].includes((e.target as HTMLElement).tagName)||(e.target as HTMLElement).isContentEditable;if(e.key==='Escape'&&$<HTMLDialogElement>('#dialog').open&&$('#dialog').dataset.onboarding==='1')closeDialog();if((e.code=='Space'&&!editing)||e.key=='Escape'){e.preventDefault();if(!state?.estop)emergency();return;}if(e.key=='Enter'&&e.target instanceof HTMLInputElement&&e.target.type=='checkbox'){e.preventDefault();e.target.checked=!e.target.checked;e.target.dispatchEvent(new Event('change',{bubbles:true}));return;}if((e.target as HTMLElement).closest('#ai-workspace')){if(e.key==='F5'&&e.shiftKey){e.preventDefault();send({type:'stop'});return;}if(['F5','F6','F10'].includes(e.key))e.preventDefault();return;}if(e.key=='F5'){e.preventDefault();e.shiftKey?send({type:'stop'}):void run();}else if(e.key=='F6'){e.preventDefault();$('#pause').click();}else if(e.key=='F10'){e.preventDefault();$('#step').click();}else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()=='k'){e.preventDefault();$('#search').click();}else if(!editing&&e.key.toLowerCase()=='r'){recordPose();}else if(!editing&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&['w','e'].includes(e.key.toLowerCase())){toggleGizmo(e.key.toLowerCase()=='w'?'translate':'rotate');}},true);
+window.addEventListener('keydown',e=>{
+ const factory=document.getElementById('parcel-lab');
+ if(factory){
+  if(e.key==='Escape'||e.code==='Space'&&!(e.target instanceof HTMLInputElement)){
+   e.preventDefault();
+   const btn=factory.querySelector<HTMLButtonElement>('[data-act=pause]');
+   if(btn?.textContent==='暂停仿真')btn.click();
+  }
+  return;
+ }
+ const editing=['INPUT','TEXTAREA','SELECT'].includes((e.target as HTMLElement).tagName)||(e.target as HTMLElement).isContentEditable;if(e.key==='Escape'&&$<HTMLDialogElement>('#dialog').open&&$('#dialog').dataset.onboarding==='1')closeDialog();if((e.code=='Space'&&!editing)||e.key=='Escape'){e.preventDefault();if(!state?.estop)emergency();return;}if(e.key=='Enter'&&e.target instanceof HTMLInputElement&&e.target.type=='checkbox'){e.preventDefault();e.target.checked=!e.target.checked;e.target.dispatchEvent(new Event('change',{bubbles:true}));return;}if((e.target as HTMLElement).closest('#ai-workspace')){if(e.key==='F5'&&e.shiftKey){e.preventDefault();send({type:'stop'});return;}if(['F5','F6','F10'].includes(e.key))e.preventDefault();return;}if(e.key=='F5'){e.preventDefault();e.shiftKey?send({type:'stop'}):void run();}else if(e.key=='F6'){e.preventDefault();$('#pause').click();}else if(e.key=='F10'){e.preventDefault();$('#step').click();}else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()=='k'){e.preventDefault();$('#search').click();}else if(!editing&&e.key.toLowerCase()=='r'){recordPose();}else if(!editing&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&['w','e'].includes(e.key.toLowerCase())){toggleGizmo(e.key.toLowerCase()=='w'?'translate':'rotate');}},true);
 window.addEventListener('piper-run-from',e=>run(false,(e as CustomEvent).detail));
 window.addEventListener('beforeunload',()=>saveLocal());setInterval(()=>{if(dirty)saveLocal();},10000);
 let aiPreviousProject:Project|null=null;

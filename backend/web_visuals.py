@@ -4,7 +4,7 @@ import numpy as np
 import mujoco
 
 
-def export_visuals(out, model, data, xml, excluded):
+def export_visuals(out, model, data, xml, excluded, *, include_arm=False):
     textures = {t.get("name"): t.get("file") for t in xml.findall("asset/texture")}
     materials = {m.get("name"): textures.get(m.get("texture")) for m in xml.findall("asset/material")}
     shapes, nodes, moving = {}, [], []
@@ -33,7 +33,7 @@ def export_visuals(out, model, data, xml, excluded):
         name = model.geom(i).name
         if i in excluded or model.geom_rgba[i, 3] == 0:
             continue
-        if body and parent not in ("scout", "console", "camera_link", "camera_stand_link",
+        if not include_arm and body and parent not in ("scout", "console", "camera_link", "camera_stand_link",
                                     "overhead_d435", "overhead_camera") and "wheel" not in parent:
             continue
         material = int(model.geom_matid[i])

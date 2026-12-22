@@ -123,8 +123,10 @@ def export(park=None, robot_id="piper"):
 
 
 if __name__ == "__main__":
+    from .export_parcel import export as export_parcel
     for robot_id in WORKCELL_HOME:
         export(robot_id=robot_id)
+        export_parcel(robot_id)
     location = park_source(sys.argv[1] if len(sys.argv)>1 else None)
     sys.path.insert(0,str(location))
     import scene
