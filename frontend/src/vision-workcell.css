@@ -36,3 +36,14 @@
 .browser-stations {margin-bottom:18px;padding-bottom:16px;border-bottom:1px solid var(--line)}
 #vision-enable.primary {background:#e56a13;border-color:#e56a13;color:#fff}
 #vision-enable.primary:hover {background:#c65308;border-color:#c65308}
+
+#detections:not(:empty){margin:10px 0;border:1px solid #dae3ec;border-radius:8px;overflow:auto;background:white}
+#detections table{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums;color:#23374d;white-space:nowrap}
+#detections caption{text-align:left;font-weight:600;padding:8px;background:#f3f7fb}
+#detections caption span{float:right;color:#526981;font-weight:500}
+#detections :is(th,td){padding:5px 7px;text-align:right;border-top:1px solid #e8eef4}
+#detections th:first-child{text-align:left}
+#detections thead th{font-weight:500;color:#53687e}
+#detections i{display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background:#df4545}
+#detections i.yellow{background:#ecaf11}
+#detections i.blue{background:#357ae5}

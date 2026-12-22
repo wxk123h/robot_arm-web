@@ -259,8 +259,18 @@ export class LocalWorkcell {
    canvas.getContext('2d')!.putImageData(new ImageData(rgb,width,height),0,0);
   }
   const out=this.panel.querySelector('#detections');
-  if(out)out.textContent=this.images.time.toFixed(2)+' s · '+Object.entries<any>(this.images.detections)
-   .map(([k,v])=>({red:'红',blue:'蓝',yellow:'黄'}[k]+' '+[v.x,v.y,v.z].map(n=>n.toFixed(1)).join(', '))).join(' · ')+' mm';
+  if(out){
+   const detections=this.images.detections;
+   const rows=['red','yellow','blue'].map(key=>{
+    const v=detections[key];
+    const label={red:'红',yellow:'黄',blue:'蓝'}[key];
+    const cells=[v?.x,v?.y,v?.z].map(n=>'<td>'+(Number.isFinite(n)?n.toFixed(1):'—')+'</td>').join('');
+    return `<tr><th scope="row"><i class="${key}"></i>${label}</th>${cells}</tr>`;
+   });
+   out.innerHTML=`<table><caption>工件坐标（mm）<span>${this.images.time.toFixed(2)} s</span></caption>
+    <thead><tr><th>颜色</th><th>X</th><th>Y</th><th>Z</th></tr></thead>
+    <tbody>${rows.join('')}</tbody></table>`;
+  }
  }
  private layout='standard';
  private state:any;
@@ -467,7 +477,7 @@ export class LocalWorkcell {
   <label><input type="checkbox" id="show-candidates" ${this.showCandidates?'checked':''}> GraspNet · 抓取候选示意</label>
   <select aria-label="选择抓取候选" id="candidate-angle">${candidateAngles.map((a,i)=>`<option value="${a}">候选 ${i+1} · 倾角 ${a}°</option>`).join('')}</select>
   <small id="candidate-note"></small>
-  <p id="detections"></p>
+  <div id="detections"></div>
   <select id="sensor-mode" aria-label="相机通道"><option value="rgb">实时 RGB · 640 × 480</option><option value="mask">采集帧 · 识别输入 · 320 × 240</option><option value="depth">深度 · 近红远蓝 0–800 mm</option></select>
   <details><summary>俯视相机</summary><canvas id="camera-overhead" width="256" height="192" style="width:100%"></canvas></details>
   <details><summary>腕部相机</summary><canvas id="camera-wrist" width="256" height="192" style="width:100%"></canvas></details></section>`;
