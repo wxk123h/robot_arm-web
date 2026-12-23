@@ -41,20 +41,19 @@ def export(robot):
     out = ROOT if robot=='piper' else ROOT/robot
     p = json.loads((out/'manifest.json').read_text())
     a = ET.parse(out/'desk.xml')
-    if robot == 'piper':
-        from .piper_native import add_web_visuals
-        with tempfile.TemporaryDirectory() as tmp:
-            add_web_visuals(a, Path(tmp), p['config']['robot'])
-            for asset in a.findall('asset/*[@file]'):
-                source = Path(asset.get('file'))
-                if not source.is_absolute():
-                    continue
-                data = source.read_bytes()
-                digest = hashlib.sha256(data).hexdigest()
-                filename = digest+source.suffix
-                (out/filename).write_bytes(data)
-                asset.set('file',filename)
-                p['assets'][filename] = digest
+    from .piper_native import add_web_visuals
+    with tempfile.TemporaryDirectory() as tmp:
+        add_web_visuals(a, Path(tmp), p['config']['robot'])
+        for asset in a.findall('asset/*[@file]'):
+            source = Path(asset.get('file'))
+            if not source.is_absolute():
+                continue
+            data = source.read_bytes()
+            digest = hashlib.sha256(data).hexdigest()
+            filename = digest+source.suffix
+            (out/filename).write_bytes(data)
+            asset.set('file',filename)
+            p['assets'][filename] = digest
     w = a.find('worldbody')
     sign = -1 if robot=='nero' else 1
     offset = p['benchX']

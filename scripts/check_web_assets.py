@@ -29,6 +29,14 @@ def check_scene(folder, robot, version, scene_name="desk"):
         require(scene.find(".//camera[@name='survey']") is not None
                 and scene.find(".//joint[@name='travel']") is not None
                 and len(m["objects"]) == len(m["cores"]) == 10, f"{manifest} 快递工位不完整")
+        profile = m["config"]["robot"]
+        required = {"base_link", "gripper_base", *profile["link_names"]}
+        required.update(("link7", "link8") if robot == "piper" else
+                        ("gripper_link1", "gripper_link2", "gripper_flange" if robot == "nero" else "flange_link"))
+        painted = {n["parent"] for n in m["visuals"]["nodes"]
+                   if n["texture"] in m["assets"] and n["kind"] == "mesh"
+                   and m["visuals"]["shapes"][n["mesh"]]["stride"] == 8}
+        require(required <= painted, f"{manifest} 缺少机械臂贴图或 UV {sorted(required - painted)}")
     files = {e.attrib["file"] for e in scene.iter() if "file" in e.attrib}
     require(files and files == set(m["assets"]), f"{manifest} 与 XML 引用不符")
     mesh = m["visuals"]["file"]

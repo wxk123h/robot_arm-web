@@ -66,8 +66,9 @@ def convert_mesh(source,target,visual=None):
                 if visual is not None:
                     material = doc['materials'][mesh['material']].get('pbrMetallicRoughness',{})
                     linear = np.asarray(material.get('baseColorFactor',[.1,.1,.1,1])[:3])
-                    # Use the CAD diffuse colour for every surface, with a small
-                    # black floor so black anodized parts keep visible form.
+                    # Match the NERO viewer's black floor in linear RGB.
+                    if not linear.any():
+                        linear = np.array([.035, .035, .04])
                     srgb = np.where(linear<=.0031308,12.92*linear,1.055*linear**(1/2.4)-.055)
                     key = tuple(np.uint8(np.clip(np.round(255*srgb),12,255)))
                     uv = palette.setdefault(key,len(palette)+1)
