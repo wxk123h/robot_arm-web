@@ -2,6 +2,7 @@ import {solver} from './ik';
 import {camera} from './parcel-camera';
 
 const rad=Math.PI/180;
+export const graspAngles=[-3,0,3];
 const mix=(a:number[],b:number[],t:number)=>a.map((v,i)=>v+(b[i]-v)*t);
 // Trapezoidal speed profile with 15% ramps on each end.
 function ease(t:number):number{
@@ -17,7 +18,7 @@ function evaluate(expr:Formula,values:Record<'speed'|'velocity'|'seconds'|'y',nu
  return op==='+'?a+b:op==='-'?a-b:op==='*'?a*b:a/b;
 }
 export const allowedRates=[5,5.8];
-export const defaults={armRate:5,speed:40,direction:1,interval:8,ratio:50,count:10,angle:12,offset:10,seed:42,strategy:'follow',formula:null as Formula|null,whiteBin:-1,blackBin:1,filter:'both'};
+export const defaults={armRate:5,speed:40,direction:1,interval:8,ratio:50,count:10,angle:12,offset:10,seed:42,strategy:'follow',formula:null as Formula|null,whiteBin:-1,blackBin:1,filter:'both',graspAngle:0};
 type Item={x:number,y:number,yaw:number,white:boolean,id:number,velocity:number,time:number};
 type Frame={q:number[],path:number[][],speed:number,spawn:number[][]};
 export class Station{
@@ -33,6 +34,14 @@ export class Station{
  private anchor:number[]=[];
  private grip=-1;private lifted=false;private checked=false;
  target?:Item;prediction=0;private start=0;
+ graspPreview(){
+  const item=this.target??this.items[0];
+  if(!item)return null;
+  const active=this.target?this.activeGraspAngle:this.cfg.graspAngle;
+  return {x:this.p.benchX+this.dir*item.x/1000,y:this.dir*(this.target?this.prediction:item.y)/1000,
+   yaw:item.yaw,pitch:this.dir===1?18:-22,active,visible:!this.target||['提前接近','下降','夹取'].includes(this.phase)};
+ }
+ private activeGraspAngle=0;
  constructor(private mj:any,private m:any,public d:any,public p:any){
   this.dof=p.config.robot.dof;this.dir=p.config.robot.id==='nero'?-1:1;
   this.ctrl=[...p.q];d.qpos.set(p.q);d.ctrl.set(p.q);mj.mj_forward(m,d);
@@ -99,7 +108,7 @@ export class Station{
   const route:typeof this.trajectory=[];
   let seed=this.ctrl.slice(0,dof).map(v=>v/rad);
   const pose=(x:number,y:number,z:number,yaw:number)=>{
-   seed=this.plan({xyz:[p.benchX*1000+dir*x,dir*y,z],rpy:[-180,dir===1?18:-22,yaw]},seed).at(-1)!;
+   seed=this.plan({xyz:[p.benchX*1000+dir*x,dir*y,z],rpy:[-180,(dir===1?18:-22)+this.cfg.graspAngle,yaw]},seed).at(-1)!;
    return seed.map(v=>v*rad);
   };
   let q=this.ctrl;
@@ -139,7 +148,7 @@ export class Station{
   segment('释放',10,q.slice(0,dof),.031);
   segment('撤离',16,t=>pose(218,side,111+58*ease(t),binYaw),.031);
   segment('返回',35,p.q.slice(0,dof),.03);
-  this.contactTime=contact;this.cursor=0;this.rate=rate;this.anchor=this.ctrl;
+  this.activeGraspAngle=this.cfg.graspAngle;this.contactTime=contact;this.cursor=0;this.rate=rate;this.anchor=this.ctrl;
   this.target=o;this.prediction=y;this.trajectory=route;this.start=this.d.time;
   this.grip=-1;this.lifted=false;this.checked=false;this.stats.tries++;this.note='';
  }

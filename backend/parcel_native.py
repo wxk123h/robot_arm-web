@@ -57,6 +57,38 @@ class Parcel:
         return dict(time=d.time,qpos=d.qpos.tolist(),qvel=d.qvel.tolist(),marks=d.mocap_pos[0,1])
 
 
+def draw_grasp_candidates(scene, preview):
+    scene.ngeom = 0
+    if not isinstance(preview, dict) or preview.get('visible') is not True:
+        return
+    try:
+        x,y,yaw,pitch = (float(preview[key]) for key in ('x','y','yaw','pitch'))
+        active = preview['active']
+    except (TypeError, ValueError, KeyError, OverflowError):
+        return
+    if not all(map(math.isfinite,(x,y,yaw,pitch))) or abs(x)>1.1 or abs(y)>.4 or active not in (-3,0,3):
+        return
+    for angle in (-3,0,3):
+        heading = yaw
+        tilt = math.radians(pitch+angle)
+        c,s = math.cos(heading),math.sin(heading)
+        def point(u,v,z=.103):
+            h=z-.103
+            u,h = math.cos(tilt)*u-math.sin(tilt)*h,math.sin(tilt)*u+math.cos(tilt)*h
+            return np.array([x+c*u-s*v,y+s*u+c*v,.103+h])
+        color = np.array([0,.93,.34,1] if angle==active else [.67,.28,1,.55],dtype=np.float32)
+        for a,b in ((point(-.035,0),point(.035,0)),
+                    (point(-.035,-.025),point(-.035,.025)),
+                    (point(.035,-.025),point(.035,.025)),
+                    (point(0,0),point(0,0,.143))):
+            if scene.ngeom >= scene.maxgeom:
+                return
+            g = scene.geoms[scene.ngeom]
+            mj.mjv_initGeom(g,mj.mjtGeom.mjGEOM_CAPSULE,np.zeros(3),np.zeros(3),np.eye(3).ravel(),color)
+            mj.mjv_connector(g,mj.mjtGeom.mjGEOM_CAPSULE,.0018 if angle==active else .001,a,b)
+            scene.ngeom += 1
+
+
 def main():
     output = os.fdopen(os.dup(1),'w',buffering=1)
     os.dup2(2,1)
@@ -85,6 +117,8 @@ def main():
             state = world.step(frame) if 'q' in frame else {}
             with view.lock():
                 mj.mj_copyData(display, world.m, world.d)
+                if 'grasp' in frame or frame.get('reset'):
+                    draw_grasp_candidates(view.user_scn,frame.get('grasp'))
             view.sync(state_only=True)
             print(json.dumps(state,allow_nan=False),file=output)
 

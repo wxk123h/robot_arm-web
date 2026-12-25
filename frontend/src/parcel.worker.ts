@@ -1,6 +1,6 @@
 import init from '@mujoco/mujoco';
 import url from '@mujoco/mujoco/mujoco.wasm?url';
-import {Station,allowedRates} from './parcel';
+import {Station,allowedRates,graspAngles} from './parcel';
 
 let receive=(msg:any)=>{};
 self.onmessage=({data})=>{
@@ -24,7 +24,7 @@ async function boot({p,base,native}:any){
  }));
  const m=mj.MjModel.from_xml_path('/'+p.xml),d=new mj.MjData(m);
  const station=new Station(mj,m,d,p);
- let paused=true,pending:any,reset=false;
+ let paused=true,pending:any,reset=false,showGrasp=true,previewDirty=false;
  let resolve:(v:any)=>void;
  function rpc(msg:any){
   return new Promise<any>(res=>{resolve=res;postMessage({rpc:msg});});
@@ -32,7 +32,7 @@ async function boot({p,base,native}:any){
  function render(){
   const frames=p.visuals.moving.map((i:number)=>[...d.geom_xpos.slice(i*3,i*3+3),...d.geom_xmat.slice(i*9,i*9+9)]);
   const {stats,phase,items,rgb,note,target,prediction,contactTime,auto,feeding,speed}=station;
-  postMessage({frames,stats,phase,items,rgb,note,target,prediction,contactTime,auto,feeding,speed,time:d.time,paused});
+  postMessage({frames,stats,phase,items,rgb,note,target,prediction,contactTime,auto,feeding,speed,grasp:station.graspPreview(),time:d.time,paused});
  }
  receive=msg=>{
   switch(msg.type){
@@ -46,6 +46,14 @@ async function boot({p,base,native}:any){
      if(pending)pending.armRate=msg.value;
     }
     break;
+   case 'graspAngle':
+    previewDirty=true;
+    if(graspAngles.includes(msg.value)){
+     station.cfg.graspAngle=msg.value;
+     if(pending)pending.graspAngle=msg.value;
+    }
+    break;
+   case 'graspPreview':showGrasp=msg.visible===true;previewDirty=true;break;
    case 'apply':pending=msg.cfg;break;
    case 'add':station.add(msg.white);paused=false;break;
    case 'hold':paused=true;break;
@@ -66,10 +74,10 @@ async function boot({p,base,native}:any){
   if(pending&&!station.target){Object.assign(station.cfg,pending);pending=null;}
   if(!paused){
    const action=station.tick();
-   if(native)station.sync(action,await rpc(action));
+   if(native){previewDirty=false;station.sync(action,await rpc({...action,grasp:showGrasp?station.graspPreview():null}));}
    else station.advance(action);
    last=start;
-  }else if(native&&start-last>3000){await rpc({});last=start;}
+  }else if(native&&(previewDirty||start-last>3000)){previewDirty=false;await rpc({grasp:showGrasp?station.graspPreview():null});last=start;}
   render();
   setTimeout(()=>void loop().catch(fail),Math.max(1,(paused?120:40)-(performance.now()-start)));
  }

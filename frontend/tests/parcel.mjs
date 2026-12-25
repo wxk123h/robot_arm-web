@@ -27,6 +27,7 @@ for line in sys.stdin: print(json.dumps(w.step(json.loads(line))))`,robot],{cwd:
   if(!continuous)s.add(true);
   const speed=+(process.env.SPEED??40);
   s.cfg.armRate=+(process.env.RATE||5);s.cfg.speed=speed;s.cfg.direction=+(process.env.DIR??1);s.cfg.strategy=process.env.STRATEGY||'follow';
+  s.cfg.graspAngle=Number(process.env.GRASP_ANGLE??0);
   const steps=Math.ceil((8+(speed?212/speed:0))/.04);
   let err=0,peak={};
   for(let i=0;i<(continuous?2040:steps*2);i++){

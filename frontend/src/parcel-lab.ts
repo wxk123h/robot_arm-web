@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js';
 import {nativeScene} from './native-scene';
-import {defaults,allowedRates} from './parcel';
+import {defaults,allowedRates,graspAngles} from './parcel';
 import {width,height} from './parcel-camera';
 import {parcelBlocks} from './parcel-blocks';
 import './parcel.css';
@@ -30,6 +30,7 @@ export async function openParcel(robot:string,native:boolean,api:Api,ready:()=>b
  <button data-act="pause">启动 / 暂停</button><button data-act="stop">本轮后停止</button>
  <button data-act="white">添加白袋</button><button data-act="black">添加黑袋</button>
  <button data-act="feed">启动上料</button><button data-act="reset">重置工位</button></div>
+ <h3>GraspNet · 几何候选</h3><label>夹取倾角<select name="graspAngle">${graspAngles.map((a,i)=>`<option value="${a}" ${a===0?'selected':''}>候选 ${i+1} · 倾角偏移 ${a}°</option>`).join('')}</select></label><label><input type="checkbox" name="graspCandidates" checked>显示抓取候选</label><small>候选由 RGB-D 点云主方向生成，绿线为当前夹取方向，紫线为备选方向。选择从下一次抓取生效，不含神经网络推理。</small>
  <h3>抓取实验</h3>
  <label>抓取策略<select name="strategy"><option value="follow">预测＋随动</option><option value="predict">预测拦截</option><option value="fixed">固定拦截点</option><option value="none">无补偿</option></select></label>
  <label>带面方向<select name="direction"><option value="1">向右 →</option><option value="-1">向左 ←</option></select></label>
@@ -46,6 +47,8 @@ export async function openParcel(robot:string,native:boolean,api:Api,ready:()=>b
  if(!native)toolbar.inert=true;
  const el=<E extends HTMLElement=HTMLElement>(s:string)=>root.querySelector<E>(s)!;
  const readout=el('.parcel-readout'),panel=el('.parcel-editor'),view=el('.parcel-view');
+ el<HTMLSelectElement>('[name=graspAngle]').onchange=e=>worker?.postMessage({type:'graspAngle',value:Number((e.target as HTMLSelectElement).value)});
+ el<HTMLInputElement>('[name=graspCandidates]').onchange=e=>worker?.postMessage({type:'graspPreview',visible:(e.target as HTMLInputElement).checked});
  const image=el<HTMLCanvasElement>('.parcel-camera canvas').getContext('2d')!;
  const instance=robot+'-'+Date.now();
  const rpc=async(msg:object)=>(await api('/api/parcel','POST',{...msg,instance})).json();
@@ -76,6 +79,12 @@ export async function openParcel(robot:string,native:boolean,api:Api,ready:()=>b
  scene.add(light,new T.HemisphereLight(0xffffff,0xc3d1e3,1.65));
  const marker=new T.Group();scene.add(marker);
  const outline=new T.EdgesGeometry(new T.BoxGeometry(.091,.046,.036));
+ const graspLayer=new T.Group();scene.add(graspLayer);
+ const graspLines=graspAngles.map((_,index)=>{
+  const pts=[new T.Vector3(-.035,0,.012),new T.Vector3(.035,0,.012),new T.Vector3(-.035,-.025,.012),new T.Vector3(-.035,.025,.012),new T.Vector3(.035,-.025,.012),new T.Vector3(.035,.025,.012),new T.Vector3(0,0,.012),new T.Vector3(0,0,.052)];
+  const g=new T.LineSegments(new T.BufferGeometry().setFromPoints(pts),new T.LineBasicMaterial({color:index===1?0x00ed56:0xab47ff,transparent:true,opacity:index===1?1:.48,depthTest:false}));
+  g.renderOrder=101;graspLayer.add(g);return g;
+ });
  const frames=[0x2de5ea,0xffbd35].map(color=>{
   const box=new T.LineSegments(outline,new T.LineBasicMaterial({color,depthTest:false}));
   box.renderOrder=100;marker.add(box);return box;
@@ -101,7 +110,7 @@ export async function openParcel(robot:string,native:boolean,api:Api,ready:()=>b
   if(closed)return;
   closed=true;clearInterval(guard);worker?.terminate();resize.disconnect();
   if(opened)void rpc({close:true}).catch(()=>{});
-  assets?.dispose();controls.dispose();outline.dispose();frames.forEach(f=>f.material.dispose());
+  assets?.dispose();controls.dispose();outline.dispose();frames.forEach(f=>f.material.dispose());graspLines.forEach(f=>{f.geometry.dispose();f.material.dispose();});
   if(!native)toolbar.inert=false;
   renderer.dispose();renderer.forceContextLoss();blocks?.dispose();root.remove();
  }
@@ -111,7 +120,7 @@ export async function openParcel(robot:string,native:boolean,api:Api,ready:()=>b
   readout.textContent=String(e)+'　请退出后重新打开';
  }
  function config(){
-  const cfg={...defaults};
+  const cfg={...defaults,graspAngle:Number(el<HTMLSelectElement>('[name=graspAngle]').value)};
   for(const [key] of settings){
    const input=el<HTMLInputElement>('[name='+key+']');
    if(!input.reportValidity())throw Error('请检查参数范围');
@@ -127,6 +136,17 @@ export async function openParcel(robot:string,native:boolean,api:Api,ready:()=>b
   lock(false);assets!.update(v.frames);
   const o=v.target??v.items[0],s=v.stats;
   marker.visible=el<HTMLInputElement>('[name=markers]').checked&&!!o;
+  const preview=v.grasp;
+  graspLines.forEach((line,i)=>{
+   line.visible=el<HTMLInputElement>('[name=graspCandidates]').checked&&!!preview?.visible;
+   if(preview){
+    line.position.set(preview.x,preview.y,.091);
+    line.rotation.set(0,-(preview.pitch+graspAngles[i])*Math.PI/180,preview.yaw,'ZYX');
+    const selected=graspAngles[i]===preview.active;
+    line.material.color.setHex(selected?0x00ed56:0xab47ff);
+    line.material.opacity=selected?1:.48;
+   }
+  });
   const y=o?o.y+(v.time-o.time)*v.speed:0;
   if(o){
    frames.forEach((box,i)=>{
@@ -169,7 +189,7 @@ export async function openParcel(robot:string,native:boolean,api:Api,ready:()=>b
   if(!action)return;
   try{
    if(action==='close')return close();
-   if(action==='reset'){slider.value=String(defaults.armRate);sliderRate=defaults.armRate;worker?.postMessage({type:'armRate',value:defaults.armRate});}
+   if(action==='reset'){el<HTMLSelectElement>('[name=graspAngle]').value='0';slider.value=String(defaults.armRate);sliderRate=defaults.armRate;worker?.postMessage({type:'armRate',value:defaults.armRate});}
    if(action==='home')return home();
    if(action==='blocks'){
     panel.hidden=false;blocks??=parcelBlocks(el('.parcel-editor>div'),robot);return;
