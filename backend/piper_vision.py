@@ -279,6 +279,12 @@ class PiperVisionDriver:
         self.measured = self._call('step', count,self.target.tolist(),self.speed,self.force)
         self.error = self.measured['error']
 
+    def start_drive(self, operation, target=None):
+        if self.scene != 'park':
+            raise ProgramError('PIPER_VISION_MODE','车辆导航仅适用于 SCOUT MINI 园区。')
+        with self.lock:
+            return self._call('start_drive',operation,target)
+
     def reset(self,layout='standard'):
         if layout not in LAYOUTS:
             raise ProgramError('PIPER_VISION_LAYOUT','请选择标准或移位工位。')
@@ -319,7 +325,10 @@ class PiperVisionDriver:
     def scene_state(self):
         with self.lock:
             objects = {}
-            for name,(shape,_,sizes,_) in OBJECTS.items():
+            specs = ({'red':('cylinder',np.array([.027,.014,0.])),
+                      'blue':('box',np.array([.100,.092,.074]))} if self.scene=='park' else
+                     {name:(shape,sizes) for name,(shape,_,sizes,_) in OBJECTS.items()})
+            for name,(shape,sizes) in specs.items():
                 sample = self.measured['objects'][name]
                 rotation = Rotation.from_quat(sample['quat']).as_matrix()
                 if shape == 'box':
@@ -327,9 +336,13 @@ class PiperVisionDriver:
                 else:
                     axis = rotation[:,2]
                     extent = np.abs(axis)*sizes[1]+np.sqrt(np.maximum(0,1-axis**2))*sizes[0]
-                objects[name] = {**sample,
+                obj = {**sample,
                                  'clearance_mm':float((sample['xyz'][2]-extent[2]-TABLE_Z)*1000),
                                  'footprint_half_m':extent[:2].tolist()}
+                if self.scene=='park' and name=='blue':
+                    grasp_offset=rotation@np.array([0.,0.,.054])
+                    obj['grasp_xyz']=(np.asarray(sample['xyz'])+grasp_offset).tolist()
+                objects[name] = obj
             return {'scene':self.scene,'base':self.measured.get('base',[]),'docked':self.measured.get('docked',True),'layout':self.layout,'time':self.measured['time'],
                     'tcp_m':self.measured['tcp'],'objects':objects,
                     'collision':self.measured.get('collision'),'cameras':self.measured.get('cameras',[]),

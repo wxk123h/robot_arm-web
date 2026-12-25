@@ -53,7 +53,7 @@ export class VisionWorkcellPanel {
       '<small>可选组件 · 未安装原生 MuJoCo 时可使用浏览器工位</small>' +
       '<select id="native-scene" aria-label="原生仿真场景"><option value="desk">桌面工位</option><option value="parcel">原生工厂 · 快递动态分拣</option></select>' +
       '<div class="vision-actions"><button id="vision-enable" class="primary">打开原生窗口</button>' +
-      '<button id="vision-reset">重置摆位</button><button id="vision-disable">退出工位</button></div>' +
+      '<button id="vision-reset">重置摆位</button><button id="vision-disable">退出工位</button><button id="vision-park-task" class="primary" hidden>固定路线投放到 03 仓库</button></div>' +
       '<p id="vision-status" aria-live="polite"></p><div id="vision-output" hidden>' +
       '<div class="vision-actions">' +
       '<button id="vision-recover" class="primary">解除碰撞并归零</button></div>' +
@@ -89,6 +89,7 @@ export class VisionWorkcellPanel {
     this.el('#vision-disable').onclick = () => void this.action('disable');
     this.el('#vision-reset').onclick = () => void this.action('reset');
     this.el('#vision-grasp').onclick = () => void this.action('grasp');
+    this.el('#vision-park-task').onclick = () => void this.action('park_task');
     this.el('#vision-recover').onclick = () => void this.action('recover');
     this.el<HTMLSelectElement>('#vision-color').onchange = () => this.paintFrame();
     this.update();
@@ -131,6 +132,12 @@ export class VisionWorkcellPanel {
       this.el<HTMLButtonElement>('#vision-'+id).disabled = !editable || (id === 'grasp' && !!state?.err);
     }
     const display = state?.vision?.display;
+    const task=this.el<HTMLButtonElement>('#vision-park-task');
+    task.hidden=!active||scene.value!=='park';
+    task.disabled=!editable||!!state?.err;
+    this.el('#vision-color').closest('.vision-actions')!.toggleAttribute('hidden',scene.value==='park');
+    this.el('#native-grasp').hidden=!allowed||scene.value==='park';
+
     this.el<HTMLFieldSetElement>('.vision-display').disabled = !allowed || !display || versionMismatch || this.pending || this.changingDisplay;
     if (display && !this.changingDisplay) {
       this.el<HTMLSelectElement>('#vision-theme').value = display.theme;
@@ -142,11 +149,11 @@ export class VisionWorkcellPanel {
     const recovery = this.el<HTMLButtonElement>('#vision-recover');
     recovery.disabled = !allowed || versionMismatch || this.pending || !!state?.estop || !state?.vision?.collision ||
       state?.target_plan?.status === 'rehearsing';
-    const activity = state?.run.operation === 'vision-grasp' ? state.run : null;
+    const activity = state?.run.operation && ['vision-grasp','park-warehouse03'].includes(state.run.operation) ? state.run : null;
     this.el('#vision-status').textContent = !allowed ? '请在拥有控制权的 PiPER、PiPER X 或 NERO 纯仿真窗口中操作。'
       : versionMismatch ? '工位接口版本不一致，请重启 Piper 网页服务并刷新页面。'
       : (this.pending ? '正在处理工位请求…' : this.message) || state?.err
-        || (activity?.status === 'completed' ? '抓放通过。控制权已归还网页。' : activity?.status === 'stopped'
+        || (activity?.status === 'completed' ? (activity.operation==='park-warehouse03'?activity.vision_phase:'抓放通过。控制权已归还网页。') : activity?.status === 'stopped'
           ? '视觉抓放已停止。' : activity?.vision_phase)
         || (active ? '已连接原生窗口。可在网页拖动 TCP、调节关节或运行积木。' : '打开独立的 MuJoCo 窗口，加载当前机型的 URDF 工位。');
     const list = this.el('#vision-checkpoints');

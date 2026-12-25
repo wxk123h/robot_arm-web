@@ -33,8 +33,8 @@ def export_visuals(out, model, data, xml, excluded, *, include_arm=False):
         name = model.geom(i).name
         if i in excluded or model.geom_rgba[i, 3] == 0:
             continue
-        if not include_arm and body and parent not in ("scout", "console", "camera_link", "camera_stand_link",
-                                    "overhead_d435", "overhead_camera") and "wheel" not in parent:
+        if not include_arm and body and parent not in ("scout", "console", "blue", "camera_link", "camera_stand_link",
+                                    "overhead_d435", "overhead_camera") and "wheel" not in parent and not name.startswith("park_part_"):
             continue
         material = int(model.geom_matid[i])
         mat = model.material(material).name if material >= 0 else ""

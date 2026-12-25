@@ -663,9 +663,9 @@ class Runtime:
             await self.delay(.02, ctx)
         raise ProgramError('PIPER_VISION_RELEASE', '夹爪未张开到位，已停止。')
 
-    async def move(self,qs,ctx,*,sim_zero=False):
+    async def move(self,qs,ctx,*,sim_zero=False,arrival_tolerance=None):
         pos=0.;driver=self.driver;self.in_motion=True
-        tolerance=1e-5 if sim_zero else self.settings.tolerance
+        tolerance=1e-5 if sim_zero else (self.settings.tolerance if arrival_tolerance is None else arrival_tolerance)
         final_q=qs[-1]
         outside=np.flatnonzero(np.max(np.abs(qs-final_q),axis=1)>tolerance)
         tail_start=int(outside[-1])+1 if outside.size else 0

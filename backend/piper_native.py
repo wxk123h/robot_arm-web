@@ -237,7 +237,22 @@ class NativeWorkcell:
         self.display = WorkcellDisplay(mujoco, self.model, self.direction)
         self.joints = np.array([self.model.joint(name).qposadr[0] for name in self.joint_names])
         self.pad = [self.model.geom('left_pad').id,self.model.geom('right_pad').id]
-        self.objects = {name:self.model.geom(name).id for name in OBJECTS}
+        object_names = ('red', 'blue') if self.park else tuple(OBJECTS)
+        self.objects = {name:self.model.geom(name).id for name in object_names}
+        self.park_collision_geoms = ({i for i in range(self.model.ngeom)
+                                      if self.model.geom(i).name == 'blue_body'} if self.park else set())
+        self.park_arm_geoms = ({i for i in range(self.model.ngeom)
+                                if self.model.geom(i).name.endswith('_collision')} if self.park else set())
+        self.park_attached = False
+        self.park_relative = np.eye(4)
+        if self.park:
+            self.park_blue_body = self.model.body('blue').id
+            self.park_arm_body = self.model.body('link6').id
+            anchor = self.model.body('park_grasp_anchor').id
+            self.park_anchor_mocap = int(self.model.body_mocapid[anchor])
+            joint = int(self.model.body_jntadr[self.park_blue_body])
+            self.park_blue_qpos = int(self.model.jnt_qposadr[joint])
+            self.park_blue_dof = int(self.model.jnt_dofadr[joint])
         self.cameras = {name:self.model.camera(name).id for name in ('overhead','wrist')}
         if self.park:
             mujoco.mj_forward(self.model,self.data)
@@ -248,6 +263,8 @@ class NativeWorkcell:
         self.work_surfaces = {self.model.geom('desk').id}
         self.work_surfaces.update(i for i in range(self.model.ngeom)
                                   if self.model.geom(i).name.startswith(('tray_floor','tray_rim_')))
+        if self.park:
+            self.work_surfaces.add(self.model.geom('chassis_stand').id)
         self.renderer = self.viewer = self.sensor_options = None
         self.rgb_windows = {}
         self.rgb_sequence = 0
@@ -330,7 +347,8 @@ class NativeWorkcell:
                 self.viewer.full()
         self.data.qpos[self.joints] = q
         self.data.ctrl[:len(self.joints)] = q
-        for name, offset in zip(OBJECTS, offsets):
+        object_names = ('red', 'blue') if self.park else tuple(OBJECTS)
+        for name, offset in zip(object_names, offsets):
             body = self.model.body(name).id
             joint = self.model.body_jntadr[body]
             address = self.model.jnt_qposadr[joint]
@@ -339,7 +357,44 @@ class NativeWorkcell:
         self.error = self.collision = None
         self.boxes = {}
         self.mj.mj_forward(self.model,self.data)
+        self.sync_park_grasp()
         return self.snapshot()
+
+    def sync_park_grasp(self, data=None):
+        if not self.park:
+            return
+        data = self.data if data is None else data
+        blue = data.body('blue')
+        arm = data.body('link6')
+        target_width = data.ctrl[self.dof]-data.ctrl[self.dof+1]
+        if self.park_attached and target_width > .02:
+            self.park_attached = False
+        elif not self.park_attached and target_width < .01:
+            force = np.empty(6)
+            touched = [False,False]
+            for i,contact in enumerate(data.contact):
+                a,b = contact.geom
+                if self.objects['blue'] not in (a,b):
+                    continue
+                for side,pad in enumerate(self.pad):
+                    if pad in (a,b) and contact.efc_address >= 0:
+                        self.mj.mj_contactForce(self.model,data,i,force)
+                        touched[side] |= force[0] > .08
+            if all(touched):
+                self.park_relative = np.linalg.inv(self.rigid_transform(arm.xpos,arm.xmat))@self.rigid_transform(blue.xpos,blue.xmat)
+                self.park_attached = True
+        if self.park_attached:
+            transform = self.rigid_transform(arm.xpos,arm.xmat)@self.park_relative
+            data.qpos[self.park_blue_qpos:self.park_blue_qpos+3] = transform[:3,3]
+            quat = Rotation.from_matrix(transform[:3,:3]).as_quat()
+            data.qpos[self.park_blue_qpos+3:self.park_blue_qpos+7] = quat[[3,0,1,2]]
+            data.qvel[self.park_blue_dof:self.park_blue_dof+6] = 0
+            anchor_pos,anchor_quat = transform[:3,3],quat[[3,0,1,2]]
+            self.mj.mj_forward(self.model,data)
+        else:
+            anchor_pos,anchor_quat = blue.xpos.copy(),blue.xquat.copy()
+        self.data.mocap_pos[self.park_anchor_mocap] = anchor_pos
+        self.data.mocap_quat[self.park_anchor_mocap] = anchor_quat
 
     def hold(self, stop_gripper=False):
         if self.drive and self.drive.task:
@@ -348,9 +403,13 @@ class NativeWorkcell:
         self.data.ctrl[:count] = self.data.qpos[self.joints[:count]]
 
     def unexpected_contact(self, *, allow_grasp=True, data=None):
-        allowed = self.work_surfaces | set(self.objects.values()) | set(self.pad)
+        allowed = self.work_surfaces | set(self.objects.values()) | set(self.pad) | self.park_collision_geoms
+        warehouse = {i for i in range(self.model.ngeom) if self.model.geom(i).name.startswith('warehouse03_')} if self.park else set()
         for contact in (self.data if data is None else data).contact:
             a,b = contact.geom
+            if self.park_attached and ((a in self.park_collision_geoms and b in self.park_arm_geoms) or
+                                       (b in self.park_collision_geoms and a in self.park_arm_geoms)):
+                continue
             if contact.efc_address < 0 or min(a,b) < 0:
                 continue
             if self.park and {self.model.geom(i).name for i in (a,b)} & {'road'} and any(
@@ -362,6 +421,8 @@ class NativeWorkcell:
                 other = b if a in self.objects.values() else a
                 if self.model.geom(other).name in ('link7_collision','link8_collision'):
                     continue
+            if self.park and ((a in self.objects.values() and b in warehouse) or (b in self.objects.values() and a in warehouse)):
+                continue
             pad_contact = any(pad in (a,b) for pad in self.pad)
             if a not in allowed or b not in allowed or (
                 pad_contact and (a in self.work_surfaces or b in self.work_surfaces or not allow_grasp)
@@ -407,7 +468,9 @@ class NativeWorkcell:
         for _ in range(count):
             self.data.ctrl[:self.dof] += np.clip(target[:self.dof]-self.data.ctrl[:self.dof],-max_change,max_change)
             self.data.ctrl[self.dof:len(self.joints)] = target[self.dof:]
+            self.sync_park_grasp()
             self.mj.mj_step(self.model,self.data)
+            self.sync_park_grasp()
             self.display.remember_tcp(self.data)
             if collision := self.unexpected_contact():
                 self.collision = collision
@@ -418,6 +481,12 @@ class NativeWorkcell:
             self.error = 'MuJoCo 数值求解中止。'
         self.mj.mj_forward(self.model,self.data)
         return self.snapshot()
+
+    def start_drive(self,op,target=None):
+        if not self.park or self.drive is None:
+            raise ValueError('固定路线任务仅适用于 SCOUT MINI 园区。')
+        value=self.drive.start(op,target)
+        return None if value is None else list(value)
 
     def snapshot(self):
         data = self.data
@@ -440,6 +509,7 @@ class NativeWorkcell:
                               'forces_n':forces,'speed_m_s':float(np.linalg.norm(velocity[3:])),
                               'angular_speed_rad_s':float(np.linalg.norm(velocity[:3]))}
         return {'docked':self.drive is None or self.drive.docked(),
+                'driving':bool(self.drive and self.drive.task),
                 'base':self.drive.pose().tolist() if self.drive else [],
                 'q':data.qpos[self.joints].tolist(),'tcp':tcp.xpos.tolist(),'objects':measured,
                 'time':data.time,'error':self.error,'collision':self.collision,
@@ -676,7 +746,7 @@ def main():
                     respond()
                     break
                 with world.viewer.lock() if world.viewer else nullcontext():
-                    method = {'reset':world.reset,'step':world.step,'hold':world.hold,'frame':world.frame,
+                    method = {'reset':world.reset,'step':world.step,'hold':world.hold,'frame':world.frame,'start_drive':world.start_drive,
                               'overlay':world.set_overlay,'display':world.configure_display,
                               'recover_zero':world.recover_zero}[command]
                     respond(method(*args))

@@ -51,9 +51,19 @@ def export(park=None, robot_id="piper"):
                     actuator.set("forcerange", "-3 3")
         attach_wrist(arm, folder, profile)
         if park:
+            for actuator in arm.findall("actuator/position"):
+                if actuator.get("joint") in jaw_names("piper"):
+                    actuator.set("forcerange", "-3 3")
+            for name in ("left_pad", "right_pad"):
+                pad = arm.find(f".//geom[@name='{name}']")
+                if pad is not None:
+                    pad.set("friction", "5 .02 .002")
             with scene_directory(Path(park.__file__).parent):
                 park.vehicle(arm, folder)
+                park.replace_workpieces(arm, folder)
                 park.park(arm.find("worldbody"))
+                # Browser attachment follows link6 directly, never constrain the released part.
+                arm.find(".//weld[@name='park_blue_grasp']").set("active", "false")
         else:
             attach_overhead_housing(arm)
             add_platform(arm, folder)
@@ -80,13 +90,16 @@ def export(park=None, robot_id="piper"):
     q = np.r_[np.deg2rad(WORKCELL_HOME[robot_id]), .03, -.03]
     d.qpos[m.jnt_qposadr[ids]] = d.ctrl[:len(ids)] = q
     base = [int(m.joint(n).qposadr[0]) for n in ("x", "y", "yaw")] if park else []
+    warehouse = [i for i in range(m.ngeom) if m.geom(i).name.startswith('warehouse03_')] if park else []
     if park:
         d.qpos[base[:2]] = park.HOME
     mujoco.mj_forward(m, d)
+    object_names = ('red', 'blue') if park else tuple(OBJECTS)
+    layouts = {'standard': [[0, 0, 0], [0, 0, 0]]} if park else LAYOUTS
     geoms = []
     for i in range(m.ngeom):
         name = m.geom(i).name
-        if name in OBJECTS or name.startswith(("desk", "tray_")):
+        if name in object_names or name == 'chassis_stand' or name.startswith(("desk", "tray_")):
             geoms.append(dict(id=i, name=name, size=m.geom_size[i].tolist(),
                               color=m.geom_rgba[i].tolist(), cylinder=name=="yellow"))
     profile["urdf"] = "." + profile["urdf"]
@@ -101,11 +114,22 @@ def export(park=None, robot_id="piper"):
                     version=mujoco.__version__, config=config, state=dict(runtime.state(), t=0),
                     assets=assets, xml="desk.xml", geoms=geoms, q=q.tolist(),
                     joints=names, addresses=m.jnt_qposadr[ids].tolist(),
-                    tcp=m.site("tcp").id, layouts=LAYOUTS,
+                    tcp=m.site("tcp").id, layouts=layouts,
                     cameras={k:m.camera(k).id for k in ("overhead","wrist")},
                     fingers=[m.geom(n+"_collision").id for n in ("link7","link8")] if robot_id=="piper" else [],
                     pads=[m.geom(n+"_pad").id for n in ("left","right")],
-                    objects=[int(m.jnt_qposadr[m.body_jntadr[m.body(n).id]]) for n in OBJECTS])
+                    objects=[int(m.jnt_qposadr[m.body_jntadr[m.body(n).id]]) for n in object_names])
+    if park:
+        manifest['grasp_offsets'] = {'red':[0,0,0], 'blue':[0,0,.054]}
+    if park:
+        manifest["warehouse"] = warehouse
+        manifest['warehouse_floor'] = m.geom('warehouse03_box').id
+        manifest["park_collision_geoms"] = [i for i in range(m.ngeom)
+            if m.geom(i).name == 'blue_body']
+        manifest["park_arm_geoms"] = [i for i in range(m.ngeom)
+            if m.geom(i).name.endswith('_collision')]
+        manifest["park_weld_id"] = int(mujoco.mj_name2id(
+            m, mujoco.mjtObj.mjOBJ_EQUALITY, 'park_blue_grasp'))
     (out / "manifest.json").write_text(json.dumps(manifest, allow_nan=False))
     if park:
         mujoco.mj_step(m,d,nstep=250)

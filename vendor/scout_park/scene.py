@@ -20,6 +20,8 @@ DARK = '.13 .18 .22 1'
 WHITE = '.85 .88 .89 1'
 GOLD = '.98 .60 .08 1'
 TEAL = '.06 .49 .50 1'
+WORKPIECE_NAMES = ('red', 'blue')
+WAREHOUSE03 = (3.0, -3.40)
 
 def box(parent,pos,size,color,name=None,solid=False):
     g=E(parent,'geom',type='box',size=xyz(size),pos=xyz(pos),rgba=color,
@@ -28,7 +30,7 @@ def box(parent,pos,size,color,name=None,solid=False):
         g.set('name',name)
     return g
 
-def meshes(asset,path,work):
+def meshes(asset,path,work,prefix=''):
     # The two upstream Collada files use identity nodes, Z up and metre units.
     root=ET.parse(path)
     groups={}
@@ -40,7 +42,7 @@ def meshes(asset,path,work):
             indices=np.fromstring(tri.find('{*}p').text,sep=' ',dtype=int)[::len(tri.findall('{*}input'))]
             groups.setdefault(tuple(color.round(2)),[]).append(vertices[indices].reshape(-1,3,3))
     for i,(color,parts) in enumerate(groups.items()):
-        name=path.stem+str(i)
+        name=prefix+path.stem+str(i)
         faces=np.vstack(parts)
         records=np.zeros(len(faces),dtype=[('normal','<f4',3),('points','<f4',(3,3)),('attr','<u2')])
         records['points']=faces
@@ -125,7 +127,68 @@ def vehicle(root,work):
           friction='.36 .001 .0001',priority='2',condim='3',solref='.005 1')
         E(root.find('actuator'),'velocity',joint=name,kv='28',forcerange='-18 18')
 
+def replace_workpieces(root, work):
+    """Add a standalone tire and the white miniature chassis on its black stand."""
+    world = root.find('worldbody')
+    for name in ('red', 'blue', 'yellow'):
+        body = world.find(f"body[@name='{name}']")
+        if body is not None:
+            world.remove(body)
+    def add_wheel():
+        # Desk top is z=.062 m. The free wheel's collision cylinder has a
+        # 14 mm half-height, so this leaves it resting directly on the desk.
+        name='red';body=E(world,'body',name=name,pos=xyz([.36,-.02,.076]))
+        E(body,'freejoint')
+        # Explicit inertia excludes decorative meshes from the payload mass.
+        E(body,'inertial',pos='0 0 0',mass='.032',diaginertia='.00000792 .00000792 .000011664')
+        for part in meshes(root.find('asset'),Path('scout/meshes/wheel.dae'),work,'workpiece_red_'):
+            mesh=root.find(f"asset/mesh[@name='{part['mesh']}']")
+            if mesh is not None:mesh.set('scale','.38 .38 .38')
+            part.update(name=f"park_part_{name}_{part['mesh']}",rgba='.018 .020 .023 1',contype='0',conaffinity='0')
+            E(body,'geom',**part)
+        E(body,'geom',name='red',type='cylinder',size='.027 .014',
+          rgba='0 0 0 0',mass='.032',friction='4 .03 .002',contype='4',conaffinity='15')
+    def beam(body,name,pos,size,*,collision=False):
+        E(body,'geom',name=name,type='box',pos=xyz(pos),size=xyz(size),
+          rgba='0 0 0 0' if collision else '.018 .020 .023 1',mass='.040' if collision else '0',
+          friction='4 .03 .002' if collision else '.8 .01 .001',
+          contype='4' if collision else '0',conaffinity='15' if collision else '0')
+    add_wheel()
+    # The chassis visual is converted from the LIMO mesh used by demo.sh 01.
+    # White chassis on a black stand, with two mounted tires and a centre grasp post.
+    stand_x,stand_y=.15,.14
+    box(world,(stand_x,stand_y,.073),(.18,.12,.011),DARK,'chassis_stand',True)
+    body=E(world,'body',name='blue',pos=xyz([stand_x,stand_y,.150]));E(body,'freejoint')
+    E(body,'inertial',pos='0 0 0',mass='.032',diaginertia='.00010 .00011 .00016')
+    box(body,(0,0,.018),(.085,.060,.006),WHITE)
+    box(body,(.078,0,.006),(.012,.074,.010),WHITE)
+    box(body,(-.078,0,.006),(.012,.074,.010),WHITE)
+    for side in (-1,1):
+        for x in (-.060,.060):
+            E(body,'geom',name=f'blue_tire_{side}_{x}',type='cylinder',
+              pos=xyz([x,side*.073,-.027]),euler='1.5707963267948966 0 0',size='.039 .015',
+              rgba='.025 .030 .035 1',contype='0',conaffinity='0')
+            E(body,'geom',name=f'blue_wheel_hub_{side}_{x}',type='cylinder',
+              pos=xyz([x,side*.089,-.027]),euler='1.5707963267948966 0 0',size='.018 .003',
+              rgba='.38 .42 .44 1',contype='0',conaffinity='0')
+    beam(body,'blue_body',(0,0,-.052),(.080,.054,.010),collision=True)
+    E(body,'geom',name='blue',type='box',pos='0 0 .052',size=xyz([.014,.014,.034]),
+      rgba='0 0 0 0',mass='.060',friction='100 .2 .01',contype='4',conaffinity='15')
+    E(body,'geom',name='blue_grasp_post',type='box',pos='0 0 .052',size=xyz([.014,.014,.034]),
+      rgba='.035 .045 .052 1',contype='0',conaffinity='0')
+    E(world,'body',name='park_grasp_anchor',pos='.15 .14 .150',mocap='true')
+    equality=ET.SubElement(root,'equality')
+    E(equality,'weld',name='park_blue_grasp',body1='park_grasp_anchor',body2='blue',
+      relpose='0 0 0 1 0 0 0')
+
+
 def park(w):
+    desk=w.find("geom[@name='desk']")
+    desk.set('pos','0.334 -0.05 0.046');desk.set('size','0.30 0.35 0.016')
+    for geom in w.findall('geom'):
+        if not geom.get('name','').startswith('tray_'):
+            continue
+        pos=np.fromstring(geom.get('pos'),sep=' ');pos[0]+=.10;geom.set('pos',xyz(pos))
     E(w,'geom',type='plane',name='road',pos=xyz([0,0,GROUND]),size='15 15 .1',rgba='.30 .35 .39 1')
     def block(x,y,z,a,b,h,c,*args):
         return box(w,(x,y,GROUND+z),(a,b,h),c,*args)
@@ -159,13 +222,21 @@ def park(w):
     for side in (-1,1):
         y=side*4.8
         for x in (-7,-2,3):
-            block(x,y,1.7,2.47,1.45,1.7,'.68 .73 .75 1',f'hall{x}_{side}',True)
+            if x == 3 and side == -1:
+                block(x-1.82,y,1.7,.65,1.45,1.7,'.68 .73 .75 1','hall03_left',True)
+                block(x+1.82,y,1.7,.65,1.45,1.7,'.68 .73 .75 1','hall03_right',True)
+            else:
+                block(x,y,1.7,2.47,1.45,1.7,'.68 .73 .75 1',f'hall{x}_{side}',True)
             block(x,y,3.38,2.51,1.54,.12,TEAL)
             for t in np.linspace(-2.3,2.3,15):
                 block(x+t,y-side*1.46,2.62,.14,.025,.28,'.15 .28 .36 1')
-            block(x,y-side*1.47,1.03,1.18,.03,1.03,DARK)
-            for z in np.arange(.1,2,.115):
-                block(x,y-side*1.51,z,1.1,.02,.05,'.47 .55 .59 1')
+            if not (x == 3 and side == -1):
+                block(x,y-side*1.47,1.03,1.18,.03,1.03,DARK)
+                for z in np.arange(.1,2,.115):
+                    block(x,y-side*1.51,z,1.1,.02,.05,'.47 .55 .59 1')
+            else:
+                block(x,y-side*1.51,2.1,1.17,.08,.14,DARK)
+                block(x,-6.18,1.7,1.17,.07,1.7,'.44 .49 .52 1','warehouse03_rear_wall',True)
             block(x,y-side*1.53,2.16,1.33,.19,.035,TEAL)
             block(x,y-side*1.58,2.65,.36,.065,.31,DARK)
             for dx,dz,a,h in [(0,.19,.12,.022),(0,-.19,.12,.022),(-.1,0,.022,.18),(.1,0,.022,.18)]:
@@ -175,6 +246,17 @@ def park(w):
                 block(x+.15+dx,y-side*1.65,2.65+dz,.022 if dx else .12,.01,.096 if dx else .022,GOLD)
             for t in (-1.28,1.28):
                 block(x+t,y-side*1.65,.33,.048,.048,.33,GOLD)
+            if x == 3 and side == -1:
+                # Warehouse 03 stays open and contains one fixed receiving box.
+                box(w,(3.0,-3.88,.014),(.31,.20,.010),DARK,'warehouse03_box',True)
+                # Keep the wheel and chassis in separate marked receiving areas.
+                box(w,(2.78,-3.88,.026),(.12,.15,.003),'.12 .16 .19 1','warehouse03_wheel_pad')
+                box(w,(3.00,-3.88,.026),(.10,.15,.003),'.16 .22 .25 1','warehouse03_chassis_pad')
+                box(w,(3.0,-4.10,-.165),(.26,.045,.179),DARK,'warehouse03_plinth',True)
+                box(w,(2.695,-3.88,.074),(.015,.20,.060),DARK,'warehouse03_side_left',True)
+                box(w,(3.305,-3.88,.074),(.015,.20,.060),DARK,'warehouse03_side_right',True)
+                box(w,(3.0,-3.665,.074),(.31,.015,.060),DARK,'warehouse03_front',True)
+                box(w,(3.0,-4.095,.074),(.31,.015,.060),DARK,'warehouse03_back',True)
         block(-2,side*3,.002,7,.032,.002,GOLD)
     for x in (HOME[0],DOCK[0]):
         for side in (-1,1):
@@ -191,6 +273,7 @@ def build(kin):
         scene_xml(root,u,kin.tcp,kin.profile)
         attach_wrist(root,work,kin.profile)
         vehicle(root,work)
+        replace_workpieces(root, work)
         park(root.find('worldbody'))
         root.find('visual/quality').set('offsamples','4')
         root.find('visual/map').set('zfar','40')

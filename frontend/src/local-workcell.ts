@@ -160,13 +160,13 @@ export class LocalWorkcell {
   this.cancelPick=selectGround(this.viewer,this.world,z,goal=>{
    this.cancelPick=undefined;button.textContent='三维选点';button.setAttribute('aria-pressed','false');
    if(goal&&this.canPick()){
-    this.arrow=selectedPose(this.frame.base,goal);this.drawMap();
+    this.arrow=this.frame.collision?goal:selectedPose(this.frame.base,goal);this.drawMap();
     this.command({type:'drive',destination:'point',point:goal});
    }
   });
  }
  private canPick(){
-  return this.scene==='park'&&!!this.frame&&!this.frame.paused&&!this.frame.collision&&!this.state.estop&&
+  return this.scene==='park'&&!!this.frame&&!this.frame.paused&&!this.state.estop&&
    !this.viewer.dragging&&!this.hasRecording&&!['running','paused'].includes(this.state.run.status)&&
    !!this.panel?.querySelector('#choose-goal')&&!document.hidden;
  }
@@ -381,6 +381,7 @@ export class LocalWorkcell {
     this.meshes=this.p.geoms.map(({size:[x,y,z],color,cylinder}:any)=>{
      const geometry=cylinder?new T.CylinderGeometry(x,x,y*2,36).rotateX(Math.PI/2):new T.BoxGeometry(x*2,y*2,z*2);
      const mesh=new T.Mesh(geometry,new T.MeshStandardMaterial({color:new T.Color().fromArray(color).convertSRGBToLinear()}));
+     mesh.visible=color[3]!==0;
      mesh.castShadow=mesh.receiveShadow=true;mesh.matrixAutoUpdate=false;this.world.add(mesh);return mesh;
     });
    }
@@ -403,7 +404,7 @@ export class LocalWorkcell {
    const {q,gripper,ee,quat,time,collision}=f;
    Object.assign(this.state,{q,gripper,ee,ee_quat:quat,vision:{time,collision,api_version:5},err:collision||null});
    Object.assign(this.state.sim,{q,gripper,enabled:true,source:'mujoco'});
-   this.status=collision||(f.paused?'已暂停':time.toFixed(2)+' s · 接触 '+f.contacts.length);
+   this.status=collision||(f.heldPart>=0&&f.run.status==='stopped'?'已脱离，仍夹持工件。恢复机械臂初始姿态可松开。':f.paused?'已暂停':(f.run.operation==='park-warehouse03'&&f.run.status!=='error'?f.run.vision_phase:undefined)??time.toFixed(2)+' s · 接触 '+f.contacts.length);
    this.emit(this.state);
    this.viewer.applyPhysics(q,gripper,f.jaws);
    this.queueRgb();
@@ -440,12 +441,20 @@ export class LocalWorkcell {
   if(!panel?.querySelector('#web-status'))return;
   this.drawMap();
   panel.querySelector<HTMLButtonElement>('#choose-goal')!.disabled=!this.canPick();
+  panel.querySelector<HTMLButtonElement>('#park-arm-reset')!.disabled=!this.canPick();
+  panel.querySelector<HTMLElement>('#park-recovery')!.hidden=!this.frame?.collision;
   panel.querySelector<HTMLSelectElement>('#native-theme')!.hidden=this.scene==='park';
   const count=panel.querySelector('#obb-count');
   if(count)count.textContent=String(this.boxes.length);
   panel.querySelector('#web-status')!.textContent=this.status+(this.frame?.base.length?' · '+this.frame.base.map((n:number)=>n.toFixed(4)).join(' / '):'');
-  panel.querySelector<HTMLElement>('#nav-controls')!.hidden=this.scene!=='park';
-  panel.querySelectorAll<HTMLButtonElement>('[data-drive],#web-pick,#web-sense,#candidate-angle,#show-candidates,#web-color').forEach(el=>el.disabled=!this.frame||this.state.estop||['running','paused'].includes(this.state.run.status));
+  const park=this.scene==='park';
+  panel.querySelector<HTMLElement>('#nav-controls')!.hidden=!park;
+  const color=panel.querySelector<HTMLSelectElement>('#web-color')!;
+  color.closest('.vision-actions')!.toggleAttribute('hidden',park);
+  for(const key of ['web-layout','show-obb','show-candidates','candidate-angle','candidate-note','detections'])
+   panel.querySelector('#'+key)?.classList.toggle('hidden',park);
+
+  panel.querySelectorAll<HTMLButtonElement>('[data-drive],[data-park-task],#web-pick,#web-sense,#candidate-angle,#show-candidates,#web-color').forEach(el=>el.disabled=!this.frame||!!this.frame.collision||this.state.estop||['running','paused'].includes(this.state.run.status));
   panel.querySelector<HTMLButtonElement>('#web-resume')!.hidden=!this.frame?.paused;
   panel.querySelectorAll<HTMLInputElement>('[data-axis]').forEach((el,i)=>{
    const v=i===this.robot.dof?this.state.gripper:this.state.q[i];
@@ -458,7 +467,9 @@ export class LocalWorkcell {
   this.panel=panel;
   panel.innerHTML=`<section class="vision-workcell"><h3>MuJoCo · ${this.robot.name}</h3>
   <select aria-label="仿真场景" id="web-scene"><option value="desk">${this.robot.name} 桌面工位</option>${this.robot.id==='piper'?'<option value="park">SCOUT MINI + PiPER 工业园区</option>':''}</select>
-  <div id="nav-controls" hidden><div class="vision-actions"><button data-drive="dock">到达抓取区</button><button data-drive="home">返回起点</button></div><button id="choose-goal" class="primary" aria-pressed="false">三维选点</button>
+  <div id="nav-controls" hidden><div class="vision-actions"><button data-drive="dock">到达抓取区</button><button data-park-task>抓取轮子和车架，固定路线投放到 03</button><button data-drive="home">返回起点</button></div><label class="nav-speed">车速 <input id="nav-speed" type="range" min="50" max="135" value="100" step="5"><output>100%</output></label><button id="choose-goal" class="primary" aria-pressed="false">三维选点</button>
+  <button id="park-arm-reset">恢复机械臂初始姿态</button>
+  <small id="park-recovery" hidden>碰撞已停机。三维选点可将底盘移至无碰撞位置。复位仅重置机械臂和夹爪，工件会松开。</small>
   <small>在地面按住左键设置位置，拖出朝向，松开导航。右键取消。</small>
   <details><summary>定点导航</summary>
   <canvas id="park-map" width="400" height="300" title="拖出目标位置和朝向" style="touch-action:none;width:100%;cursor:crosshair"></canvas>
@@ -468,12 +479,12 @@ export class LocalWorkcell {
   <div class="vision-actions"><button id="vision-enable" class="primary">加载 / 重置</button><button id="vision-disable">退出工位</button>
   <button id="web-resume">恢复</button></div><p id="web-status" role="status"></p>
   ${[...this.p.config.limits,this.p.config.gripper_width_limits].map(([a,b],i)=>`<label style="display:grid;grid-template-columns:36px minmax(50px,1fr) 80px;align-items:center;gap:6px;margin:6px 0">${i===this.robot.dof?'夹爪':'J'+(i+1)}<input style="width:100%" type="range" data-axis="${i}" min="${a}" max="${b}" step="0.01"><output style="text-align:right;font-variant-numeric:tabular-nums"></output></label>`).join('')}
-  <div class="vision-actions"><select id="web-color" aria-label="抓取工件"><option value="red">红方块</option><option value="blue">蓝长方块</option><option value="yellow">黄圆柱</option></select>
+  <div class="vision-actions"><select id="web-color" aria-label="抓取工件">${this.scene==='park'?'<option value="red">黑色轮子</option><option value="blue">黑色车架</option>':'<option value="red">红方块</option><option value="blue">蓝长方块</option><option value="yellow">黄圆柱</option>'}</select>
   <button id="web-pick" class="primary">视觉抓放</button><button id="web-sense">采集 RGB-D</button></div>
   <label><input type="checkbox" id="show-frustum"> 相机视锥体</label>
   <label><input type="checkbox" id="show-projection"> 相机投影线</label>
   <label><input type="checkbox" id="show-obb" ${this.showBoxes?'checked':''}> 工件 OBB · <span id="obb-count">0</span></label>
-  <small>橙色双箭头为短轴或对称件夹取方向</small>
+  <small>${this.scene==='park'?'黑色轮子和车架可在固定路线任务中送往 03 仓库。':'橙色双箭头为短轴或对称件夹取方向'}</small>
   <label><input type="checkbox" id="show-candidates" ${this.showCandidates?'checked':''}> GraspNet · 抓取候选示意</label>
   <select aria-label="选择抓取候选" id="candidate-angle">${candidateAngles.map((a,i)=>`<option value="${a}">候选 ${i+1} · 倾角 ${a}°</option>`).join('')}</select>
   <small id="candidate-note"></small>
@@ -531,7 +542,14 @@ export class LocalWorkcell {
    if(this.recording||this.samples.length){scene.value=this.scene;this.warn('请先保存轨迹');return;}
    this.scene=scene.value;void this.start();
   };
+  panel.querySelector<HTMLButtonElement>('#park-arm-reset')!.onclick=()=>{
+   if(this.canPick()){this.cancelPick?.();this.command({type:'arm-reset'});}
+  };
   panel.querySelector<HTMLButtonElement>('#choose-goal')!.onclick=()=>this.beginPick();
+  panel.querySelector<HTMLButtonElement>('[data-park-task]')!.onclick=()=>this.command({type:'park-task'});
+  const navSpeed=panel.querySelector<HTMLInputElement>('#nav-speed')!;
+  const navSpeedOutput=navSpeed.nextElementSibling as HTMLOutputElement;
+  navSpeed.oninput=()=>{navSpeedOutput.value=navSpeed.value+'%';this.command({type:'nav-rate',value:navSpeed.valueAsNumber/100});};
   const map=panel.querySelector<HTMLCanvasElement>('#park-map')!;
   const xy=(ev:PointerEvent)=>{
    const b=map.getBoundingClientRect();

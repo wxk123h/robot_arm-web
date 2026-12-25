@@ -43,6 +43,8 @@ def register_vision_workcell(app, rt, authorize, read_body):
         async with frame_lock:
             if owner != rt.owner or driver is not rt.vision:
                 raise ProgramError('CANCELLED', '工位或控制权已改变。')
+            if driver.scene=='park':
+                return {'detections':{},'time':driver.scene_state()['time']}
             frame = await asyncio.to_thread(observe, driver)
             if owner != rt.owner or driver is not rt.vision:
                 raise ProgramError('CANCELLED', '工位或控制权已改变。')
@@ -59,12 +61,31 @@ def register_vision_workcell(app, rt, authorize, read_body):
         owner = authorize(request)
         require_scene()
         payload = await read_body(request)
-        if not isinstance(payload, dict) or payload.get('action') not in ('enable','reset','disable','grasp','recover','display'):
+        if not isinstance(payload, dict) or payload.get('action') not in ('enable','reset','disable','grasp','recover','display','park_task'):
             raise ProgramError('PIPER_VISION_ACTION', '未知工位操作。')
         action = payload['action']
         async with rt.command_lock:
             rt.require_owner(owner)
             require_scene()
+            if action == 'park_task':
+                if rt.busy or rt.estop or rt.interaction.rehearsing:
+                    raise ProgramError('RUN_BUSY','请在仿真空闲且急停解除后启动任务。')
+                driver=current()
+                if driver.error or driver.measured.get('driving'):
+                    raise ProgramError('PARK_TASK','请在车辆停稳且工位无故障时启动。')
+                rt.soft_pause=rt.soft_stop=rt.in_motion=False
+                rt.speed_override=rt.actual_override=1.
+                rt.interaction.invalidate('开始园区运送',clear=True)
+                if driver.scene!='park' or rt.robot_id!='piper':
+                    raise ProgramError('PARK_TASK','固定路线任务只适用于 SCOUT MINI 园区。')
+                rt.stop_requested=rt.pause_requested=rt.single_step=False
+                rt.deadline=time.monotonic()+rt.settings.max_runtime
+                rt.run={'status':'running','operation':'park-warehouse03','cycle':1,'block':None,
+                        'completed':[],'elapsed':0,'vision_phase':'准备固定路线任务'}
+                from .park_task import run_park_task
+                rt.task=asyncio.create_task(run_park_task(rt,driver,rt.generation))
+                await rt.emit({'type':'run',**rt.run})
+                return {'active':True,'task':'park-warehouse03'}
             if action == 'display':
                 driver = current()
                 options = await asyncio.to_thread(driver.configure_display, payload.get('changes'))

@@ -9,7 +9,9 @@ GROUND = -(.100498 + .080 + ROOF)
 MOUNT = .045
 HOME = (-5., 0.)
 DOCK = (-MOUNT, 0.)
-DOCK_PICK_RADIUS = .25  # metres, selection only
+DOCK_PICK_RADIUS = .25
+WAREHOUSE03 = (3.0, -3.40, -math.pi/2)
+TRANSFER = ((-1.25, 0., 0.), (-1.25, 1.38, 0.), (3., 1.38, -math.pi/2), WAREHOUSE03)
 
 def picks_dock(target):
     return math.dist(target[:2], DOCK) <= DOCK_PICK_RADIUS
@@ -30,7 +32,7 @@ def wrap(a):
 
 def clear(p):
     x,y=p[:2]
-    return (-7.7<x<4.4 and abs(y)<2.54 and
+    return (-7.7<x<4.4 and abs(y)<3.60 and
             all(max(abs(x-u)-a,0)**2+max(abs(y-v)-b,0)**2>.56**2
                 for u,v,a,b in OBSTACLES))
 
@@ -142,7 +144,7 @@ def follow(sim,points,back=False):
         dx,dy=tx-x,ty-y
         curvature=2*(dy*math.cos(a)-dx*math.sin(a))/max(.002,dx*dx+dy*dy)
         curvature=np.clip(curvature,-2.15,2.15)
-        speed=min(speed+.012,.51/(1+.33*abs(curvature)),max(.008,1.65*left) if last-idx<55 else .51)
+        speed=min(speed+.018,.72/(1+.40*abs(curvature)),max(.012,1.9*left) if last-idx<55 else .72)
         # Measured yaw response is about 0.31 times the ideal no-slip command.
         w=sign*speed*curvature
         yield from sim.drive(sign*speed,3.16*w+.052*math.tanh(w*28)+.7*(w-sim.d.qvel[sim.vel[2]]))
@@ -324,6 +326,16 @@ def follow_route(sim,start,goal,dock,reverse,target):
         yield from follow(sim,exit_path,True)
     yield from follow(sim,route)
 
+def warehouse_route(sim, returning=False):
+    if returning:
+        legs = [(TRANSFER[2], True), (TRANSFER[1], False), (TRANSFER[0], False), ((*DOCK,0.), False)]
+    else:
+        legs = [(point, i==0) for i,point in enumerate(TRANSFER)]
+    for point, back in legs:
+        yield from straight(sim, point, back)
+    check_stop(sim, legs[-1][0], None if returning else WAREHOUSE03)
+
+
 class ParkDrive:
     def __init__(self, world):
         self.world = world
@@ -349,6 +361,8 @@ class ParkDrive:
     def start(self, op, target=None):
         if self.task or self.world.error:
             return
+        if op == 'warehouse03':
+            target = WAREHOUSE03
         if op == 'point' and (target is None or not np.isfinite(target).all()):
             raise ValueError('目标位姿无效')
         self.remaining = 0
@@ -357,7 +371,8 @@ class ParkDrive:
         if spin:
             target = (*self.pose()[:2], target[2])
         snap = op == 'point' and not spin and picks_dock(target)
-        self.task = navigate(self, op=='home', None if snap else target)
+        self.task = (warehouse_route(self, op=='return03') if op in ('warehouse03','return03')
+                     else navigate(self, op=='home', None if snap else target))
         self.status = '原地转向中' if spin else '导航中'
         return (*DOCK,0.) if snap else target
 
@@ -378,7 +393,9 @@ class ParkDrive:
         for _ in range(count):
             self.d.ctrl[8:] = np.repeat([v-.20825*w,v+.20825*w],2)/.08
             for _ in range(10):
+                self.world.sync_park_grasp(self.d)
                 self.world.mj.mj_step(self.world.model,self.d)
+                self.world.sync_park_grasp(self.d)
                 collision = self.world.unexpected_contact(data=self.d)
                 if collision:
                     if self.d is self.world.data:
